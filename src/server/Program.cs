@@ -69,30 +69,14 @@ internal static partial class Program
         };
     }
 
-    // SDK-CLIENT-NAME / FC-TST-03: read per-request _meta[io.modelcontextprotocol/clientInfo] on 2026-07-28
-    // before falling back to ctx.Server.ClientInfo (also kept up to date by the SDK).
-    private static ModelContextProtocol.Protocol.Implementation? ResolveClientInfo(
-        RequestContext<ModelContextProtocol.Protocol.CallToolRequestParams> ctx)
-    {
-        if (ctx.Params?.Meta?[ModelContextProtocol.Protocol.MetaKeys.ClientInfo] is { } node)
-        {
-            try
-            {
-                if (System.Text.Json.JsonSerializer.Deserialize<ModelContextProtocol.Protocol.Implementation>(
-                        node, ModelContextProtocol.McpJsonUtilities.DefaultOptions) is { } fromMeta)
-                    return fromMeta;
-            }
-            catch (System.Text.Json.JsonException) { }
-        }
-        return ctx.Server.ClientInfo;
-    }
-
     internal static IMcpServerBuilder RegisterCallToolFilter(IMcpServerBuilder mcp, InventorMcpConfig cfg)
         => mcp.WithRequestFilters(f => f.AddCallToolFilter(next => async (ctx, ct) =>
         {
+            // SDK-CLIENT-NAME / FC-TST-03: SDK 2.4.0 updates ctx.Server.ClientInfo from per-request
+            // _meta[io.modelcontextprotocol/clientInfo] on 2026-07-28 as well as from initialize on legacy clients.
             // Stamp clientInfo.name for every call so the toast title follows the latest caller;
             // journal v3 stamps its session metadata once.
-            if (ResolveClientInfo(ctx) is { } ci)
+            if (ctx.Server.ClientInfo is { } ci)
             {
                 if (!string.IsNullOrWhiteSpace(ci.Name))
                     PluginClient.ClientName = ci.Name;

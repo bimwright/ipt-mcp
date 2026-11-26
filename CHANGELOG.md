@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Update `ModelContextProtocol` from `1.4.2` to `2.4.0` and `Microsoft.Extensions.Hosting` from `10.0.7` to `10.0.14`. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+
 ## [2.5.2] - 2026-11-26
 
 This release begins an ongoing MCP gateway upgrade focused on cleaner server instructions, tool discovery, and client compatibility.
