@@ -31,9 +31,14 @@ public sealed class ClientNameFilterTests : IDisposable
             Directory.Delete(_root, true);
     }
 
-    // FC-TST-03
-    [Fact]
-    public async Task CallToolFilter_captures_client_info_per_call_on_forwarded_and_server_only_envelopes()
+    // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT, SDK-CLIENT-NAME, FC-TST-03:
+    // Both 2026-07-28 (server/discover + per-request _meta) and 2025-11-25 (initialize) deliver instructions,
+    // serverInfo, tools/list metadata, and per-call client_name on forwarded and server-only envelopes.
+    [Theory]
+    [InlineData(null, "2026-07-28")]
+    [InlineData("2025-11-25", "2025-11-25")]
+    public async Task CallToolFilter_captures_client_info_per_call_on_forwarded_and_server_only_envelopes(
+        string? requestedProtocolVersion, string expectedProtocolVersion)
     {
         Directory.CreateDirectory(_root);
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -88,14 +93,26 @@ public sealed class ClientNameFilterTests : IDisposable
 
         try
         {
-            await RunClientSessionAsync("claude-code", calls: async client =>
+            await RunClientSessionAsync("claude-code", requestedProtocolVersion, calls: async client =>
             {
+                Assert.Equal(expectedProtocolVersion, client.NegotiatedProtocolVersion);
+                Assert.Equal(ServerInstructions.Text, client.ServerInstructions);
+                Assert.Equal("ipt-mcp", client.ServerInfo?.Name);
+                Assert.Equal(Program.ServerInformationalVersion, client.ServerInfo?.Version);
+
+                var tools = await client.ListToolsAsync(cancellationToken: cts.Token);
+                var health = Assert.Single(tools, t => t.Name == "inventor_health");
+                Assert.True(health.ProtocolTool.Meta?[Program.AlwaysLoadMetadataKey]?.GetValue<bool>() == true);
+                Assert.True(health.ProtocolTool.Meta?[Program.AntigravityAlwaysLoadMetadataKey]?.GetValue<bool>() == true);
+                Assert.NotNull(health.ProtocolTool.Meta?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
+
                 await client.CallToolAsync("inventor_health", cancellationToken: cts.Token);
                 await client.CallToolAsync("inventor_list_available_targets", cancellationToken: cts.Token);
             }, cts.Token);
 
-            await RunClientSessionAsync("codex-mcp-client", calls: async client =>
+            await RunClientSessionAsync("codex-mcp-client", requestedProtocolVersion, calls: async client =>
             {
+                Assert.Equal(expectedProtocolVersion, client.NegotiatedProtocolVersion);
                 await client.CallToolAsync("inventor_health", cancellationToken: cts.Token);
             }, cts.Token);
 
@@ -119,7 +136,7 @@ public sealed class ClientNameFilterTests : IDisposable
         }
     }
 
-    private async Task RunClientSessionAsync(string clientName, Func<McpClient, Task> calls, CancellationToken ct)
+    private async Task RunClientSessionAsync(string clientName, string? protocolVersion, Func<McpClient, Task> calls, CancellationToken ct)
     {
         var cfg = new InventorMcpConfig
         {
@@ -137,7 +154,7 @@ public sealed class ClientNameFilterTests : IDisposable
         var c2s = new Pipe();
         var s2c = new Pipe();
         var mcp = builder.Services
-            .AddMcpServer()
+            .AddMcpServer(Program.ConfigureMcpServerOptions)
             .WithStreamServerTransport(c2s.Reader.AsStream(), s2c.Writer.AsStream());
         mcp = Program.RegisterCallToolFilter(mcp, cfg);
         Program.RegisterToolsets(mcp, new[] { typeof(QueryTools), typeof(MetaTools) }, readOnly: true, pluginClient.GatewayIdentity);
@@ -150,6 +167,7 @@ public sealed class ClientNameFilterTests : IDisposable
                 new StreamClientTransport(c2s.Writer.AsStream(), s2c.Reader.AsStream()),
                 new McpClientOptions
                 {
+                    ProtocolVersion = protocolVersion,
                     ClientInfo = new Implementation { Name = clientName, Version = "1.0.0" },
                 },
                 cancellationToken: ct);

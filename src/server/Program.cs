@@ -39,18 +39,7 @@ builder.Services.AddSingleton(pluginClient);
 builder.Services.AddSingleton(_ => new CodeModuleStore(System.IO.Path.Combine(cfg.DataDirectory, "modules")));
 
 var mcp = builder.Services
-    .AddMcpServer(o =>
-    {
-        o.ServerInstructions = ServerInstructions.Text;
-        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
-        {
-            Name = "ipt-mcp",
-            Title = "Inventor MCP",
-            Version = Program.ServerInformationalVersion,
-            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
-            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
-        };
-    })
+    .AddMcpServer(Program.ConfigureMcpServerOptions)
     .WithStdioServerTransport();
 mcp = Program.RegisterCallToolFilter(mcp, cfg);
 mcp = Program.RegisterToolsets(mcp, Program.ResolveToolTypesForRegistration(cfg), cfg.ReadOnly, pluginClient.GatewayIdentity);
@@ -67,12 +56,43 @@ internal static partial class Program
             ?.InformationalVersion ?? "0.0.0");
     internal static readonly string ServerVersion = ServerInformationalVersion.Split('+')[0];
 
+    internal static void ConfigureMcpServerOptions(McpServerOptions o)
+    {
+        o.ServerInstructions = ServerInstructions.Text;
+        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
+        {
+            Name = "ipt-mcp",
+            Title = "Inventor MCP",
+            Version = ServerInformationalVersion,
+            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
+            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
+        };
+    }
+
+    // SDK-CLIENT-NAME / FC-TST-03: read per-request _meta[io.modelcontextprotocol/clientInfo] on 2026-07-28
+    // before falling back to ctx.Server.ClientInfo (also kept up to date by the SDK).
+    private static ModelContextProtocol.Protocol.Implementation? ResolveClientInfo(
+        RequestContext<ModelContextProtocol.Protocol.CallToolRequestParams> ctx)
+    {
+        if (ctx.Params?.Meta?[ModelContextProtocol.Protocol.MetaKeys.ClientInfo] is { } node)
+        {
+            try
+            {
+                if (System.Text.Json.JsonSerializer.Deserialize<ModelContextProtocol.Protocol.Implementation>(
+                        node, ModelContextProtocol.McpJsonUtilities.DefaultOptions) is { } fromMeta)
+                    return fromMeta;
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        return ctx.Server.ClientInfo;
+    }
+
     internal static IMcpServerBuilder RegisterCallToolFilter(IMcpServerBuilder mcp, InventorMcpConfig cfg)
         => mcp.WithRequestFilters(f => f.AddCallToolFilter(next => async (ctx, ct) =>
         {
             // Stamp clientInfo.name for every call so the toast title follows the latest caller;
             // journal v3 stamps its session metadata once.
-            if (ctx.Server.ClientInfo is { } ci)
+            if (ResolveClientInfo(ctx) is { } ci)
             {
                 if (!string.IsNullOrWhiteSpace(ci.Name))
                     PluginClient.ClientName = ci.Name;
