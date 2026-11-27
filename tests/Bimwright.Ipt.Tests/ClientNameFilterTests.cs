@@ -107,6 +107,9 @@ public sealed class ClientNameFilterTests : IDisposable
                 Assert.NotNull(health.ProtocolTool.Meta?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
 
                 await client.CallToolAsync("inventor_health", cancellationToken: cts.Token);
+                // SDK-CLIENT-NAME: clear static cache between calls to prove every tools/call carries client_name.
+                PluginClient.ClientName = null;
+                await client.CallToolAsync("inventor_health", cancellationToken: cts.Token);
                 await client.CallToolAsync("inventor_list_available_targets", cancellationToken: cts.Token);
             }, cts.Token);
 
@@ -117,9 +120,9 @@ public sealed class ClientNameFilterTests : IDisposable
             }, cts.Token);
 
             var envelopes = received.ToArray();
-            Assert.Contains(envelopes, e =>
+            Assert.Equal(2, envelopes.Count(e =>
                 (string?)e["command"] == "health"
-                && (string?)e["client_name"] == "claude-code");
+                && (string?)e["client_name"] == "claude-code"));
             Assert.Contains(envelopes, e =>
                 (string?)e["command"] == "report_tool_activity"
                 && (string?)e["params"]?["command"] == "list_available_targets"

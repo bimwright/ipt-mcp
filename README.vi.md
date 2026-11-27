@@ -6,7 +6,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phiên-bản-inventor-được-hỗ-trợ"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#bề-mặt-công-cụ"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#bề-mặt-công-cụ"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP tools" /></a>
 </p>
 
 <p align="center">
@@ -130,7 +130,7 @@ dotnet build src/plugin-inv27 -c Debug   # real 2027 interop compile; needs the 
 
 ## Bề mặt công cụ
 
-Bản 2.5.2 có **150 công cụ** theo mặc định (`--toolsets all`); `--disable-send-code` còn **144 công cụ**, và `--read-only` còn **39 công cụ**. Tên MCP đều bắt đầu bằng `inventor_`. Bộ lọc toolset thu hẹp bề mặt này. Các bản ghi benchmark v0.2.1 đã công bố bên dưới giữ nguyên phạm vi gốc 111 tool.
+Bản 2.5.2 có **151 công cụ** theo mặc định (`--toolsets all`); `--disable-send-code` còn **145 công cụ**, và `--read-only` còn **40 công cụ**. Tên MCP đều bắt đầu bằng `inventor_`. Bộ lọc toolset thu hẹp bề mặt này. Các bản ghi benchmark v0.2.1 đã công bố bên dưới giữ nguyên phạm vi gốc 111 tool.
 
 Mặc định bật cả 19 toolset, gồm `code`. Dùng `--toolsets <csv>` để thu hẹp.
 
@@ -502,7 +502,7 @@ Inventor và Autodesk là thương hiệu đã đăng ký của Autodesk, Inc. b
 
 ## Quyền & auto mode (Permissions & auto mode)
 
-Allow list dưới đây được sinh từ 39 annotation read-only và có test đối chiếu server đang chạy. Thay `ipt-mcp` bằng đúng server ID trong client. Không dùng wildcard `mcp__ipt-mcp__*` hoặc wildcard cho toàn server. `inventor_send_code` không gắn annotation hay metadata bắt buộc hỏi mỗi lần; cho phép riêng tool này là lựa chọn của người dùng. Cần kiểm tra việc lưu quyền trên client thực tế.
+Allow list dưới đây được sinh từ 40 annotation read-only và có test đối chiếu server đang chạy. Thay `ipt-mcp` bằng đúng server ID trong client. Không dùng wildcard `mcp__ipt-mcp__*` hoặc wildcard cho toàn server. `inventor_send_code` không gắn annotation hay metadata bắt buộc hỏi mỗi lần; cho phép riêng tool này là lựa chọn của người dùng. Cần kiểm tra việc lưu quyền trên client thực tế.
 
 <!-- BEGIN GENERATED READONLY -->
 ```json
@@ -522,6 +522,7 @@ Allow list dưới đây được sinh từ 39 annotation read-only và có test
       "mcp__ipt-mcp__inventor_get_mass_properties",
       "mcp__ipt-mcp__inventor_get_parameter",
       "mcp__ipt-mcp__inventor_get_report_history",
+      "mcp__ipt-mcp__inventor_get_workflow",
       "mcp__ipt-mcp__inventor_health",
       "mcp__ipt-mcp__inventor_ilogic_get_rule",
       "mcp__ipt-mcp__inventor_ilogic_list_rules",

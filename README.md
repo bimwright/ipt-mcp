@@ -6,7 +6,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-inventor-versions"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#tool-surface"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#tool-surface"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP tools" /></a>
 </p>
 
 <p align="center">
@@ -130,7 +130,7 @@ dotnet build src/plugin-inv27 -c Debug   # real 2027 interop compile; needs the 
 
 ## Tool Surface
 
-Version 2.5.2 exposes **150 tools** by default (`--toolsets all`); `--disable-send-code` exposes **144 tools**, and `--read-only` exposes **39 tools**. All MCP names start with `inventor_`. Toolset filters narrow this surface. Published v0.2.1 benchmark records below retain their original 111-tool scope.
+Version 2.5.2 exposes **151 tools** by default (`--toolsets all`); `--disable-send-code` exposes **145 tools**, and `--read-only` exposes **40 tools**. All MCP names start with `inventor_`. Toolset filters narrow this surface. Published v0.2.1 benchmark records below retain their original 111-tool scope.
 
 All 19 toolsets are enabled by default, including `code`. Use `--toolsets <csv>` to narrow the surface.
 
@@ -502,7 +502,7 @@ Inventor and Autodesk are registered trademarks of Autodesk, Inc. bimwright is a
 
 ## Permissions & auto mode
 
-The allow list below is generated from the 39 read-only annotations and checked against the running server. Replace `ipt-mcp` with your exact client server ID. Do not use `mcp__ipt-mcp__*` or other server-wide wildcards. `inventor_send_code` has no annotations and no forced-interaction metadata; its exact allow rule is a separate user choice. Actual client permission persistence must be tested in that client.
+The allow list below is generated from the 40 read-only annotations and checked against the running server. Replace `ipt-mcp` with your exact client server ID. Do not use `mcp__ipt-mcp__*` or other server-wide wildcards. `inventor_send_code` has no annotations and no forced-interaction metadata; its exact allow rule is a separate user choice. Actual client permission persistence must be tested in that client.
 
 <!-- BEGIN GENERATED READONLY -->
 ```json
@@ -522,6 +522,7 @@ The allow list below is generated from the 39 read-only annotations and checked 
       "mcp__ipt-mcp__inventor_get_mass_properties",
       "mcp__ipt-mcp__inventor_get_parameter",
       "mcp__ipt-mcp__inventor_get_report_history",
+      "mcp__ipt-mcp__inventor_get_workflow",
       "mcp__ipt-mcp__inventor_health",
       "mcp__ipt-mcp__inventor_ilogic_get_rule",
       "mcp__ipt-mcp__inventor_ilogic_list_rules",

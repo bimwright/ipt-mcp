@@ -24,7 +24,7 @@ public static class ServerInstructions
         "revolve, fillet, hole, create_work_*, build_solids; place_occurrence, add_constraint; " +
         "list_bodies/features, probe_brep, measure_min_distance, get_mass_properties; " +
         "set_camera, capture_view/sheet; get/set_parameter/iproperty, excel; add_drawing_*; " +
-        "ilogic_*, sheet_fabrication_*, export_*; baked; send_code if no typed tool fits. " +
+        "ilogic_*, sheet_fabrication_*, export_*; baked; workflows: inventor_get_workflow; send_code last. " +
         "inventor_send_code is enabled by default; --disable-send-code or --read-only removes it. " +
         SafetyAndPermissions;
 

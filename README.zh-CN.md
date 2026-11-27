@@ -6,7 +6,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持的-inventor-版本"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#工具面"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#工具面"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP tools" /></a>
 </p>
 
 <p align="center">
@@ -130,7 +130,7 @@ dotnet build src/plugin-inv27 -c Debug   # real 2027 interop compile; needs the 
 
 ## 工具面
 
-2.5.2 默认暴露 **150 个工具**（`--toolsets all`）；`--disable-send-code` 后为 **144 个工具**，`--read-only` 下为 **39 个工具**。所有 MCP 名称以 `inventor_` 开头。Toolset 过滤器可以缩小这个范围。下文已发布的 v0.2.1 benchmark 记录保留其原来的 111 个工具范围。
+2.5.2 默认暴露 **151 个工具**（`--toolsets all`）；`--disable-send-code` 后为 **145 个工具**，`--read-only` 下为 **40 个工具**。所有 MCP 名称以 `inventor_` 开头。Toolset 过滤器可以缩小这个范围。下文已发布的 v0.2.1 benchmark 记录保留其原来的 111 个工具范围。
 
 默认启用包括 `code` 在内的全部 19 个 toolset。用 `--toolsets <csv>` 缩小范围。
 
@@ -491,7 +491,7 @@ Inventor 和 Autodesk 是 Autodesk, Inc. 的注册商标。bimwright 是一个�
 
 ## 权限与 auto mode (Permissions & auto mode)
 
-以下 allow list 从 39 个 read-only annotation 生成，并对照运行中的服务器检查。请把 `ipt-mcp` 替换成客户端中准确的 server ID。不要使用 `mcp__ipt-mcp__*` 或其他整个服务器范围的通配符。`inventor_send_code` 不带 annotation，也没有强制每次确认的 metadata；是否为它单独添加精确的 allow 规则由用户自行选择。权限在实际客户端中是否持久保存，需在该客户端中测试。
+以下 allow list 从 40 个 read-only annotation 生成，并对照运行中的服务器检查。请把 `ipt-mcp` 替换成客户端中准确的 server ID。不要使用 `mcp__ipt-mcp__*` 或其他整个服务器范围的通配符。`inventor_send_code` 不带 annotation，也没有强制每次确认的 metadata；是否为它单独添加精确的 allow 规则由用户自行选择。权限在实际客户端中是否持久保存，需在该客户端中测试。
 
 <!-- BEGIN GENERATED READONLY -->
 ```json
@@ -511,6 +511,7 @@ Inventor 和 Autodesk 是 Autodesk, Inc. 的注册商标。bimwright 是一个�
       "mcp__ipt-mcp__inventor_get_mass_properties",
       "mcp__ipt-mcp__inventor_get_parameter",
       "mcp__ipt-mcp__inventor_get_report_history",
+      "mcp__ipt-mcp__inventor_get_workflow",
       "mcp__ipt-mcp__inventor_health",
       "mcp__ipt-mcp__inventor_ilogic_get_rule",
       "mcp__ipt-mcp__inventor_ilogic_list_rules",

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Bimwright.Ipt.Server;
 using Newtonsoft.Json.Linq;
 
@@ -40,8 +41,8 @@ public sealed class McpProtocolSmokeTests
     }
 
     [Theory]
-    [InlineData(false, 150)]
-    [InlineData(true, 39)]
+    [InlineData(false, 151)]
+    [InlineData(true, 40)]
     public async Task Combined_excel_and_point_dimension_catalog_preserves_both_surfaces(bool readOnly, int count)
     {
         var responses = await RunProtocolHandshake(readOnly: readOnly);
@@ -272,11 +273,12 @@ public sealed class McpProtocolSmokeTests
         Assert.True(JToken.DeepEquals(newHealthTool["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey], expected));
     }
 
-    // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT: MCP 2026-07-28 clients negotiate via server/discover + per-request _meta
-    // without calling initialize and still receive instructions, capabilities, tools/list, prompts/list and tool results.
+    // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT, SDK-TOOLS-SNAPSHOT: MCP 2026-07-28 clients negotiate via server/discover + per-request _meta
+    // without calling initialize and still receive instructions, capabilities (including tasks & skills),
+    // registration-ordered tools/list, prompts/list and tool results.
     [Theory]
-    [InlineData(false, 150)]
-    [InlineData(true, 39)]
+    [InlineData(false, 151)]
+    [InlineData(true, 40)]
     public async Task Modern_2026_07_28_server_discover_and_stateless_requests_work_over_stdio(bool readOnly, int expectedToolCount)
     {
         using var profile = new Profile();
@@ -327,6 +329,8 @@ public sealed class McpProtocolSmokeTests
             Assert.Contains("2026-07-28", discoverResult["supportedVersions"]!.Values<string>());
             Assert.NotNull(discoverResult["capabilities"]?["tools"]);
             Assert.NotNull(discoverResult["capabilities"]?["prompts"]);
+            Assert.NotNull(discoverResult["capabilities"]?["extensions"]?["io.modelcontextprotocol/tasks"]);
+            Assert.NotNull(discoverResult["capabilities"]?["extensions"]?["io.modelcontextprotocol/skills"]);
 
             var instructions = (string?)discoverResult["instructions"];
             Assert.Equal(ServerInstructions.Text, instructions);
@@ -342,6 +346,15 @@ public sealed class McpProtocolSmokeTests
             Assert.Null(toolsReply["error"]);
             var tools = (JArray)toolsReply["result"]!["tools"]!;
             Assert.Equal(expectedToolCount, tools.Count);
+            // SDK-TOOLS-SNAPSHOT: verify wire tools/list preserves exact server registration order on SDK 2.4.0.
+            var expectedOrder = Program.ResolveToolTypesForRegistration(new InventorMcpConfig { ReadOnly = readOnly })
+                .SelectMany(t => t.GetMethods())
+                .Select(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>())
+                .Where(a => a?.Name is not null && (!readOnly || a.ReadOnly))
+                .Select(a => a!.Name!)
+                .ToArray();
+            var actualOrder = tools.Select(t => (string)t["name"]!).ToArray();
+            Assert.Equal(expectedOrder, actualOrder);
             var healthTool = Assert.Single(tools, t => (string?)t["name"] == "inventor_health");
             Assert.True(healthTool["_meta"]?["anthropic/alwaysLoad"]?.Value<bool>() == true);
             Assert.True(healthTool["_meta"]?["antigravity/alwaysLoad"]?.Value<bool>() == true);

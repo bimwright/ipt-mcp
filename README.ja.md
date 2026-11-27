@@ -6,7 +6,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#サポート対象-inventor-バージョン"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#ツール一覧"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP tools" /></a>
+  <a href="#ツール一覧"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP tools" /></a>
 </p>
 
 <p align="center">
@@ -130,7 +130,7 @@ dotnet build src/plugin-inv27 -c Debug   # real 2027 interop compile; needs the 
 
 ## ツール一覧
 
-2.5.2 はデフォルトで **150 ツール**（`--toolsets all`）を公開します。`--disable-send-code` では **144 ツール**、`--read-only` では **39 ツール**です。MCP 名はすべて `inventor_` で始まります。toolset フィルターでこの範囲を絞り込めます。以下の公開済み v0.2.1 ベンチマーク記録は、当時の 111 ツールの範囲のままです。
+2.5.2 はデフォルトで **151 ツール**（`--toolsets all`）を公開します。`--disable-send-code` では **145 ツール**、`--read-only` では **40 ツール**です。MCP 名はすべて `inventor_` で始まります。toolset フィルターでこの範囲を絞り込めます。以下の公開済み v0.2.1 ベンチマーク記録は、当時の 111 ツールの範囲のままです。
 
 `code` を含む全 19 toolset がデフォルトで有効です。`--toolsets <csv>` で絞り込めます。
 
@@ -496,7 +496,7 @@ Inventor および Autodesk は Autodesk, Inc. の登録商標です。bimwright
 
 ## 権限と auto mode (Permissions & auto mode)
 
-次の allow list は 39 個の read-only annotation から生成され、実行中のサーバーと照合されます。`ipt-mcp` はクライアントの正確な server ID に置き換えてください。`mcp__ipt-mcp__*` などサーバー全体のワイルドカードは使わないでください。`inventor_send_code` には annotation も、操作を強制する metadata もありません。その個別の allow ルールはユーザーが別途選択します。実際のクライアントでの許可の保存は、そのクライアントでテストする必要があります。
+次の allow list は 40 個の read-only annotation から生成され、実行中のサーバーと照合されます。`ipt-mcp` はクライアントの正確な server ID に置き換えてください。`mcp__ipt-mcp__*` などサーバー全体のワイルドカードは使わないでください。`inventor_send_code` には annotation も、操作を強制する metadata もありません。その個別の allow ルールはユーザーが別途選択します。実際のクライアントでの許可の保存は、そのクライアントでテストする必要があります。
 
 <!-- BEGIN GENERATED READONLY -->
 ```json
@@ -516,6 +516,7 @@ Inventor および Autodesk は Autodesk, Inc. の登録商標です。bimwright
       "mcp__ipt-mcp__inventor_get_mass_properties",
       "mcp__ipt-mcp__inventor_get_parameter",
       "mcp__ipt-mcp__inventor_get_report_history",
+      "mcp__ipt-mcp__inventor_get_workflow",
       "mcp__ipt-mcp__inventor_health",
       "mcp__ipt-mcp__inventor_ilogic_get_rule",
       "mcp__ipt-mcp__inventor_ilogic_list_rules",

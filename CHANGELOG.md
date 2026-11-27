@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in MCP Tasks (SEP-2663) for long-running Inventor tools (`inventor_check_interference`, `inventor_export_bodies_sat`, `inventor_export_drawing`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_stl`, `inventor_derive_envelope`, `inventor_generate_ipart_members`). Non-opt-in and `2025-11-25` clients remain synchronous; post-dispatch `tasks/cancel` keeps the task `Working` with an honest warning instead of claiming `Cancelled` while Inventor's STA thread is still executing, and completed results stay available for at least 1 hour (`pollIntervalMs=10000`).
+- Bundled MCP Skills (SEP-2640) and read-only `inventor_get_workflow` fallback tool backed by a single `WorkflowCatalog` source shared with `InventorPrompts` (`change`, `getting_started`, `save`, `typed_tools`).
+- Passive server-side MCP feature logging (`ipt-mcp.log` in the gateway data root): deduplicated session protocol/client/capability handshakes, `prompts/get`, `skills/list` + `skills/get` + `skills/read`, `inventor_get_workflow`, and MCP Tasks opt-in/lifecycle events (with redaction and test isolation).
+
 ### Changed
 
 - Update `ModelContextProtocol` from `1.4.2` to `2.4.0` and `Microsoft.Extensions.Hosting` from `10.0.7` to `10.0.14`. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
