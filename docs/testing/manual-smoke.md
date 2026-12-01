@@ -1,7 +1,7 @@
 # Inventor Manual Smoke Testing Checklist
 
 Follow this numbered checklist on a machine with a runnable Autodesk Inventor desktop
-(2022–2027) plus the matching .NET SDK installed, to verify the add-in, transport, and server
+(2022-2027) plus the matching .NET SDK installed, to verify the add-in, transport, and server
 integration end to end.
 
 > **Requires a real Inventor desktop.** Interop-only builds or CI checks do not replace
@@ -36,7 +36,7 @@ integration end to end.
    %LOCALAPPDATA%\Bimwright\ipt-mcp\
    ```
    **Expected:** the JSON contains `inventor_year`, `process_id`, `host_app: "Inventor"`,
-   `transport` (`tcp` for 2022–2024, `pipe` for 2025–2027), `port` or `pipe_name`, `auth_token`,
+   `transport` (`tcp` for 2022-2024, `pipe` for 2025-2027), `port` or `pipe_name`, `auth_token`,
    and a recent `last_heartbeat_utc`.
    The descriptor file contains the private token; `inventor_list_available_targets` and
    `inventor_get_current_target` must not return `auth_token`.
@@ -49,19 +49,19 @@ integration end to end.
    **Expected:** the server boots and waits on stdio (register it with your MCP client per
    `.mcp.json.example`).
 
-5. **List targets** — `inventor_list_available_targets`
+5. **List targets** - `inventor_list_available_targets`
    **Expected:** the running Inventor instance is listed with its `target_id`
    (`inventor-<year>-<pid>`), year, pid, and transport. (`inventor_get_current_target` reports the
    pinned one, or `NO_TARGET` if none.)
 
-6. **Health** — `inventor_health`
+6. **Health** - `inventor_health`
    **Expected:** `ok: true` with `inventor_year`, `process_id`, `has_active_document`, and
    `document_type`.
 
    Then call `inventor_new_part` once before confirming → **Expected:** `TARGET_UNCONFIRMED`, nothing created.
    Call `inventor_switch_target` with `pid:<n>` and `verify=true` → **Expected:** `document_confirmed: true`.
 
-7. **New part** — `inventor_new_part`
+7. **New part** - `inventor_new_part`
    **Expected:** `ok: true`; a new throwaway part (`.ipt`) becomes the active document and
    `inventor_get_current_target` reports it as `confirmed_document_title` (the confirmation follows
    a document the agent opened or created). Activate another document by hand, run any write →
@@ -76,11 +76,11 @@ integration end to end.
      is added.
    **Expected overall:** each call returns `ok: true` and the geometry appears in the sketch.
 
-9. **Add a sketch dimension** — `inventor_add_sketch_dimension`
+9. **Add a sketch dimension** - `inventor_add_sketch_dimension`
    Dimension one of the entities from step 8 (e.g. the rectangle width to `40`).
    **Expected:** `ok: true`; the sketch shows the constraining dimension.
 
-10. **Extrude** — `inventor_extrude`
+10. **Extrude** - `inventor_extrude`
     Close the sketch (`inventor_close_sketch`) if required, then extrude the profile, e.g.
     `sketchName="<from step 8>", distance=10, operation="join", direction="positive"`.
     **Expected:** `ok: true` with the created `feature_name`; a solid body appears.
@@ -112,7 +112,7 @@ integration end to end.
     (A snippet referencing a banned token such as `System.IO` must be rejected with
     `INVALID_ARGUMENT`.)
 
-15. **Baked-tool registry initialized** — `inventor_list_baked_tools`
+15. **Baked-tool registry initialized** - `inventor_list_baked_tools`
     **Expected:** returns an initialized registry (empty `tools` array on a fresh install) read from
     `bake.db` under `%LOCALAPPDATA%\Bimwright\ipt-mcp\baked`.
 
@@ -253,7 +253,7 @@ integration end to end.
 25. **export_sat** (run via `scripts\mcp-smoke.ps1`):
     - `export_sat {output_path:%TEMP%\smoke-part.sat}` on the 50×30×10 box →
       `{format:"SAT", acis_version:7, exported:true}`; a non-empty file exists with ACIS header
-      `700 0 1 0` — leading 700 = ACIS 7.0, so the translator `Version` option took effect.
+      `700 0 1 0` - leading 700 = ACIS 7.0, so the translator `Version` option took effect.
     - `acis_version:4` → INVALID_ARGUMENT ("ACIS 7.0 only"), rejected server-side before the
       wire call; `acis_version:7.0` explicit → exported.
     - An `output_path` outside the allowed export roots → INVALID_ARGUMENT.
@@ -267,7 +267,7 @@ integration end to end.
     - `base` box 50×30×10 (15000 mm³) + `post` box 20×20×15 overlapping →
       `combine {base_body:"base_body", tool_bodies:["post_body"], operation:"join",
       name:"joined"}` → `{feature_name:"joined", body_names:["base_body"],
-      volume_mm3:17000}` — exact union math (15000+6000−4000 overlap); subsequent
+      volume_mm3:17000}` - exact union math (15000+6000−4000 overlap); subsequent
       `list_bodies` shows total:1.
     - `combine {base_body:"body:1", tool_bodies:["slot_tool_body"], operation:"cut"}`
       (slot 40×10×8 fully inside base) → `volume_mm3:13800` (17000−3200).
@@ -282,7 +282,7 @@ integration end to end.
     - A six-command modeling sequence as one call: `[create_work_plane fixed,
       create_sketch, draw_rectangle, close_sketch, extrude new_body, list_bodies]` →
       `executed:6, rolled_back:false`. Use a 40×20 rectangle on a fixed plane at z=20
-      and a 5 mm extrusion named `batched`: expect `batched_body` 4000 mm³ at z 20–25.
+      and a 5 mm extrusion named `batched`: expect `batched_body` 4000 mm³ at z 20-25.
     - Stop-at-error default: batch with a bad `sketch_name` at index 3 →
       `executed:4, rolled_back:true`. Verify that sketches created earlier in the batch
       are absent afterward.
@@ -301,7 +301,7 @@ integration end to end.
       blocked at index 0, `rolled_back:true`; the transaction must keep the same document.
     - `params:"not-an-object"` → step failure "'params' must be an object".
     - `commands:"bogus"` → `INVALID_ARGUMENT` at the MCP layer (server-side
-      ValueKind check — never reaches the wire).
+      ValueKind check - never reaches the wire).
     - Sanity: 2-step batch (`list_bodies`+`get_document_info`) →
       `executed:2, rolled_back:false`.
 

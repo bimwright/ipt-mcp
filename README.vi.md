@@ -150,7 +150,7 @@ Luôn dùng năm lịch 4 chữ số (`2022-2027`), không dùng mã phiên bả
 | `toolbaker` | Có | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | Có | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-Khởi động mặc định (`--toolsets all`) mở **150 công cụ** (**144** khi tắt `--disable-send-code`; **39** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
+Khởi động mặc định (`--toolsets all`) mở **150 công cụ** (**144** khi bật `--disable-send-code`; **39** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
 Danh mục đầy đủ 150 công cụ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md).
 
 ## An toàn và phân quyền

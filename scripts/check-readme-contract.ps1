@@ -314,8 +314,9 @@ if ($contract.PSObject.Properties.Name -contains 'requiredDocs') {
 }
 $docsDir = Join-Path $RepoRoot 'docs'
 if (Test-Path -LiteralPath $docsDir) {
-    foreach ($md in Get-ChildItem -LiteralPath $docsDir -Filter '*.md' -File) {
-        $docRel = "docs/$($md.Name)"
+    $rootPrefix = $RepoRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    foreach ($md in Get-ChildItem -LiteralPath $docsDir -Filter '*.md' -File -Recurse) {
+        $docRel = $md.FullName.Substring($rootPrefix.Length).Replace('\', '/')
         if ($checkedDocs.Contains($docRel)) { continue }
         Test-ForbiddenChars $docRel $md.FullName
         Test-RelativeLinks $docRel $md.FullName
