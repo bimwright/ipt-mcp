@@ -2,7 +2,7 @@
 
 `ipt-mcp` ships with two Bimwright **platform** layers carried over from the
 `dwg-mcp` / `rvt-mcp` / `nwd-mcp` framework pattern: the `inventor_send_code` escape hatch
-and the **ToolBaker** self-evolution engine. Neither is an Inventor domain tool — both are
+and the **ToolBaker** self-evolution engine. Neither is an Inventor domain tool; both are
 separately gated and documented here.
 
 Both let an AI agent run C# in-process inside the Inventor add-in against `Inventor.Application`,
@@ -36,7 +36,7 @@ outside its rollback scope. Do not end or abort the wrapper transaction yourself
 
 ### The six ToolBaker tools
 
-**Read-only (`toolbaker` toolset — available in read-only mode, server-side only, no add-in
+**Read-only (`toolbaker` toolset - available in read-only mode, server-side only, no add-in
 round-trip):**
 
 | Tool | Purpose |
@@ -45,7 +45,7 @@ round-trip):**
 | `inventor_list_bake_suggestions` | List active adaptive ToolBaker suggestions from the server bake database. |
 | `inventor_create_bake_issue_draft` | Build a GitHub issue draft for a suggestion **without** submitting it. |
 
-**Write-capable (`toolbaker_write` toolset — hidden in read-only mode):**
+**Write-capable (`toolbaker_write` toolset - hidden in read-only mode):**
 
 | Tool | Purpose | Round-trips to add-in? |
 |---|---|---|
@@ -58,22 +58,22 @@ database state, not the Inventor model.
 
 ### Bake lifecycle
 
-1. **Suggest** — suggestions in the bake database (`inventor_list_bake_suggestions`). Each
+1. **Suggest** - suggestions in the bake database (`inventor_list_bake_suggestions`). Each
    suggestion carries an id, title, source, score, and a JSON payload. With adaptive bake on,
    script suggestions open automatically (see [Script tools](#script-tools)); preset and macro
    clustering is not wired yet.
-2. **Accept** — `inventor_accept_bake_suggestion(suggestionId, desiredName)`:
+2. **Accept** - `inventor_accept_bake_suggestion(suggestionId, desiredName)`:
    - the desired name is validated for collisions against the existing registry,
    - the source passes the `BakeCompilerPolicy` banned-API gate,
    - `ToolCompiler` compiles it and a smoke validation runs,
    - the add-in applies it (`apply_bake`),
    - the result is persisted in the registry.
-3. **Run** — `inventor_run_baked_tool(name, paramsJson)` looks the record up in the registry and
+3. **Run** - `inventor_run_baked_tool(name, paramsJson)` looks the record up in the registry and
    dispatches it through the add-in (wire command `run_baked_tool`), subject to the dispatch
    deny-list below.
-4. **Dismiss** — `inventor_dismiss_bake_suggestion(suggestionId)` snoozes a suggestion (default
+4. **Dismiss** - `inventor_dismiss_bake_suggestion(suggestionId)` snoozes a suggestion (default
    `snooze_30d`).
-5. **Draft an issue** — `inventor_create_bake_issue_draft(id)` produces a GitHub issue draft for a
+5. **Draft an issue** - `inventor_create_bake_issue_draft(id)` produces a GitHub issue draft for a
    gap/suggestion without submitting anything.
 
 ### Dispatch deny-list (`BakedToolDispatchAuthorizer`)
@@ -82,7 +82,7 @@ When a baked tool runs, every command it tries to invoke must pass
 `BakedToolDispatchAuthorizer.IsAllowed`. This is an allow-list *and* a deny-list, preventing
 privilege escalation and recursion.
 
-**Allowed** — only the read-only Inventor query commands:
+**Allowed** - only the read-only Inventor query commands:
 
 - `health`
 - `get_document_info`
@@ -100,7 +100,7 @@ privilege escalation and recursion.
 - `list_features`
 - `probe_brep`
 
-**Denied** — the platform / mutating commands a baked tool must never reach:
+**Denied** - the platform / mutating commands a baked tool must never reach:
 
 - `send_code` (prevents a self-execution loop)
 - `batch_execute`
@@ -146,8 +146,8 @@ All ToolBaker state lives under:
 %LOCALAPPDATA%\Bimwright\ipt-mcp\baked
 ```
 
-- `bake.db` — SQLite registry of accepted baked tools and suggestion state.
-- `audit.jsonl` — append-only audit log of bake operations.
+- `bake.db` - SQLite registry of accepted baked tools and suggestion state.
+- `audit.jsonl` - append-only audit log of bake operations.
 
 The directory is created on demand (`BakePaths.EnsureDir`). It is distinct from the target
 descriptor directory `%LOCALAPPDATA%\Bimwright\ipt-mcp\` (one level up), which holds the
@@ -173,7 +173,7 @@ server so scripts stop re-sending them:
 
 | Tool | Purpose |
 |---|---|
-| `inventor_save_code_module(name, code, description?, requires?)` | Store a module of declarations (static methods, classes, constants — no top-level statements). It passes `BakeCompilerPolicy`, is dry-compiled in the add-in (`send_code` with `compile_only`), and only then is written to `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\<name>.csx` + `index.json`. `requires` names other modules it calls. |
+| `inventor_save_code_module(name, code, description?, requires?)` | Store a module of declarations (static methods, classes, constants; no top-level statements). It passes `BakeCompilerPolicy`, is dry-compiled in the add-in (`send_code` with `compile_only`), and only then is written to `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\<name>.csx` + `index.json`. `requires` names other modules it calls. |
 | `inventor_list_code_modules(include_code?)` | Name, hash, description, requires, size and the declared signatures. |
 | `inventor_delete_code_module(name)` | Remove a module; refused while another module requires it. |
 

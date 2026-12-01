@@ -22,7 +22,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageTags>mcp;inventor;cad;ipt;iam;ai</PackageTags>
+    <PackageTags>mcp;inventor;cad;ipt;iam;idw;automation;ai</PackageTags>
     <Copyright>Copyright 2026 Khoa Le</Copyright>
   </PropertyGroup>
 

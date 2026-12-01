@@ -150,11 +150,15 @@ async def main():
     repo = Path(__file__).resolve().parents[2]
     declared = json.loads((repo / 'docs/testing/readonly-tools.json').read_text('utf-8'))['tools']
     assert sorted(declared) == sorted(expected), 'Read-only inventory differs from the built server'
+    safety = (repo / 'docs/safety.md').read_text('utf-8')
+    block = safety.split('<!-- BEGIN GENERATED READONLY -->')[1].split('<!-- END GENERATED READONLY -->')[0]
+    listed = re.findall(r'mcp__ipt-mcp__(inventor_\w+)', block)
+    assert sorted(listed) == sorted(expected), 'docs/safety.md read-only allowlist mismatch'
+    assert 'mcp__ipt-mcp__*' in safety, 'docs/safety.md must warn against server-wide wildcards'
     for readme in repo.glob('README*.md'):
         text = readme.read_text('utf-8')
-        block = text.split('<!-- BEGIN GENERATED READONLY -->')[1].split('<!-- END GENERATED READONLY -->')[0]
-        listed = re.findall(r'mcp__ipt-mcp__(inventor_\w+)', block)
-        assert sorted(listed) == sorted(expected), readme.name
+        assert 'docs/safety.md' in text, readme.name
+        assert 'mcp__ipt-mcp__*' in text, readme.name
         assert 'docs/benchmarks/README.md' in text, readme.name
     print("PASS: stdio contracts, exact annotation/read-only parity and per-tool host-free sweep")
 
