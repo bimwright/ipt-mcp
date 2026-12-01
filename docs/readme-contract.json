@@ -1,0 +1,71 @@
+{
+  "contractVersion": "BW-DOC-001",
+  "repo": "ipt-mcp",
+  "profile": "mcp-gateway",
+  "appName": "Inventor",
+  "maxLines": 250,
+  "maxBytes": 20480,
+  "maxParagraphChars": 600,
+  "maxHeaderEndLine": 25,
+  "maxOverviewLine": 35,
+  "maxQuickStartLines": 45,
+  "requiredKeywords": [
+    "Inventor",
+    "2022-2027",
+    "CAD",
+    "MCP",
+    ".NET",
+    "local",
+    "parts",
+    "assemblies",
+    "drawings"
+  ],
+  "forbiddenTerms": [
+    "Cursor"
+  ],
+  "requiredHeadings": [
+    "Overview",
+    "Capabilities",
+    "Showcase",
+    "Quick Start",
+    "Architecture",
+    "Supported Versions",
+    "Tools",
+    "Safety and Permissions",
+    "Documentation",
+    "The bimwright Family",
+    "License"
+  ],
+  "optionalHeadings": [
+    "Showcase"
+  ],
+  "requiredLanguages": [
+    "README.md",
+    "README.vi.md",
+    "README.zh-CN.md",
+    "README.ja.md"
+  ],
+  "familyRepos": [
+    "rvt-mcp",
+    "dwg-mcp",
+    "nwd-mcp",
+    "ipt-mcp",
+    "bim-wiki"
+  ],
+  "expectedTotalTools": 150,
+  "expectedDefaultTools": 150,
+  "expectedReadOnlyAllTools": 39,
+  "serverCsproj": "src/server/Bimwright.Ipt.Server.csproj",
+  "serverJson": "server.json",
+  "serverInstructionsFile": "src/server/ServerInstructions.cs",
+  "publicTreeScript": "scripts/check-public-tree.ps1",
+  "requiredDocs": [
+    "docs/install.md",
+    "docs/mcp-client-wiring.md",
+    "docs/tools.md",
+    "docs/configuration.md",
+    "docs/safety.md",
+    "docs/host-ui.md",
+    "docs/workflows.md"
+  ]
+}

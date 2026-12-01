@@ -8,7 +8,7 @@ Built server catalogs confirm 111 all-enabled / 107 code-off / 21 read-only, inc
 | Tool | Behavior |
 |---|---|
 | `inventor_find_view_geometry` | Read one view using a model point, edge, sheet region or occurrence path; filter kind/visibility and page with max_items/offset. Returns sheet-mm geometry and geometry_id/revision. |
-| `inventor_sketch_on_view` | Create a named sketch with 1–500 native lines, circles, arcs or literal text. Omit view for a sheet sketch. Supports sheet/view_local coordinates, existing layer, color and line weight. |
+| `inventor_sketch_on_view` | Create a named sketch with 1-500 native lines, circles, arcs or literal text. Omit view for a sheet sketch. Supports sheet/view_local coordinates, existing layer, color and line weight. |
 | `inventor_hide_view_edges` | Hide currently visible segments on one explicit document/sheet/view. Occurrence selector and max_model_size_mm combine with AND. dry_run previews candidates; threshold measures projected curve length divided by view scale. |
 | `inventor_create_design_view` | Copy a named/current assembly representation, apply exact occurrence visibility/appearance settings and keep the original active unless activate=true. Assets resolve from the document or existing libraries. |
 

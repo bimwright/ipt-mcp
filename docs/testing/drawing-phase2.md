@@ -11,7 +11,7 @@ dimension style and requires a view plus a uniquely resolved model intent.
 An optional `box_mm={width,height}` fixes the general/title text box in mm; the
 position is its top-left. Layer/style names must exist in the drawing.
 
-Custom tables accept 1–50 columns `{heading,width_mm}`, 0–500 rows of strings,
+Custom tables accept 1-50 columns `{heading,width_mm}`, 0-500 rows of strings,
 and a top-left insertion position in mm. Optional row heights match data rows;
 data row/column addresses exclude the title/header. The add-in handles Inventor's
 zero-row default explicitly and returns the actual empty table. It applies the
