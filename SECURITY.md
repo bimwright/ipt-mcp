@@ -2,11 +2,7 @@
 
 ## Supported Versions
 
-Security updates are provided for the latest minor release series only.
-
-| Version | Supported |
-|---------|-----------|
-| 0.1.x   | ✓         |
+Security updates are provided for the latest stable release series only. Development builds must be identified by source commit and server/add-in build identity when reporting a problem.
 
 ## Threat Model
 
@@ -69,11 +65,7 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
 
 **Please do not open a public GitHub issue for security-sensitive reports.**
 
-Use one of these private channels:
-
-1. **GitHub private vulnerability report** — open the repository's Security tab and submit a new
-   advisory draft. This is the preferred path.
-2. **Email the maintainer** — contact via the address on the commit history.
+Report vulnerabilities privately using [GitHub Private Vulnerability Reporting](https://github.com/bimwright/ipt-mcp/security/advisories/new) (Security tab → Report a vulnerability).
 
 Include:
 - Version (server + add-in) and Inventor year.
