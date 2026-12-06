@@ -110,6 +110,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
                 ["format"] = CaptureImagePolicy.ResolveFormat(outputPath),
                 ["width"] = width,
                 ["height"] = height,
+                ["sha256"] = ComputeSha256Hex(outputPath!),
             });
         }
 
@@ -143,6 +144,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
                 ["width"] = width,
                 ["height"] = height,
                 ["bytes"] = new System.IO.FileInfo(capturePath).Length,
+                ["sha256"] = ComputeSha256Hex(capturePath),
             });
         }
 
@@ -249,7 +251,15 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
             ["width"] = width,
             ["height"] = height,
             ["bytes"] = new System.IO.FileInfo(path).Length,
+            ["sha256"] = ComputeSha256Hex(path),
         });
+    }
+
+    private static string ComputeSha256Hex(string path)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        using (var stream = IoFile.OpenRead(path))
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty).ToLowerInvariant();
     }
 }
 #endif

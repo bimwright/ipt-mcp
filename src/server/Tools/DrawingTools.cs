@@ -143,9 +143,12 @@ public sealed class DrawingTools
         => DrawingWire.Call(_client, "export_drawing", new { document, format, output_path, sheets, all_sheets, dpi, overwrite_existing, silent }, timeout_ms, ct);
 
     [McpServerTool(Name = "inventor_capture_sheet", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Write a PNG capture of one explicitly scoped drawing sheet or region_mm={min:[x,y],max:[x,y]}. Defaults 1600x1100. Restores active document/sheet/camera. Path omitted uses capture root; explicit paths never overwrite. inline=true adds base64 only within 256 KiB; returned file remains available. Writes files, so read-only mode rejects this tool.")]
-    public Task<string> CaptureSheet(string document, string sheet, JsonElement? region_mm = null, int width = 1600, int height = 1100, bool inline = false, string? output_path = null, int? timeout_ms = null, CancellationToken ct = default)
-        => DrawingWire.Call(_client, "capture_sheet", new { document, sheet, region_mm, width, height, inline, output_path }, timeout_ms, ct);
+     Description("Write a PNG capture of one explicitly scoped drawing sheet or region_mm={min:[x,y],max:[x,y]}. Defaults 1600x1100. Restores active document/sheet/camera. Path omitted uses capture root; explicit paths never overwrite. When include_image=true (default), the saved PNG is also attached inline as an MCP image block if within the response cap (pass include_image=false for file-only metadata; skipped when inline=true). inline=true adds legacy base64 JSON only within 256 KiB. Writes files, so read-only mode rejects this tool.")]
+    public Task<string> CaptureSheet(string document, string sheet, JsonElement? region_mm = null, int width = 1600, int height = 1100, bool inline = false, string? output_path = null, [Description("Attach the saved PNG inline as an MCP image content block when within the response cap (default true; skipped when inline=true).")] bool include_image = true, int? timeout_ms = null, CancellationToken ct = default)
+    {
+        _ = include_image; // Server-side only (CaptureImageAttachment); DrawingInput.Validate rejects unknown wire keys.
+        return DrawingWire.Call(_client, "capture_sheet", new { document, sheet, region_mm, width, height, inline, output_path }, timeout_ms, ct);
+    }
 
     [McpServerTool(Name = "inventor_add_drawing_note", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
      Description("Create a named note at position_mm (sheet mm). kind=general|sheet_title creates fitted text; kind=leader requires view and intent={model_edge or model_point_mm:[x,y,z],point_intent:start|end|mid|center,occurrence_path?}, resolved uniquely. Text is literal. style is an exact existing text style for fitted notes or dimension style for leader notes; layer is an exact existing layer. Optional box_mm={width,height} fixes a fitted note box in mm. Repeats reuse identical managed notes; changed content/placement conflicts. Returns actual text/style/layer/attachment; no save.")]

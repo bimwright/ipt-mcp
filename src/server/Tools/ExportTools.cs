@@ -25,14 +25,17 @@ public sealed class ExportTools
     public ExportTools(PluginClient client) => _client = client;
 
     [McpServerTool(Name = "inventor_capture_view", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Capture the active Inventor view as an image - optionally setting up the view in the same call. Default: writes a PNG to <export-root>\\captures\\ (or outputPath when given - absolute, under an allowed root, ending .png/.jpg/.jpeg/.bmp; outputPath wins over inline) and returns only {path,width,height,bytes}. Pass inline=true for the legacy base64 response (rejected above 256 KiB). Optional width/height in pixels (clamped). " +
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Capture the active Inventor view as an image - optionally setting up the view in the same call. Default: writes a PNG to <export-root>\\captures\\ (or outputPath when given - absolute, under an allowed root, ending .png/.jpg/.jpeg/.bmp; outputPath wins over inline), returns metadata JSON, and when include_image=true (default) attaches the PNG/JPEG inline as an MCP image block if within the response cap (skipped for .bmp, shots[], or legacy inline=true). Pass include_image=false for file-only metadata. Pass inline=true for the legacy base64 JSON response (rejected above 256 KiB). Optional width/height in pixels (clamped). " +
                  "Set-up keys (applied in this order before capturing): design_view (+ design_view_create), object_visibility, occurrence_visibility (same as inventor_set_view_state), then orientation (iso_top_right|front|top|...) or camera {eye,target,up,perspective,extents_mm} (same as inventor_set_camera), then fit. " +
-                 "shots=[{orientation? | camera?, fit?, output_path?}] (max 12) captures several views in one call and returns captures[]. Only the view-state keys change the document (design view / visibility); orientation and camera do not.")]
+                 "shots=[{orientation? | camera?, fit?, output_path?}] (max 12) captures several views in one call and returns captures[] (file-only). Only the view-state keys change the document (design view / visibility); orientation and camera do not.")]
     public Task<string> CaptureView(int width = 1280, int height = 720, string? outputPath = null, bool inline = false,
         string? design_view = null, bool design_view_create = false, [Description("JSON object of booleans, e.g. {all_work_features:false, sketches:false}.")] System.Text.Json.JsonElement? object_visibility = null,
         [Description("JSON array of {selector, visible} rules (or one such object).")] System.Text.Json.JsonElement? occurrence_visibility = null, string? orientation = null, [Description("JSON object {eye, target, up?, perspective?, extents_mm?} (mm).")] System.Text.Json.JsonElement? camera = null,
-        bool? fit = null, [Description("JSON array of {orientation? | camera?, fit?, output_path?} objects (max 12).")] System.Text.Json.JsonElement? shots = null, CancellationToken ct = default)
+        bool? fit = null, [Description("JSON array of {orientation? | camera?, fit?, output_path?} objects (max 12).")] System.Text.Json.JsonElement? shots = null,
+        [Description("Attach the saved PNG/JPEG inline as an MCP image content block when within the response cap (default true; single captures only, skipped for .bmp, shots[], or inline=true).")] bool include_image = true,
+        CancellationToken ct = default)
     {
+        _ = include_image; // Server-side only (CaptureImageAttachment); never forwarded on the wire.
         var p = new JObject
         {
             ["width"] = ClampPixels(width),
