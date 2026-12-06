@@ -4,35 +4,39 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.3] - 2026-12-06
 
-Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, and typed parameter/document unit inspection.
+Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, bounded script result serialization, and typed parameter/document unit inspection.
 
 - Catalog counts remain **150** tools by default (`--toolsets all`), **144** with `--disable-send-code`, and **39** with `--read-only`.
+- Scoped live verification record on Autodesk Inventor 2027: [docs/testing/2026-12-06-security-hardening-live.md](docs/testing/2026-12-06-security-hardening-live.md).
 
 ### Security, transport, and reliability hardening
 
-- **Named Pipe and TCP transport hardening:** Inventor 2025–2027 Named Pipes now enforce `CurrentUserOnly`, `FirstPipeInstance` (anti-squatting), `TokenImpersonationLevel.Identification`, local-client checks (`GetNamedPipeClientComputerNameW`), and server PID verification before transmitting the auth token. An MCP client and Inventor must run under the same Windows user and elevation level; mismatches fail with `TARGET_UNAVAILABLE` and send nothing. Unauthenticated idle connections (15 s) and non-JSON frames are dropped immediately; client disconnect cancels queued unstarted STA work before execution; NDJSON framing bounds exact UTF-8 wire bytes (`NdjsonLineReader`); and log/discovery locks use per-session `Local\` mutexes.
-- **Centralized path hardening (`ExportPathPolicy`):** Export, save-as, open/import, Excel, iPart, capture, and external iLogic rule handlers reject literal UNC/device paths, wildcards, control characters, NTFS ADS (`:`), and symbolic links/junctions (while exempting Windows Cloud Files placeholders), canonicalize via `GetFinalPathNameByHandleW` (expanding `subst` drives and 8.3 short names), and block writes into protected system, Inventor add-in, Startup, MCP client, and Bimwright configuration directories (with raster-only exemption for generated captures). Export handlers now accurately declare `IsReadOnly = false` and enforce expected file extensions.
+- **Named Pipe and TCP transport hardening:** Inventor 2025-2027 Named Pipes now enforce `CurrentUserOnly`, `FirstPipeInstance` (anti-squatting), `TokenImpersonationLevel.Identification`, local-client checks (`GetNamedPipeClientComputerNameW`), and server PID verification before transmitting the auth token. An MCP client and Inventor must run under the same Windows user and elevation level; mismatches fail with `TARGET_UNAVAILABLE` and send nothing. Unauthenticated idle connections (15 s) and non-JSON frames are dropped immediately; client disconnect cancels queued unstarted STA work before execution; NDJSON framing bounds exact UTF-8 wire bytes (`NdjsonLineReader`); and log/discovery locks use per-session `Local\` mutexes.
+- **Centralized path hardening (`ExportPathPolicy`):** Export, save-as, open/import, `create_part`, Excel, iPart, capture, and external iLogic rule handlers reject literal UNC/device paths, wildcards, control characters, NTFS ADS (`:`), and symbolic links/junctions (while exempting Windows Cloud Files placeholders), canonicalize via `GetFinalPathNameByHandleW` (expanding `subst` drives, 8.3 short names, and loopback/machine-name admin shares), and block writes into protected system, Inventor add-in, Startup, MCP client, and Bimwright configuration directories (with an explicit capture-only raster exemption under `captures\`). Export handlers now accurately declare `IsReadOnly = false` and enforce expected file extensions.
 - **Schema argument validation (`ToolArgumentGuard`, `BW-ARGS-001`):** `tools/call` rejects missing required arguments and unknown keys on mutating tools (or safety/scope keys such as `dryRun` on read-only tools) before dispatch with `INVALID_ARGUMENT` and `did_you_mean` hints, logging only clipped key names on rejection. Synchronized tool descriptions with exact schema parameter casing.
 - **Session-policy batch and ToolBaker enforcement:** `inventor_batch_execute` rejects the entire batch before dispatch (`TOOL_DISABLED`) when any sub-command is disabled by the active session (`--read-only`, `--toolsets`, `--disable-send-code`, `--disable-toolbaker`), validates sub-command/param shapes, and blocks non-batchable and server-only commands consistently across server and add-in. ToolBaker enforces safe tool names (`[a-z][a-z0-9_]{2,63}` excluding Windows reserved device names) across server and add-in, restricts `BakeCompilerPolicy` to LINQ-to-Objects (blocking `System.Linq.Expressions`, `Queryable`, and Parallel LINQ without breaking Inventor's `Parameter.Expression.*` property access), and rejects baked-tool commands with `TOOLBAKER_DISABLED` when disabled (including `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_TOOLBAKER=1`).
-- **Fail-closed config loading and dependency pinning:** Missing or corrupt `--config <path>` files fail immediately at startup, `--local-app-data` rejects UNC/device paths, and `.github/dependabot.yml` pins `Microsoft.CodeAnalysis.*` `< 4.14` and `Newtonsoft.Json` `13.0.3` for Inventor host compatibility.
+- **Fail-closed config loading and dependency maintenance:** Missing, bare, or corrupt `--config <path>` flags fail immediately at startup, `--local-app-data` rejects UNC/device paths, `Microsoft.Extensions.Hosting` is updated to `10.0.15`, and `.github/dependabot.yml` pins `Microsoft.CodeAnalysis.*` `< 4.14` and `Newtonsoft.Json` `13.0.3` for Inventor host compatibility.
 
 ### Inline view and sheet image capture
 
 - `inventor_capture_view` and `inventor_capture_sheet` now attach saved PNG/JPEG images inline as an MCP `ImageContentBlock` alongside the JSON metadata when `include_image=true` (default) and the encoded payload fits within the transport response cap (`CaptureImageAttachment`).
-- Add-in capture handlers attach a lowercase `sha256` digest to single-capture responses; the gateway re-validates returned paths through `ExportPathPolicy`, reads files with bounded streaming, and verifies `sha256` whenever returned (preserving compatibility with v2.5.2 add-ins that omit `sha256`).
-- `include_image` is server-side only (never sent on the wire to the add-in); multi-shot `shots[]` captures and `.bmp` outputs remain file-only with an informative `image` note, and legacy `inline=true` avoids duplicating image blocks.
+- Add-in capture handlers attach a lowercase `sha256` digest to single-capture responses; the gateway re-validates returned paths (and open file handles) through `ExportPathPolicy`, reads files with bounded streaming, and verifies `sha256` whenever returned (preserving compatibility with v2.5.2 add-ins that omit `sha256`).
+- `include_image` is server-side only (never sent on the wire to the add-in); multi-shot `shots[]` captures and `.bmp` outputs remain file-only with an informative `image` note, and legacy `inline=true` (including `inline_omitted: true`) avoids duplicating image blocks.
 
-### Scripting runtime and reference cache
+### Scripting runtime, bounds, and reference cache
 
-- On Inventor 2025–2027 (.NET 8/10), `inventor_send_code` loads compiled dynamic assemblies in a collectible `AssemblyLoadContext` (`SendCodeAssemblyLoader`) and detaches returned values into bounded JSON-safe data (`JToken` / primitives) before unloading, eliminating unbounded `AppDomain` assembly accumulation across repeated runs. Inventor 2022–2024 (`net48`) preserves `Assembly.Load` with the same bounded return-graph detachment.
+- On Inventor 2025-2027 (.NET 8/10), `inventor_send_code` loads compiled dynamic assemblies in a collectible `AssemblyLoadContext` (`SendCodeAssemblyLoader`) and detaches returned values into bounded JSON-safe data (`JToken` / primitives, including `ExpandoObject` and generic dictionaries as JSON objects and unwrapping `JValue`/`JRaw`) before unloading, eliminating unbounded `AppDomain` assembly accumulation across repeated runs. Inventor 2022-2024 (`net48`) preserves `Assembly.Load` with the same bounded return-graph detachment.
+- `ScriptResultToken` enforces `100,000`-node and `64`-depth limits across both object serialization and `JToken` pass-through and refuses nested Inventor API objects before traversal; `PluginClient` decodes wire responses with `MaxDepth = 72` and surfaces `JsonException` as sanitized `API_ERROR` ([#35](https://github.com/bimwright/ipt-mcp/pull/35)).
 - `ScriptReferences` now caches immutable `MetadataReference` snapshots per loaded assembly path/timestamp set, avoiding repeated PE metadata re-parsing across compiles while keeping `skipped_references` diagnostics intact.
 
-### Parameter units and document unit inspection
+### Parameter units, document inspection, and build
 
-- `ParameterValueDto.ClassifyUnit` now classifies Inventor parameter unit strings using exact normalized token matching into six canonical `unit_kind` categories (`length`, `angle`, `area`, `volume`, `unitless`, `other_physical`) instead of brittle substring heuristics, fixing misclassifications such as `sq in`, `l`, `gal`, `min`, `s`, `kg`, `MPa`, `g/cm^3`, `mm/s`, `N/mm^2`, and `deg/s`. Canonical metric readback (`value_mm`, `value_deg`, `value_mm2`, `value_mm3`, `value_unitless`) is preserved and non-length/area/volume/angle physical units report `value_database` alongside `unit_kind: "other_physical"`.
+- `ParameterValueDto.ClassifyUnit` now classifies Inventor parameter unit strings using exact normalized token matching into six canonical `unit_kind` categories (`length`, `angle`, `area`, `volume`, `unitless`, `other_physical`) instead of brittle substring heuristics, fixing misclassifications such as `sq in`, `l`, `gal`, `min`, `s`, `kg`, `ounce`, `MPa`, `g/cm^3`, `mm/s`, `N/mm^2`, and `deg/s`. Canonical metric readback (`value_mm`, `value_deg`, `value_mm2`, `value_mm3`, `value_unitless`) is preserved and non-length/area/volume/angle physical units report `value_database` alongside `unit_kind: "other_physical"`.
 - `inventor_health` now exposes `display_unit_system` (`Metric` or `Imperial`) for the active document, and `inventor_get_document_state` adds a `units` block with `display_unit_system` plus display units and precision for `length`, `angle`, `mass`, and `time`.
+- Plugin projects (`src/plugin-inv22..27`) now probe `Extensions`, `Inventor Interoperability`, `Bin\Public Assemblies`, and `Bin` in order when `InventorInteropDir` is not explicitly specified, fixing source builds on Inventor installations where `Autodesk.Inventor.Interop.dll` resides under `Bin\Public Assemblies` ([#22](https://github.com/bimwright/ipt-mcp/issues/22)).
+- Linked `bimwright.dev` from `README*.md` and `server.json`.
 
 ## [2.5.2] - 2026-11-26
 
@@ -346,6 +350,7 @@ First public surface of `bimwright/ipt-mcp` — a local MCP gateway that lets Cl
   output and the FLAG comments in `scripts/package-bundle.ps1`).
 - Autodesk Inventor binaries / SDK / interop assemblies are **not** redistributed with this repo.
 
+[2.5.3]: https://github.com/bimwright/ipt-mcp/compare/v2.5.2...v2.5.3
 [2.5.2]: https://github.com/bimwright/ipt-mcp/compare/v2.5.1...v2.5.2
 [2.5.1]: https://github.com/bimwright/ipt-mcp/compare/v0.2.1...v2.5.1
 [0.2.1]: https://github.com/bimwright/ipt-mcp/compare/v0.1.0...v0.2.1

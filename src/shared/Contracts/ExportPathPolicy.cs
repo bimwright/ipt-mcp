@@ -62,6 +62,30 @@ public static class ExportPathPolicy
     }
 
     /// <summary>
+    /// Capture-only write-path check that opts into the raster-only exemption under the default
+    /// <c>captures\</c> folder while keeping all other protected Bimwright roots blocked.
+    /// </summary>
+    public static bool TryRejectCapturePath(string? outputPath, out string rejection)
+    {
+        var error = ValidateWriteFilePath(
+            outputPath,
+            "output_path",
+            allowedExtensions: null,
+            requireParentExists: false,
+            requireAllowedRoot: true,
+            DefaultBlockedWriteRoots(),
+            DefaultAllowedCaptureSubtrees());
+        if (error != null)
+        {
+            rejection = error;
+            return true;
+        }
+
+        rejection = "";
+        return false;
+    }
+
+    /// <summary>
     /// Validates a caller-supplied destination file path for writing.
     /// Returns null when allowed, or a concise error message when rejected.
     /// </summary>
@@ -78,7 +102,7 @@ public static class ExportPathPolicy
             requireParentExists,
             requireAllowedRoot,
             DefaultBlockedWriteRoots(),
-            DefaultAllowedCaptureSubtrees());
+            allowedCaptureSubtrees: null);
 
     internal static string? ValidateWriteFilePath(
         string? path,

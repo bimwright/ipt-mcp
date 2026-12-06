@@ -14,7 +14,7 @@ namespace Bimwright.Ipt.Shared.Views
         public const string ToolbarButtonKey = "BimToolbarButton";
         public const string PrimaryButtonKey = "BimPrimaryButton";
 
-        private static ResourceDictionary _dictionary;
+        private static ResourceDictionary? _dictionary;
 
         public static ResourceDictionary Dictionary => _dictionary ??= Parse();
 

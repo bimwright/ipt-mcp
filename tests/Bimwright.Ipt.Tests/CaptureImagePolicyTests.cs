@@ -138,10 +138,10 @@ public class CaptureImagePolicyTests
     public void DefaultCapturePath_SatisfiesExportPathPolicy()
     {
         // Locks the "allowed root by construction" claim: a generated path under the resolved
-        // root must pass the same policy explicit output_path goes through.
+        // root must pass the same capture policy explicit capture output_path goes through.
         var path = CaptureImagePolicy.DefaultCapturePath(
             CaptureImagePolicy.ResolveCaptureRoot(), DateTime.UtcNow, 1);
-        Assert.False(ExportPathPolicy.TryRejectPath(path, out var rejection), rejection);
+        Assert.False(ExportPathPolicy.TryRejectCapturePath(path, out var rejection), rejection);
     }
 
     [Fact]

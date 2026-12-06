@@ -19,8 +19,8 @@ namespace Bimwright.Ipt.Shared.Transport;
 /// loopback-firewall prompt UX on modern Windows. Ported from rvt-mcp's PipeTransportServer with
 /// the descriptor-based auth model: both the pipe name and the expected token are supplied to the
 /// constructor (they live in the TargetDescriptor written by the add-in). Validates each envelope's
-/// <c>auth_token</c> field, bounds each line to 1 MiB, rate-limits to 20 req / 10 s per connection,
-/// and waits up to 60 s for the STA dispatch to complete.
+/// <c>auth_token</c> field, bounds each line to 1 MiB UTF-8 wire bytes, rate-limits to 20 req / 10 s
+/// per connection, and cancels queued unstarted STA work if the client disconnects.
 /// Serves up to <see cref="MaxConnections"/> clients at once, each on its own thread: a call that holds
 /// its connection for minutes (a long send_code) must not stop health or the next call from connecting
 /// (13/11 log: every later call failed with "connect timed out" until the script ended).

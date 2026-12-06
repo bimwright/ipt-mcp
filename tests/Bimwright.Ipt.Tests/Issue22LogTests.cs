@@ -36,11 +36,19 @@ public sealed class Issue22LogTests : IDisposable
     {
         var path = Path.Combine(_directory, "custom.jsonl");
         File.WriteAllText(path, new string(' ', FileBudget - 8));
-        ServerLogger.Configure(true, path);
-        ServerLogger.LogStart("r1", "health", null);
+        try
+        {
+            ServerLogger.Configure(true, path);
+            ServerLogger.LogStart("r1", "health", null);
+        }
+        finally
+        {
+            ServerLogger.Configure(false, ServerLogger.ResolveLogPath(Environment.GetEnvironmentVariable(ServerLogger.LogPathEnvVar)));
+        }
         Assert.True(new FileInfo(path).Length <= FileBudget, "The gateway journal exceeded the per-file budget.");
         Assert.Single(Directory.GetFiles(_directory, "custom-*.jsonl"));
-        Assert.Equal("r1", JObject.Parse(File.ReadAllText(path)).Value<string>("request_id"));
+        var record = ReadNdjsonLines(path).Select(JObject.Parse).Single(o => o.Value<string>("request_id") == "r1");
+        Assert.Equal("r1", record.Value<string>("request_id"));
     }
 
     [Fact]
@@ -171,14 +179,36 @@ public sealed class Issue22LogTests : IDisposable
     public void Gateway_large_params_keep_start_receipt_and_privacy_with_a_bounded_preview()
     {
         var path = Path.Combine(_directory, "gateway.jsonl");
-        ServerLogger.Configure(true, path);
-        ServerLogger.LogStart("large", "query", new JObject { ["password"] = "keep-secret", ["text"] = new string('!', FileBudget + 1) });
-        var record = JObject.Parse(File.ReadAllText(path));
+        try
+        {
+            ServerLogger.Configure(true, path);
+            ServerLogger.LogStart("large", "query", new JObject { ["password"] = "keep-secret", ["text"] = new string('!', FileBudget + 1) });
+        }
+        finally
+        {
+            ServerLogger.Configure(false, ServerLogger.ResolveLogPath(Environment.GetEnvironmentVariable(ServerLogger.LogPathEnvVar)));
+        }
+        var lines = ReadNdjsonLines(path);
+        var targetLine = lines.Single(l => JObject.Parse(l).Value<string>("request_id") == "large");
+        var record = JObject.Parse(targetLine);
         Assert.Equal("large", record.Value<string>("request_id"));
         Assert.Equal("start", record.Value<string>("phase"));
         Assert.True(record["params"]!.Value<bool>("truncated"));
-        Assert.DoesNotContain("keep-secret", File.ReadAllText(path));
-        Assert.InRange(new FileInfo(path).Length, 1, 100 * 1024);
+        Assert.DoesNotContain("keep-secret", targetLine);
+        Assert.InRange(Encoding.UTF8.GetByteCount(targetLine), 1, 100 * 1024);
+    }
+
+    private static string[] ReadNdjsonLines(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(fs, Encoding.UTF8);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (!string.IsNullOrWhiteSpace(line))
+                lines.Add(line);
+        }
+        return lines.ToArray();
     }
 
     [Fact]

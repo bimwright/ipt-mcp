@@ -18,8 +18,8 @@ namespace Bimwright.Ipt.Shared.Transport;
 /// Ported from rvt-mcp's TcpTransportServer with the descriptor-based auth model:
 /// the expected token is supplied to the constructor (it lives in the TargetDescriptor),
 /// not discovered from a global file. Validates each envelope's <c>auth_token</c> field,
-/// bounds each line to 1 MiB, rate-limits to 20 req / 10 s per connection, and waits up to
-/// 60 s for the STA dispatch to complete. Serves up to <see cref="MaxConnections"/> clients at once,
+/// bounds each line to 1 MiB UTF-8 wire bytes, rate-limits to 20 req / 10 s per connection, and
+/// cancels queued unstarted STA work if the client disconnects. Serves up to <see cref="MaxConnections"/> clients at once,
 /// each on its own thread, so a long call never holds back health or the next call.
 /// </summary>
 public sealed class TcpTransportServer : ITransportServer

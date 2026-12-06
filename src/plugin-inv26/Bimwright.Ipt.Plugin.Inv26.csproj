@@ -7,12 +7,16 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Bimwright.Ipt.Plugin</RootNamespace>
     <AssemblyName>Bimwright.Ipt.Plugin.Inv26</AssemblyName>
-    <Version>2.5.2</Version>
+    <Version>2.5.3</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <InventorYear>2026</InventorYear>
     <DefineConstants>$(DefineConstants);INVENTOR2026</DefineConstants>
-    <InventorInteropDir Condition="'$(InventorInteropDir)' == ''">C:\Program Files\Common Files\Autodesk Shared\Extensions 2026\Framework\Interop</InventorInteropDir>
+    <InventorInteropDir Condition="'$(InventorInteropDir)' == '' and Exists('C:\Program Files\Common Files\Autodesk Shared\Extensions $(InventorYear)\Framework\Interop\Autodesk.Inventor.Interop.dll')">C:\Program Files\Common Files\Autodesk Shared\Extensions $(InventorYear)\Framework\Interop</InventorInteropDir>
+    <InventorInteropDir Condition="'$(InventorInteropDir)' == '' and Exists('C:\Program Files\Common Files\Autodesk Shared\Inventor Interoperability $(InventorYear)\Bin\Autodesk.Inventor.Interop.dll')">C:\Program Files\Common Files\Autodesk Shared\Inventor Interoperability $(InventorYear)\Bin</InventorInteropDir>
+    <InventorInteropDir Condition="'$(InventorInteropDir)' == '' and Exists('C:\Program Files\Autodesk\Inventor $(InventorYear)\Bin\Public Assemblies\Autodesk.Inventor.Interop.dll')">C:\Program Files\Autodesk\Inventor $(InventorYear)\Bin\Public Assemblies</InventorInteropDir>
+    <InventorInteropDir Condition="'$(InventorInteropDir)' == '' and Exists('C:\Program Files\Autodesk\Inventor $(InventorYear)\Bin\Autodesk.Inventor.Interop.dll')">C:\Program Files\Autodesk\Inventor $(InventorYear)\Bin</InventorInteropDir>
+    <InventorInteropDir Condition="'$(InventorInteropDir)' == ''">C:\Program Files\Common Files\Autodesk Shared\Extensions $(InventorYear)\Framework\Interop</InventorInteropDir>
     <InventorBinDir Condition="'$(InventorBinDir)' == ''">C:\Program Files\Autodesk\Inventor $(InventorYear)\Bin</InventorBinDir>
     <InventorILogicDir Condition="'$(InventorILogicDir)' == '' and Exists('$(InventorBinDir)\iLogicBin\Autodesk.iLogic.Interfaces.dll')">$(InventorBinDir)\iLogicBin</InventorILogicDir>
     <InventorILogicDir Condition="'$(InventorILogicDir)' == ''">$(InventorBinDir)</InventorILogicDir>

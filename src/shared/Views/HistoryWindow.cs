@@ -742,7 +742,7 @@ namespace Bimwright.Ipt.Shared.Views
                     ResultJson = sessionResult,
                     ToolDescription = DescriptionOf(toolName),
                     IsReadOnly = _dispatcher.Commands.TryGetValue(toolName ?? "", out var cmd) ? cmd.IsReadOnly : (bool?)null,
-                    Summary = SummaryGenerator.Generate(toolName, paramsJson,
+                    Summary = SummaryGenerator.Generate(toolName ?? "", paramsJson,
                                                          sessionResult, result.Ok, result.Error?.Message),
                     RerunOfIndex = originalIndex
                 });
