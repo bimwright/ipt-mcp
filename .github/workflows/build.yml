@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 # A new push to a PR cancels its older run; master runs always finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -18,6 +21,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -38,6 +42,7 @@ jobs:
 
   public-tree:
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - name: Reject internal documentation and diagnostics
@@ -52,6 +57,7 @@ jobs:
 
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -66,7 +72,7 @@ jobs:
       - name: Build server
         run: dotnet build src/server -c Release
       - name: Test (server-only)
-        run: dotnet test tests/Bimwright.Ipt.Tests -c Release
+        run: dotnet test tests/Bimwright.Ipt.Tests -c Release --logger "trx;LogFileName=ipt-tests.trx"
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -79,13 +85,24 @@ jobs:
       - name: Toast card regression (WPF harness)
         run: dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release
       - name: Test (toast host, WPF)
-        run: dotnet test tests/Bimwright.Ipt.Toast.Wpf.Tests -c Release
+        run: dotnet test tests/Bimwright.Ipt.Toast.Wpf.Tests -c Release --logger "trx;LogFileName=ipt-toast-wpf-tests.trx"
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            tests/Bimwright.Ipt.Tests/TestResults/*.trx
+            tests/Bimwright.Ipt.Toast.Wpf.Tests/TestResults/*.trx
+          retention-days: 14
+          if-no-files-found: ignore
 
   installer:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: installer-${{ matrix.shell }}
     runs-on: windows-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         shell: [powershell, pwsh]
@@ -111,6 +128,7 @@ jobs:
     if: always()
     needs: [changes, public-tree, build, installer]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Fail when any job failed or was cancelled
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
