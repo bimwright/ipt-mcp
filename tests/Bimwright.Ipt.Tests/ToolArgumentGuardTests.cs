@@ -87,6 +87,29 @@ public sealed class ToolArgumentGuardTests
         Assert.NotEmpty(result.Data["data"]!["unknown"]!);
     }
 
+    [Theory]
+    [InlineData("inventor_list_occurrences", """{" max_depth ":2}""", null)]
+    [InlineData("inventor_list_occurrences", """{" output ":"file"}""", "output")]
+    [InlineData("inventor_list_bodies", """{" max_items ":5}""", "max_items")]
+    [InlineData("inventor_list_parameters", """{" scope ":"all"}""", null)]
+    [InlineData("inventor_get_document_info", "{\"\\tdry_run\\n\":true}", null)]
+    public async Task Whitespace_padded_safety_or_scope_keys_on_read_only_tools_are_rejected(
+        string tool, string args, string? expectedSuggestion)
+    {
+        await using var h = await Harness.StartAsync();
+
+        var result = await h.CallAsync(tool, args);
+
+        Assert.True(result.IsError);
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)result.Data!["error"]?["code"]);
+        Assert.NotEmpty(result.Data["data"]!["unknown"]!);
+        if (expectedSuggestion is not null)
+        {
+            var unknownKey = result.Data["data"]!["unknown"]![0]!.Value<string>()!;
+            Assert.Equal(expectedSuggestion, (string?)result.Data["data"]?["did_you_mean"]?[unknownKey]);
+        }
+    }
+
     [Fact]
     public async Task Ordinary_unknown_key_on_read_only_tool_succeeds_and_attaches_ignored_arguments()
     {

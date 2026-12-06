@@ -21,7 +21,13 @@ public sealed class CommandDispatcher
 
     public CommandDispatcher(IReadOnlyDictionary<string, IInventorCommand> commands, int maxResponseBytes)
     {
-        _commands = commands;
+        var map = new Dictionary<string, IInventorCommand>(StringComparer.Ordinal);
+        if (commands != null)
+        {
+            foreach (var kv in commands)
+                map[kv.Key] = kv.Value;
+        }
+        _commands = map;
         _maxResponseBytes = maxResponseBytes;
     }
 
@@ -37,10 +43,10 @@ public sealed class CommandDispatcher
         new(StringComparer.OrdinalIgnoreCase) { "run_baked_tool", "apply_bake" };
 
     public static bool IsSendCodeGradeCommand(string? command)
-        => !string.IsNullOrEmpty(command) && SendCodeGradeCommands.Contains(command!);
+        => !string.IsNullOrWhiteSpace(command) && SendCodeGradeCommands.Contains(command!.Trim());
 
     public static bool IsToolBakerCommand(string? command)
-        => !string.IsNullOrEmpty(command) && ToolBakerCommands.Contains(command!);
+        => !string.IsNullOrWhiteSpace(command) && ToolBakerCommands.Contains(command!.Trim());
 
     public InventorCommandResult Dispatch(InventorCommandContext ctx, InventorCommandEnvelope env)
     {
@@ -49,7 +55,7 @@ public sealed class CommandDispatcher
 
         if (IsSendCodeGradeCommand(env.Command) && !ctx.EnableSendCode)
             return InventorCommandResult.Fail(env.Id, InventorErrorCodes.SEND_CODE_DISABLED,
-                $"{env.Command} is disabled by the add-in kill switch BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE.", meta);
+                $"{env.Command} is disabled (server --disable-send-code or add-in BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE).", meta);
 
         if (IsToolBakerCommand(env.Command) && !ctx.EnableToolBaker)
             return InventorCommandResult.Fail(env.Id, InventorErrorCodes.TOOLBAKER_DISABLED,

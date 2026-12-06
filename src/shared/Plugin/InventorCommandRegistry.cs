@@ -14,7 +14,7 @@ public static partial class InventorCommandRegistry
 {
     public static IReadOnlyDictionary<string, IInventorCommand> Build(PluginOptions o)
     {
-        var d = new Dictionary<string, IInventorCommand>(StringComparer.OrdinalIgnoreCase);
+        var d = new Dictionary<string, IInventorCommand>(StringComparer.Ordinal);
         void Add(IInventorCommand c) => d.Add(c.Name, c);
         AddCore(d, Add);          // Phase 2 (health, get_document_info)
         AddDocument(d, Add);      // Phase 3 WS-A

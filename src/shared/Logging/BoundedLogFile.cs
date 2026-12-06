@@ -148,14 +148,22 @@ namespace Bimwright.Ipt.Shared.Logging
 
         public static void RefuseLink(string path)
         {
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full);
+            var leaf = string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
+                ? full
+                : full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             try
             {
-                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Log maintenance refuses linked files.");
+                var attrs = File.GetAttributes(leaf);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException((attrs & FileAttributes.Directory) != 0
+                        ? "Log maintenance refuses linked directories."
+                        : "Log maintenance refuses linked files.");
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            for (var directory = Path.GetDirectoryName(Path.GetFullPath(path)); !string.IsNullOrEmpty(directory); directory = Path.GetDirectoryName(directory))
+            for (var directory = Path.GetDirectoryName(leaf); !string.IsNullOrEmpty(directory); directory = Path.GetDirectoryName(directory))
                 if (Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                     throw new IOException("Log maintenance refuses linked directories.");
         }

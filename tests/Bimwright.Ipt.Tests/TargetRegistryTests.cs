@@ -1,6 +1,13 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Threading;
+using System.Threading.Tasks;
 using Bimwright.Ipt.Shared.Contracts;
+using Bimwright.Ipt.Shared.Transport;
 
 namespace Bimwright.Ipt.Tests;
 
@@ -139,5 +146,82 @@ public sealed class TargetRegistryTests : IDisposable
 
         Assert.Empty(new TargetRegistry(_dir).List());
         Assert.True(File.Exists(cfg));
+    }
+
+    [Fact]
+    public async Task Concurrent_16_readers_and_continuous_writer_never_observe_empty_target_list()
+    {
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var descriptor = new TargetDescriptor
+        {
+            TargetId = $"inventor-2027-{self.Id}",
+            InventorYear = 2027,
+            ProcessId = self.Id,
+            ProcessStartUtc = self.StartTime.ToUniversalTime(),
+            HostApp = "Inventor",
+            Transport = "pipe",
+            PipeName = "BimwrightInventor-" + self.Id,
+            AuthToken = "concurrency-token",
+            LastHeartbeatUtc = DateTimeOffset.UtcNow,
+        };
+
+        using var writer = new TargetDescriptorWriter(_dir, descriptor);
+        writer.Start("Model.ipt", @"C:\work\Model.ipt", heartbeatMs: Timeout.Infinite);
+
+        var stop = 0;
+        var writes = 0;
+        var reads = 0;
+        var empties = 0;
+        var errors = new ConcurrentBag<Exception>();
+
+        var writerTask = Task.Run(() =>
+        {
+            try
+            {
+                while (Volatile.Read(ref stop) == 0)
+                {
+                    writer.WriteOnce();
+                    Interlocked.Increment(ref writes);
+                }
+            }
+            catch (Exception ex) { errors.Add(ex); }
+        });
+
+        var readerTasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+        {
+            var registry = new TargetRegistry(_dir);
+            try
+            {
+                while (Volatile.Read(ref stop) == 0)
+                {
+                    var targets = registry.List();
+                    Interlocked.Increment(ref reads);
+                    if (targets.Count == 0)
+                        Interlocked.Increment(ref empties);
+                }
+            }
+            catch (Exception ex) { errors.Add(ex); }
+        })).ToArray();
+
+        await Task.Delay(1200);
+        Volatile.Write(ref stop, 1);
+        await Task.WhenAll(readerTasks.Append(writerTask));
+
+        Assert.Empty(errors);
+        Assert.True(writes > 5, $"Expected continuous writes, saw {writes}");
+        Assert.True(reads > 50, $"Expected concurrent reads, saw {reads}");
+        Assert.Equal(0, empties);
+
+        if (OperatingSystem.IsWindows())
+        {
+            var acl = new FileInfo(writer.Path_).GetAccessControl();
+            Assert.True(acl.AreAccessRulesProtected);
+            var currentSid = WindowsIdentity.GetCurrent().User;
+            var rules = acl.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>().ToList();
+            Assert.NotEmpty(rules);
+            foreach (var rule in rules)
+                Assert.Equal(currentSid, rule.IdentityReference);
+        }
     }
 }

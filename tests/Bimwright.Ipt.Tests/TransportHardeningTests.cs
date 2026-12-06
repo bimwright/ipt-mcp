@@ -358,4 +358,155 @@ public sealed class TransportHardeningTests
         var reply = await reader.ReadLineAsync();
         Assert.Equal("{\"ok\":true}", reply);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Transport_latches_runtime_policy_monotonically_per_connection(bool pipe)
+    {
+        using ITransportServer server = pipe ? new PipeTransportServer(PipeName(), "token") : new TcpTransportServer("token");
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<InventorCommandEnvelope>();
+        server.Start((line, tcs) =>
+        {
+            var env = InventorCommandEnvelope.Parse(line);
+            seen.Enqueue(env);
+            tcs.TrySetResult(JsonConvert.SerializeObject(new
+            {
+                ok = true,
+                read_only = env.ReadOnly,
+                enable_send_code = env.EnableSendCode,
+                enable_toolbaker = env.EnableToolBaker,
+                stamp = (string?)env.Params?["stamp"],
+            }));
+        });
+
+        async Task<(Stream Stream, IDisposable Owner)> ConnectAsync()
+        {
+            if (pipe)
+            {
+                var named = new NamedPipeClientStream(".", ((PipeTransportServer)server).PipeName, PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    System.Security.Principal.TokenImpersonationLevel.Identification);
+                await named.ConnectAsync(2000);
+                return (named, named);
+            }
+            var tcp = new TcpClient();
+            await tcp.ConnectAsync("127.0.0.1", ((TcpTransportServer)server).Port);
+            return (tcp.GetStream(), tcp);
+        }
+
+        // Connection 1: Frame 1 tightens all three flags; later frames attempt to relax via explicit booleans,
+        // omitted fields, and mixed-case duplicate keys. ISO date strings in params must remain verbatim.
+        var (stream1, owner1) = await ConnectAsync();
+        using (owner1)
+        {
+            using var w = new StreamWriter(stream1, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            using var r = new StreamReader(stream1, Encoding.UTF8, leaveOpen: true);
+
+            await w.WriteLineAsync("""{"auth_token":"token","command":"health","read_only":true,"enable_send_code":false,"enable_toolbaker":false}""");
+            var r1 = Newtonsoft.Json.Linq.JObject.Parse((await r.ReadLineAsync())!);
+            Assert.True(r1.Value<bool>("read_only"));
+            Assert.False(r1.Value<bool>("enable_send_code"));
+            Assert.False(r1.Value<bool>("enable_toolbaker"));
+
+            await w.WriteLineAsync("""{"auth_token":"token","command":"extrude","read_only":false,"enable_send_code":true,"enable_toolbaker":true,"params":{"stamp":"2026-12-06T10:00:00Z"}}""");
+            var r2 = WireJson.LoadObject((await r.ReadLineAsync())!);
+            Assert.True(r2.Value<bool>("read_only"));
+            Assert.False(r2.Value<bool>("enable_send_code"));
+            Assert.False(r2.Value<bool>("enable_toolbaker"));
+            Assert.Equal("2026-12-06T10:00:00Z", r2.Value<string>("stamp"));
+
+            await w.WriteLineAsync("""{"auth_token":"token","command":"send_code"}""");
+            var r3 = Newtonsoft.Json.Linq.JObject.Parse((await r.ReadLineAsync())!);
+            Assert.True(r3.Value<bool>("read_only"));
+            Assert.False(r3.Value<bool>("enable_send_code"));
+            Assert.False(r3.Value<bool>("enable_toolbaker"));
+
+            await w.WriteLineAsync("""{"auth_token":"token","command":"run_baked_tool","READ_ONLY":false,"Enable_Send_Code":true,"ENABLE_TOOLBAKER":true}""");
+            var r4 = Newtonsoft.Json.Linq.JObject.Parse((await r.ReadLineAsync())!);
+            Assert.True(r4.Value<bool>("read_only"));
+            Assert.False(r4.Value<bool>("enable_send_code"));
+            Assert.False(r4.Value<bool>("enable_toolbaker"));
+        }
+
+        // Connection 2: Independent connection does not inherit Connection 1's latch.
+        var (stream2, owner2) = await ConnectAsync();
+        using (owner2)
+        {
+            using var w = new StreamWriter(stream2, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+            using var r = new StreamReader(stream2, Encoding.UTF8, leaveOpen: true);
+
+            await w.WriteLineAsync("""{"auth_token":"token","command":"health","read_only":false,"enable_send_code":true,"enable_toolbaker":true}""");
+            var r5 = Newtonsoft.Json.Linq.JObject.Parse((await r.ReadLineAsync())!);
+            Assert.False(r5.Value<bool>("read_only"));
+            Assert.True(r5.Value<bool>("enable_send_code"));
+            Assert.True(r5.Value<bool>("enable_toolbaker"));
+        }
+    }
+
+    [Fact]
+    public void ConnectionPolicyLatch_envelopes_cannot_loosen_host_options()
+    {
+        var permissive = new InventorCommandEnvelope { ReadOnly = false, EnableSendCode = true, EnableToolBaker = true };
+        var (ro, sc, tb) = ConnectionPolicyLatch.ResolveEffective(
+            hostReadOnly: true, hostEnableSendCode: false, hostEnableToolBaker: false, permissive);
+        Assert.True(ro);
+        Assert.False(sc);
+        Assert.False(tb);
+
+        var tightened = new InventorCommandEnvelope { ReadOnly = true, EnableSendCode = false, EnableToolBaker = false };
+        var (ro2, sc2, tb2) = ConnectionPolicyLatch.ResolveEffective(
+            hostReadOnly: false, hostEnableSendCode: true, hostEnableToolBaker: true, tightened);
+        Assert.True(ro2);
+        Assert.False(sc2);
+        Assert.False(tb2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PluginClient_forwards_enable_send_code_on_wire_envelope(bool enableSendCode)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ipt-wire-sendcode-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var name = PipeName();
+        InventorCommandEnvelope? received = null;
+        using var server = new PipeTransportServer(name, "tok");
+        server.Start((line, tcs) =>
+        {
+            received = InventorCommandEnvelope.Parse(line);
+            tcs.TrySetResult(JsonConvert.SerializeObject(
+                InventorCommandResult.Success(received.Id, new Newtonsoft.Json.Linq.JObject { ["ok"] = true }, new InventorResponseMeta())));
+        });
+        File.WriteAllText(Path.Combine(root, "target.json"), JsonConvert.SerializeObject(new TargetDescriptor
+        {
+            TargetId = "inventor-2027-" + Environment.ProcessId,
+            ProcessId = Environment.ProcessId,
+            InventorYear = 2027,
+            HostApp = "Inventor",
+            Transport = "pipe",
+            PipeName = name,
+            AuthToken = "tok",
+            Capabilities = DocumentTargetFixture.Capabilities,
+            LastHeartbeatUtc = DateTimeOffset.UtcNow,
+        }));
+
+        try
+        {
+            var client = new PluginClient(new InventorMcpConfig
+            {
+                DescriptorDirectory = root,
+                EnableSendCode = enableSendCode,
+                TimeoutMs = 5000,
+            });
+            await client.SendAsync("health", new { }, CancellationToken.None);
+            Assert.NotNull(received);
+            Assert.Equal(enableSendCode, received!.EnableSendCode);
+        }
+        finally
+        {
+            server.Stop();
+            Directory.Delete(root, true);
+        }
+    }
 }

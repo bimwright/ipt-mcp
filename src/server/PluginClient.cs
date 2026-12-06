@@ -62,7 +62,8 @@ public sealed class PluginClient
             var clientName = ClientName;
             var envelope = new InventorCommandEnvelope {
                 Id = Guid.NewGuid(), Command = "report_tool_activity", AuthToken = target.AuthToken,
-                TimeoutMs = 300, RecordCalls = _config.EnableCallLog,
+                TimeoutMs = 300, ReadOnly = _config.ReadOnly, EnableSendCode = _config.EnableSendCode,
+                EnableToolBaker = _config.EnableToolBaker, RecordCalls = _config.EnableCallLog,
                 Tool = ToolCatalog.ForCommand(command, _config.TimeoutMs),
                 ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName,
                 Params = new JObject {
@@ -216,6 +217,7 @@ public sealed class PluginClient
                 TimeoutMs = effectiveTimeoutMs,
                 AuthToken = target.AuthToken,
                 ReadOnly = _config.ReadOnly,
+                EnableSendCode = _config.EnableSendCode,
                 EnableToolBaker = _config.EnableToolBaker,
                 RecordCalls = _config.EnableCallLog,
                 SpillRetentionHours = _config.SpillRetentionHours,

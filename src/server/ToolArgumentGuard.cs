@@ -39,10 +39,13 @@ internal static class ToolArgumentGuard
         "body",
         "limit",
         "maxitems",
+        "maxdepth",
         "maxrows",
         "maxpairs",
         "maxresults",
         "maxchars",
+        "output",
+        "outputpath",
         "offset",
         "rowoffset",
         "selector",
@@ -265,7 +268,7 @@ internal static class ToolArgumentGuard
             return entry;
         }));
 
-    // Matches after removing '_'/'-' and ignoring case (dryRun -> dry_run, output_path -> outputPath).
+    // Matches after removing '_'/'-'/whitespace and ignoring case (dryRun -> dry_run, " output " -> output).
     private static string? Suggest(string key, Dictionary<string, JsonElement> properties)
     {
         var normalized = Normalize(key);
@@ -274,7 +277,16 @@ internal static class ToolArgumentGuard
         return match is null ? null : Clip(match);
     }
 
-    private static string Normalize(string key) => key.Replace("_", "").Replace("-", "").ToLowerInvariant();
+    private static string Normalize(string key)
+    {
+        var sb = new System.Text.StringBuilder(key.Length);
+        foreach (var ch in key)
+        {
+            if (ch != '_' && ch != '-' && !char.IsWhiteSpace(ch))
+                sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
+    }
 
     private static JArray Names(IEnumerable<string> keys) => new(keys.Take(MaxKeys).Select(Clip));
 

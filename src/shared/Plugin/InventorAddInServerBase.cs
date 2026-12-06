@@ -351,7 +351,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
             {
                 ReadOnly = o.ReadOnly || env.ReadOnly,
                 SpillRetentionHours = env.SpillRetentionHours > 0 ? env.SpillRetentionHours : 36,
-                EnableSendCode = o.EnableSendCode,
+                EnableSendCode = o.EnableSendCode && (env.EnableSendCode ?? true),
                 EnableToolBaker = o.EnableToolBaker && (env.EnableToolBaker ?? true),
                 InventorYear = o.Year,
                 TargetId = descriptor.TargetId,
