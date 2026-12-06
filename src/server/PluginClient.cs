@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Ipt.Shared.Contracts;
+using Bimwright.Ipt.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -31,6 +32,12 @@ public sealed class InventorGatewayException : Exception
 /// </summary>
 public sealed class PluginClient
 {
+    private static readonly JsonSerializerSettings ResponseSerializerSettings = new()
+    {
+        // ScriptResultToken / SendCodeAssemblyLoader cap script results at depth 64; leave headroom for the outer envelope.
+        MaxDepth = 72
+    };
+
     private static readonly System.Threading.AsyncLocal<System.Runtime.CompilerServices.StrongBox<bool>?> ForwardedCall = new();
     private static readonly AsyncLocal<string?> ActivityCommand = new();
     internal static volatile string? ClientName;
@@ -221,8 +228,16 @@ public sealed class PluginClient
             var response = await SendLineAsync(target, line, ct, effectiveTimeoutMs);
             responseBytes = Encoding.UTF8.GetByteCount(response);
 
-            var result = JsonConvert.DeserializeObject<InventorCommandResult>(response)
+            InventorCommandResult result;
+            try
+            {
+                result = JsonConvert.DeserializeObject<InventorCommandResult>(response, ResponseSerializerSettings)
                          ?? throw new InventorGatewayException(InventorErrorCodes.API_ERROR, "unparseable response");
+            }
+            catch (JsonException ex)
+            {
+                throw new InventorGatewayException(InventorErrorCodes.API_ERROR, "unparseable response: " + ErrorSanitizer.Sanitize(ex));
+            }
             // "meta": null in the wire JSON overrides the initializer, so guard before reading it.
             targetId = result.Meta?.TargetId ?? targetId;
             pluginDurationMs = result.Meta?.DurationMs;
