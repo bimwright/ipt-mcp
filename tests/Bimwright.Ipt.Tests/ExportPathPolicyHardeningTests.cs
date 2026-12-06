@@ -291,7 +291,9 @@ public sealed class ExportPathPolicyHardeningTests : IDisposable
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var captureFile = Path.Combine(localAppData, "Bimwright", "ipt-mcp", "captures", fileName);
-        Assert.False(ExportPathPolicy.TryRejectPath(captureFile, out var rejection), rejection);
+        Assert.False(ExportPathPolicy.TryRejectCapturePath(captureFile, out var rejection), rejection);
+        // Non-capture exports must never inherit the captures\ raster exemption.
+        Assert.True(ExportPathPolicy.TryRejectPath(captureFile, out _));
 
         // Folder writes (e.g. export_bodies_sat) must still refuse the captures dir under Bimwright.
         var capturesDir = Path.Combine(localAppData, "Bimwright", "ipt-mcp", "captures");

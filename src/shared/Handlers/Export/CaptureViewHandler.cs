@@ -91,7 +91,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
         var outputPath = (p["output_path"]?.Type == JTokenType.String) ? (string)p["output_path"]! : null;
         if (!string.IsNullOrWhiteSpace(outputPath))
         {
-            if (ExportPathPolicy.TryRejectPath(outputPath, out var pathRejection))
+            if (ExportPathPolicy.TryRejectCapturePath(outputPath, out var pathRejection))
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathRejection);
             if (CaptureImagePolicy.TryRejectImageExtension(outputPath, out var extRejection))
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, extRejection);
@@ -223,7 +223,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
         var reservedPath = false;
         if (!string.IsNullOrWhiteSpace(outputPath))
         {
-            if (ExportPathPolicy.TryRejectPath(outputPath!, out var pathRejection))
+            if (ExportPathPolicy.TryRejectCapturePath(outputPath!, out var pathRejection))
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathRejection);
             if (CaptureImagePolicy.TryRejectImageExtension(outputPath!, out var extRejection))
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, extRejection);

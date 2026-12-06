@@ -43,7 +43,7 @@ public sealed class ExportTools
         };
         if (!string.IsNullOrWhiteSpace(outputPath))
         {
-            if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
+            if (ExportPathPolicy.TryRejectCapturePath(outputPath, out var rejection))
                 return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
             p["output_path"] = outputPath;
         }
@@ -59,7 +59,7 @@ public sealed class ExportTools
         {
             if (sh is JArray arr)
                 foreach (var shot in arr)
-                    if (shot?["output_path"] is { Type: JTokenType.String } op && ExportPathPolicy.TryRejectPath((string)op!, out var shotRejection))
+                    if (shot?["output_path"] is { Type: JTokenType.String } op && ExportPathPolicy.TryRejectCapturePath((string)op!, out var shotRejection))
                         return Task.FromResult(Error("INVALID_ARGUMENT", shotRejection));
             p["shots"] = sh;
         }
