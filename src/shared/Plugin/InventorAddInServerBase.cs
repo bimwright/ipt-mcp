@@ -705,6 +705,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
             ["process_id"] = System.Diagnostics.Process.GetCurrentProcess().Id,
             ["has_active_document"] = null,
             ["document_type"] = null,
+            ["display_unit_system"] = JValue.CreateNull(),
             ["sta_busy"] = true,
             // The queued health item itself still holds a slot — subtract it (same convention
             // as HealthHandler) so this reports *other* work backed up on the STA thread.

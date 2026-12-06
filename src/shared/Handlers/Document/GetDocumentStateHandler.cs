@@ -108,6 +108,7 @@ public sealed class GetDocumentStateHandler : HandlerBase, IInventorCommand
         policy = DocumentStatePolicy.Policy(mode, isDrawing, needsMigrating == true, savedIn, ctx.InventorYear);
 
         var key = ActiveDocumentStamp.KeyOf(doc) ?? path ?? title ?? "";
+        var units = ReadUnits(doc, warnings);
         return new JObject
         {
             ["title"] = title,
@@ -128,8 +129,47 @@ public sealed class GetDocumentStateHandler : HandlerBase, IInventorCommand
             ["needs_migrating"] = needsMigrating,
             ["requires_update"] = requiresUpdate,
             ["file_save_counter"] = saveCounter,
+            ["units"] = units,
             ["warnings"] = warnings,
         };
+    }
+
+    private static JToken ReadUnits(global::Inventor.Document doc, JArray warnings)
+    {
+        try
+        {
+            var uom = doc.UnitsOfMeasure;
+            if (uom is null)
+            {
+                warnings.Add("UNITS_UNAVAILABLE");
+                return JValue.CreateNull();
+            }
+
+            string? lengthEnum = null, angleEnum = null, massEnum = null, timeEnum = null;
+            int? lengthPrecision = null, anglePrecision = null;
+            var anyRead = false;
+
+            try { lengthEnum = uom.LengthUnits.ToString(); anyRead = true; } catch { }
+            try { lengthPrecision = uom.LengthDisplayPrecision; } catch { }
+            try { angleEnum = uom.AngleUnits.ToString(); anyRead = true; } catch { }
+            try { anglePrecision = uom.AngleDisplayPrecision; } catch { }
+            try { massEnum = uom.MassUnits.ToString(); anyRead = true; } catch { }
+            try { timeEnum = uom.TimeUnits.ToString(); anyRead = true; } catch { }
+
+            if (!anyRead)
+            {
+                warnings.Add("UNITS_UNAVAILABLE");
+                return JValue.CreateNull();
+            }
+
+            return DocumentUnitsInfo.BuildUnitsBlock(
+                lengthEnum, lengthPrecision, angleEnum, anglePrecision, massEnum, timeEnum);
+        }
+        catch
+        {
+            warnings.Add("UNITS_UNAVAILABLE");
+            return JValue.CreateNull();
+        }
     }
 
     private static bool SameDocument(global::Inventor.Document a, global::Inventor.Document b)
