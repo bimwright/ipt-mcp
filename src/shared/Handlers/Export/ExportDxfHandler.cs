@@ -18,7 +18,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class ExportDxfHandler : HandlerBase, IInventorCommand
 {
     public string Name => "export_dxf";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     private const string SketchDxfFormat = "DXF";
     private const string FlatPatternDxfFormat = "FLAT PATTERN DXF";
@@ -30,6 +30,8 @@ public sealed class ExportDxfHandler : HandlerBase, IInventorCommand
         var outputPath = (p["output_path"]?.Type == JTokenType.String) ? (string)p["output_path"]! : "";
         if (ExportPathPolicy.TryRejectPath(outputPath, out var pathRejection))
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathRejection);
+        if (ExportPathPolicy.TryRejectExtension(outputPath, "output_path", out var extRejection, ".dxf"))
+            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, extRejection);
 
         var source = ((p["source"]?.Type == JTokenType.String) ? (string)p["source"]! : "").Trim().ToLowerInvariant();
         if (source != "sketch" && source != "flat_pattern")

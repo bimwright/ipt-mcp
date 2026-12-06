@@ -114,7 +114,7 @@ public sealed class SaveCheckpointHandler : HandlerBase, IInventorCommand
         try
         {
             index = CheckpointIndex.Load(indexPath, fileName);
-            if (Directory.Exists(folder) && (System.IO.File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            if (ExportPathPolicy.IsNonCloudReparsePoint(folder))
                 return CheckpointSupport.Refuse(ctx, InventorErrorCodes.API_ERROR, "CHECKPOINT_INDEX_UNREADABLE", "the checkpoints folder is a reparse point.");
         }
         catch (TimeoutException) { return CheckpointSupport.Refuse(ctx, InventorErrorCodes.API_ERROR, "CHECKPOINT_INDEX_BUSY", "another process holds the checkpoint index."); }

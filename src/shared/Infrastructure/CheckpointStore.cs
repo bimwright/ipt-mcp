@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Bimwright.Ipt.Shared.Contracts;
 
 namespace Bimwright.Ipt.Shared.Infrastructure;
 
@@ -133,10 +134,12 @@ public static class CheckpointPlanner
         if (!Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
                 .EndsWith(".checkpoints", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The directory is not a checkpoints directory.");
+        if (ExportPathPolicy.IsNonCloudReparsePoint(root))
+            throw new InvalidDataException("Checkpoint directory is not a regular directory.");
         try
         {
             var rootAttributes = System.IO.File.GetAttributes(root);
-            if ((rootAttributes & FileAttributes.Directory) == 0 || (rootAttributes & FileAttributes.ReparsePoint) != 0)
+            if ((rootAttributes & FileAttributes.Directory) == 0)
                 throw new InvalidDataException("Checkpoint directory is not a regular directory.");
         }
         catch (DirectoryNotFoundException) { }
@@ -153,10 +156,12 @@ public static class CheckpointPlanner
                 throw new InvalidDataException("Invalid checkpoint entry.");
             var path = ResolvePath(root, entry.File);
             var candidate = new PruneCandidate { Id = entry.Id, File = entry.File, FullPath = path };
+            if (ExportPathPolicy.IsNonCloudReparsePoint(path))
+                throw new InvalidDataException("Checkpoint is not a regular file.");
             try
             {
                 var attributes = System.IO.File.GetAttributes(path);
-                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                if ((attributes & FileAttributes.Directory) != 0)
                     throw new InvalidDataException("Checkpoint is not a regular file.");
                 var info = new FileInfo(path);
                 candidate.Exists = true;

@@ -110,7 +110,9 @@ internal static partial class DrawingOperations
     private static InventorCommandResult NewDrawing(InventorCommandContext ctx, JObject p)
     {
         var app = DrawingSupport.App(ctx); var name = (string)p["name"]!; var path = (string)p["template"]!;
-        if (!IoPath.IsPathFullyQualified(path) || !File.Exists(path) || !new[] { ".idw", ".dwg" }.Contains(IoPath.GetExtension(path).ToLowerInvariant())) throw new ArgumentException("template must be an absolute existing Inventor IDW/native DWG file.");
+        var templateError = ExportPathPolicy.ValidateReadFilePath(path, "template", new[] { ".idw", ".dwg" }, requireExists: false);
+        if (templateError != null) throw new ArgumentException(templateError);
+        if (!File.Exists(path)) throw new ArgumentException("template must be an absolute existing Inventor IDW/native DWG file.");
         var existing = app.Documents.Cast<Inventor.Document>().Where(x => x.DisplayName == name).ToArray();
         if (existing.Length > 0) { if (existing.Length != 1 || existing[0] is not DrawingDocument found) throw new ArgumentException("Document name conflicts."); DrawingSupport.Existing(found.AttributeSets, p); return DrawingSupport.Success(ctx, new JObject { ["created"] = false, ["existing"] = true, ["document"] = found.DisplayName, ["path"] = found.FullFileName }); }
         DrawingDocument? d = null;

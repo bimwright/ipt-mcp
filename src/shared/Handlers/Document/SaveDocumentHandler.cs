@@ -131,6 +131,7 @@ public sealed class SaveDocumentHandler : HandlerBase, IInventorCommand
         "SAVE_AS_WRONG_EXTENSION" => $"path must end with {string.Join(" or ", DocumentSavePolicy.ExtensionsFor(type))} for this {type.ToLowerInvariant()} document.",
         "SAVE_AS_TARGET_EXISTS" => "a file already exists at path and is never overwritten. To save this document in place, omit path; otherwise ask the user for a new file name.",
         "SAVE_AS_FOLDER_MISSING" => "the folder of path does not exist.",
+        "SAVE_AS_PATH_BLOCKED" => "path targets a protected folder, uses disallowed path syntax (ADS/wildcards/reserved name), or traverses a symbolic link or junction.",
         _ => "path was refused.",
     };
 }

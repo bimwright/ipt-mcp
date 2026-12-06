@@ -23,8 +23,9 @@ public sealed class OpenDocumentHandler : HandlerBase, IInventorCommand
         var app = (Application)ctx.Application!;
 
         string path = (p["path"]?.Type == JTokenType.String) ? (string)p["path"]! : "";
-        if (string.IsNullOrWhiteSpace(path))
-            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "path is required");
+        var pathError = ExportPathPolicy.ValidateReadFilePath(path, "path", null, requireExists: false);
+        if (pathError != null)
+            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathError);
         if (!System.IO.File.Exists(path))
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "file does not exist: " + path);
 

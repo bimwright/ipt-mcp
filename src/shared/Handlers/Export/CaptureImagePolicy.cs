@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Bimwright.Ipt.Shared.Contracts;
 
 namespace Bimwright.Ipt.Shared.Handlers.Export;
 
@@ -31,23 +32,24 @@ public static class CaptureImagePolicy
         {
             // Path.IsPathRooted accepts C:relative and \root-relative; require the stricter form.
             // (Path.IsPathFullyQualified does not exist on net48.)
-            if (!string.IsNullOrWhiteSpace(env) && IsFullyQualifiedAbsolute(env))
-                return Path.GetFullPath(env);
+            if (!string.IsNullOrWhiteSpace(env)
+                && IsFullyQualifiedAbsolute(env!)
+                && ExportPathPolicy.ValidateWriteFolderPath(
+                    env, "BIMWRIGHT_INVENTOR_EXPORT_ROOT", requireExists: false, requireAllowedRoot: false) is null)
+                return Path.GetFullPath(env!);
         }
         catch { /* malformed env value — fall back to the default root */ }
 
         return Bimwright.Setup.RuntimeLayout.ForCurrentUser("ipt-mcp").DataRoot;
     }
 
-    /// <summary>Drive-absolute (<c>C:\…</c>/<c>C:/…</c>) or UNC (<c>\\srv\share</c>) — net48-safe
-    /// equivalent of <c>Path.IsPathFullyQualified</c>.</summary>
+    /// <summary>Drive-absolute (<c>C:\…</c>/<c>C:/…</c>) local path — net48-safe check rejecting
+    /// relative, drive-relative, root-relative, UNC, and device paths.</summary>
     private static bool IsFullyQualifiedAbsolute(string path)
     {
         if (path.Length < 3) return false;
-        var driveAbsolute = char.IsLetter(path[0]) && path[1] == ':'
+        return char.IsLetter(path[0]) && path[1] == ':'
             && (path[2] == '\\' || path[2] == '/');
-        var unc = (path[0] == '\\' && path[1] == '\\') || (path[0] == '/' && path[1] == '/');
-        return driveAbsolute || unc;
     }
 
     /// <summary><c>&lt;root&gt;\captures\capture-&lt;yyyyMMdd-HHmmss&gt;-&lt;seq&gt;.png</c></summary>

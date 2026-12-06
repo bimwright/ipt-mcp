@@ -20,7 +20,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
 {
     public string Name => "capture_view";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     private static int _captureSeq;
 

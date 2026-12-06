@@ -17,7 +17,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class SetCameraHandler : HandlerBase, IInventorCommand
 {
     public string Name => "set_camera";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     public InventorCommandResult Execute(InventorCommandContext context, JObject parameters)
     {

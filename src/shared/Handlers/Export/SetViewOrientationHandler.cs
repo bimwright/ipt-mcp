@@ -11,7 +11,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class SetViewOrientationHandler : HandlerBase, IInventorCommand
 {
     public string Name => "set_view_orientation";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     public InventorCommandResult Execute(InventorCommandContext context, JObject parameters)
     {

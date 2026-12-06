@@ -323,7 +323,7 @@ public sealed class SendCodeHandler : IInventorCommand
         {
             var name = (string?)item?["name"] ?? "";
             var mcode = (string?)item?["code"];
-            if (!SendCodeSource.ModuleNamePattern.IsMatch(name) || mcode is null)
+            if (!SendCodeSource.IsValidModuleName(name) || mcode is null)
             {
                 error = "each module needs a valid name ([a-z][a-z0-9_]*) and code";
                 return false;
