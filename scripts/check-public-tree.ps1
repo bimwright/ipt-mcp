@@ -14,6 +14,7 @@ $publicDocs = @(
     'docs/testing/manual-smoke.md', 'docs/testing/smart-toasts.md',
     'docs/testing/drawing-phase1.md', 'docs/testing/readonly-tools.json',
     'docs/testing/drawing-phase2.md', 'docs/testing/drawing-phase3.md',
+    'docs/testing/2026-12-06-security-hardening-live.md',
     'docs/benchmarks/drawing-phase1-smoke.json', 'docs/benchmarks/drawing-phase2-smoke.json',
     'docs/benchmarks/README.md', 'docs/benchmarks/v0.2.1-host-free.md',
     'docs/benchmarks/v0.2.1-inventor-2027.md'
