@@ -161,6 +161,8 @@ public sealed class OpenDocumentsHandler : HandlerBase, IInventorCommand
                 var row = new JObject { ["path"] = path };
                 try
                 {
+                    var pathError = ExportPathPolicy.ValidateReadFilePath(path, "path", null, requireExists: false);
+                    if (pathError != null) throw new InvalidOperationException(pathError);
                     if (!System.IO.File.Exists(path)) throw new InvalidOperationException("file does not exist");
                     var already = false;
                     var full = System.IO.Path.GetFullPath(path);

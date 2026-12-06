@@ -52,7 +52,7 @@ public sealed class DocumentTools
         => Call("close_document", new JObject { ["save"] = save, ["document"] = document, ["silent"] = silent, ["allow_format_upgrade"] = allow_format_upgrade }, ct);
 
     [McpServerTool(Name = "inventor_set_units", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Set the active document's length unit. length_unit is a unit name such as mm, cm, m, in, or ft.")]
+     Description("Set the active document's length unit. lengthUnit is a unit name such as mm, cm, m, in, or ft.")]
     public Task<string> SetUnits(string lengthUnit, CancellationToken ct = default)
         => Call("set_units", new JObject { ["length_unit"] = lengthUnit }, ct);
 

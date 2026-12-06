@@ -18,7 +18,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class ExportSatHandler : HandlerBase, IInventorCommand
 {
     public string Name => "export_sat";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {

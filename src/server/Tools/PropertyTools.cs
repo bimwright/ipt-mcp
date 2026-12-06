@@ -20,12 +20,12 @@ public sealed class PropertyTools
     public PropertyTools(PluginClient client) => _client = client;
 
     [McpServerTool(Name = "inventor_get_iproperty", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Get an iProperty value. set_name is the property set (e.g. \"Inventor Summary Information\", \"Design Tracking Properties\" — the \"Inventor \" prefix is optional); prop_name is the property (e.g. \"Title\", \"Author\", \"Part Number\"). Use inventor_list_iproperty_sets to discover set and property names. Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
+     Description("Get an iProperty value. setName is the property set (e.g. \"Inventor Summary Information\", \"Design Tracking Properties\" — the \"Inventor \" prefix is optional); propName is the property (e.g. \"Title\", \"Author\", \"Part Number\"). Use inventor_list_iproperty_sets to discover set and property names. Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
     public Task<string> GetIProperty(string setName, string propName, string? document = null, CancellationToken ct = default)
         => Call("get_iproperty", new JObject { ["set_name"] = setName, ["prop_name"] = propName, ["document"] = document }, ct);
 
     [McpServerTool(Name = "inventor_set_iproperty", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Set an iProperty value. set_name is the property set (\"Inventor \" prefix optional, same as get_iproperty), prop_name the property, value the new value (string). Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
+     Description("Set an iProperty value. setName is the property set (\"Inventor \" prefix optional, same as get_iproperty), propName the property, value the new value (string). Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
     public Task<string> SetIProperty(string setName, string propName, string value, string? document = null, CancellationToken ct = default)
         => Call("set_iproperty", new JObject { ["set_name"] = setName, ["prop_name"] = propName, ["value"] = value, ["document"] = document }, ct);
 

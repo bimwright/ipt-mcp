@@ -24,6 +24,12 @@ public sealed class NewAssemblyHandler : HandlerBase, IInventorCommand
         string template = (p["template"]?.Type == JTokenType.String) ? (string)p["template"]! : "";
         if (string.IsNullOrWhiteSpace(template))
             template = app.FileManager.GetTemplateFile(DocumentTypeEnum.kAssemblyDocumentObject);
+        else
+        {
+            var templateError = ExportPathPolicy.ValidateReadFilePath(template, "template", new[] { ".iam" }, requireExists: false);
+            if (templateError != null)
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, templateError);
+        }
 
         global::Inventor.Document doc;
         try

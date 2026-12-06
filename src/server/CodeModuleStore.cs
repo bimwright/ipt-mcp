@@ -46,9 +46,9 @@ public sealed class CodeModuleStore
     }
 
     public static string? ValidateName(string? name)
-        => name is not null && SendCodeSource.ModuleNamePattern.IsMatch(name)
+        => SendCodeSource.IsValidModuleName(name)
             ? null
-            : "module name must match [a-z][a-z0-9_]{0,63} (lower-case letters, digits, underscore)";
+            : "module name must match [a-z][a-z0-9_]{0,63} (lower-case letters, digits, underscore) and cannot be a reserved device name";
 
     public IReadOnlyList<Entry> List()
     {
@@ -70,6 +70,8 @@ public sealed class CodeModuleStore
 
     public Entry Save(string name, string code, string? description, IReadOnlyList<string> requires, JToken? signatures)
     {
+        var nameError = ValidateName(name);
+        if (nameError != null) throw new ArgumentException(nameError, nameof(name));
         var privacyError = ValidateSourceForPersistence(code);
         if (privacyError != null) throw new ArgumentException(privacyError, nameof(code));
         lock (_gate)

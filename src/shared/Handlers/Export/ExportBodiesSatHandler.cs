@@ -26,7 +26,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class ExportBodiesSatHandler : HandlerBase, IInventorCommand
 {
     public string Name => "export_bodies_sat";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     internal const int MaxItems = 200;
     internal const int MaxBodies = 2000;
@@ -44,8 +44,9 @@ public sealed class ExportBodiesSatHandler : HandlerBase, IInventorCommand
         if (items.Count > MaxItems)
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"at most {MaxItems} items per call");
         var outDir = p["out_dir"]?.Type == JTokenType.String ? (string)p["out_dir"]! : "";
-        if (string.IsNullOrWhiteSpace(outDir) || !Path.IsPathRooted(outDir))
-            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "out_dir must be an absolute directory path");
+        var outDirError = ExportPathPolicy.ValidateWriteFolderPath(outDir, "out_dir", requireExists: false);
+        if (outDirError != null)
+            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, outDirError);
         var verify = p["verify"]?.Type != JTokenType.Boolean || (bool)p["verify"]!;
         var overwrite = p["overwrite"]?.Type == JTokenType.Boolean && (bool)p["overwrite"]!;
         var detail = p["detail"]?.Type == JTokenType.Boolean && (bool)p["detail"]!;
@@ -64,8 +65,12 @@ public sealed class ExportBodiesSatHandler : HandlerBase, IInventorCommand
             try { docPath = part.FullFileName; } catch { }
             var key = item["key"]?.Type == JTokenType.String ? (string)item["key"]! : Path.GetFileNameWithoutExtension(docPath);
             if (string.IsNullOrWhiteSpace(key)) key = part.DisplayName;
-            if (key.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"items[{i}].key '{key}' contains characters not allowed in a file name");
+            if (key.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || key.EndsWith(".", StringComparison.Ordinal)
+                || key.EndsWith(" ", StringComparison.Ordinal)
+                || key.StartsWith(" ", StringComparison.Ordinal)
+                || ExportPathPolicy.IsDosReservedName(key))
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"items[{i}].key '{key}' is not a safe file name prefix");
 
             var indices = new List<int>();
             if (item["bodies"] is JArray refs && refs.Count > 0)

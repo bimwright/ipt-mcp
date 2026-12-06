@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Bimwright.Ipt.Shared.Contracts;
 
 namespace Bimwright.Ipt.Shared.Handlers.Parameters;
 
@@ -40,6 +41,9 @@ internal sealed class ExcelParameterSource
     {
         if (string.IsNullOrWhiteSpace(path) || !Regex.IsMatch(path, @"\A[A-Za-z]:[\\/]"))
             throw new ArgumentException("path must be an absolute local-drive .xlsx path; URLs and network paths are not supported");
+        var pathError = ExportPathPolicy.ValidateReadFilePath(path, "path", new[] { ".xlsx" }, requireExists: false);
+        if (pathError != null)
+            throw new ArgumentException(pathError);
         var full = System.IO.Path.GetFullPath(path);
         if (!string.Equals(System.IO.Path.GetExtension(full), ".xlsx", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("only macro-free .xlsx workbooks are supported");

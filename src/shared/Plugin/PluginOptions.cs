@@ -11,4 +11,5 @@ namespace Bimwright.Ipt.Shared.Plugin;
 /// <param name="EnableSendCode">Add-in-side execution switch (default on; env <c>BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE</c> disables it).</param>
 /// <param name="ReadOnly">Add-in-side write lock (env <c>BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY</c> or <c>BIMWRIGHT_INVENTOR_READ_ONLY</c>).</param>
 /// <param name="MaxResponseBytes">Response-size guard cap in bytes; <c>0</c> = dispatcher default.</param>
-public sealed record PluginOptions(int Year, bool EnableSendCode, bool ReadOnly, int MaxResponseBytes);
+/// <param name="EnableToolBaker">Add-in-side ToolBaker switch (default on; env <c>BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_TOOLBAKER</c> disables it).</param>
+public sealed record PluginOptions(int Year, bool EnableSendCode, bool ReadOnly, int MaxResponseBytes, bool EnableToolBaker = true);

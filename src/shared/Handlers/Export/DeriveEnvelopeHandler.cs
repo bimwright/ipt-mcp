@@ -49,9 +49,14 @@ public sealed class DeriveEnvelopeHandler : HandlerBase, IInventorCommand
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT,
                     "the active document has never been saved — save it or pass source_path explicitly");
         }
-        else if (!System.IO.File.Exists(sourcePath))
+        else
         {
-            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"source_path does not exist: {sourcePath}");
+            var sourceError = ExportPathPolicy.ValidateReadFilePath(
+                sourcePath, "source_path", new[] { ".ipt", ".iam" }, requireExists: false);
+            if (sourceError != null)
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, sourceError);
+            if (!System.IO.File.Exists(sourcePath))
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"source_path does not exist: {sourcePath}");
         }
 
         var deriveStyle = ((string?)p["derive_style"] ?? "multiple").Trim().ToLowerInvariant();

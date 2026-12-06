@@ -37,7 +37,8 @@ public sealed class PlaceOccurrencesHandler : HandlerBase, IInventorCommand
             var field = $"items[{i}]";
             if (items[i] is not JObject it) return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, field + " must be an object");
             var path = (string?)it["path"];
-            if (string.IsNullOrWhiteSpace(path)) return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, field + ".path is required");
+            var pathError = ExportPathPolicy.ValidateReadFilePath(path, field + ".path", null, requireExists: false);
+            if (pathError != null) return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathError);
             if (!System.IO.File.Exists(path)) return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"{field}.path does not exist: {path}");
             if (!PoseSpec.TryParse(it["pose"], field + ".pose", out var pose, out var poseError))
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, poseError!);

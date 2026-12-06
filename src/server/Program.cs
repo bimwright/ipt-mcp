@@ -83,10 +83,11 @@ internal static partial class Program
             var forwarded = PluginClient.BeginActivity(ctx.Params?.Name);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             ModelContextProtocol.Protocol.CallToolResult? result = null;
+            IDictionary<string, System.Text.Json.JsonElement>? rejectedArguments = null;
             string? thrown = null;
             try
             {
-                result = await next(ctx, ct);
+                (result, rejectedArguments) = await ToolArgumentGuard.InvokeAsync(ctx, next, ct);
                 return result = AgentOutputGuard.Apply(ctx.Params?.Name ?? "?", result, cfg);
             }
             catch (Exception ex)
@@ -96,12 +97,16 @@ internal static partial class Program
             }
             finally
             {
+                var loggedArguments = rejectedArguments ?? ctx.Params?.Arguments;
+                var activityArguments = rejectedArguments is not null
+                    ? (object)Newtonsoft.Json.Linq.JObject.Parse(System.Text.Json.JsonSerializer.Serialize(rejectedArguments))
+                    : ctx.Params?.Arguments;
                 // Tools that never reach the add-in (code modules, ToolBaker DB, …) are journaled here.
                 if (!journaled.Value)
-                    ServerLogger.LogServerOnlyCall(ctx.Params?.Name ?? "?", ctx.Params?.Arguments, result, thrown, sw.ElapsedMilliseconds);
+                    ServerLogger.LogServerOnlyCall(ctx.Params?.Name ?? "?", loggedArguments, result, thrown, sw.ElapsedMilliseconds);
                 if (!forwarded.Value)
                     await ctx.Services!.GetRequiredService<PluginClient>().ReportServerActivityAsync(
-                        ctx.Params?.Name ?? "?", ctx.Params?.Arguments, result, thrown, sw.ElapsedMilliseconds);
+                        ctx.Params?.Name ?? "?", activityArguments, result, thrown, sw.ElapsedMilliseconds);
             }
         }));
 
@@ -168,7 +173,7 @@ internal static partial class Program
             "Tool exposure (progressive disclosure):",
             "  --toolsets <csv>        Comma list of toolsets to enable. 'all' exposes every",
             "                          known toolset.",
-            "  --read-only             Register only tools annotated read-only (28 tools).",
+            "  --read-only             Register only tools annotated read-only (39 tools).",
             "",
             "ToolBaker:",
             "  --disable-toolbaker     Disable ToolBaker tools (default ON).",

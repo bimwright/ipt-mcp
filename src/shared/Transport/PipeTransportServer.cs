@@ -31,7 +31,7 @@ public sealed class PipeTransportServer : ITransportServer
     private readonly string _authToken;
     private Thread? _listenThread;
     private volatile bool _running;
-    private Action<string, TaskCompletionSource<string>>? _onRequest;
+    private Action<string, TaskCompletionSource<string>, CancellationToken>? _onRequest;
     private int _authenticatedClients;
     private readonly object _lifecycle = new();
     private readonly object _clientGate = new();
@@ -46,7 +46,24 @@ public sealed class PipeTransportServer : ITransportServer
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CancelIoEx(SafePipeHandle handle, IntPtr overlapped);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetNamedPipeClientComputerNameW(SafePipeHandle pipe, StringBuilder clientComputerName, uint clientComputerNameLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool PeekNamedPipe(SafePipeHandle hNamedPipe, IntPtr lpBuffer, uint nBufferSize,
+        IntPtr lpBytesRead, out uint lpTotalBytesAvail, IntPtr lpBytesLeftThisMessage);
+
+    private const int ErrorPipeLocal = 229;
+    private const int ErrorBrokenPipe = 109;
+    private const int ErrorPipeNotConnected = 233;
     private const int MaxLineBytes = 1024 * 1024; // 1 MiB
+
+    /// <summary>Idle timeout before authentication succeeds; overridable in tests.</summary>
+    internal double PreAuthIdleSeconds { get; set; } = 15;
+    /// <summary>Idle timeout after authentication succeeds (while no command is in flight); overridable in tests.</summary>
+    internal double IdleSeconds { get; set; } = 120;
+    /// <summary>Idle check timer interval in ms; overridable in tests.</summary>
+    internal int IdleCheckMs { get; set; } = 2000;
 
     /// <summary>Pipe instances (connected clients plus the one waiting to accept).</summary>
     internal const int MaxConnections = 4;
@@ -73,6 +90,12 @@ public sealed class PipeTransportServer : ITransportServer
     public void Start(Action<string, TaskCompletionSource<string>> onRequest)
     {
         if (onRequest == null) throw new ArgumentNullException(nameof(onRequest));
+        Start((line, tcs, _) => onRequest(line, tcs));
+    }
+
+    public void Start(Action<string, TaskCompletionSource<string>, CancellationToken> onRequest)
+    {
+        if (onRequest == null) throw new ArgumentNullException(nameof(onRequest));
         lock (_lifecycle)
         {
             if (_started || _stopped) throw new InvalidOperationException("Create a new transport for each listener lifetime.");
@@ -80,7 +103,7 @@ public sealed class PipeTransportServer : ITransportServer
             try
             {
                 _instances.Wait();
-                _activePipe = CreatePipe(); // Reserve the endpoint before returning success or publishing discovery.
+                _activePipe = CreatePipe(firstInstance: true); // Reserve the endpoint before returning success or publishing discovery.
                 _onRequest = onRequest;
                 _running = true;
                 _listenThread = new Thread(ListenLoop) { IsBackground = true, Name = "BimwrightInventor.PipeTransportServer" };
@@ -118,8 +141,52 @@ public sealed class PipeTransportServer : ITransportServer
 
     public void Dispose() { Stop(); _stop.Dispose(); }   // _instances is not disposed: a late client thread still releases its slot
 
-    private NamedPipeServerStream CreatePipe() => new(_pipeName, PipeDirection.InOut, MaxConnections,
-        PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+    // CurrentUserOnly restricts the pipe DACL to the current Windows user; FirstPipeInstance on the initial
+    // Start() instance prevents pipe squatting while subsequent MaxConnections instances omit FirstPipeInstance.
+    private NamedPipeServerStream CreatePipe(bool firstInstance)
+    {
+#if NET
+        var options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+            | (firstInstance ? PipeOptions.FirstPipeInstance : PipeOptions.None);
+#else
+        var options = PipeOptions.Asynchronous;
+#endif
+        try
+        {
+            return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, MaxConnections,
+                PipeTransmissionMode.Byte, options);
+        }
+        catch (UnauthorizedAccessException ex) when (firstInstance)
+        {
+            throw new IOException($"Named pipe '{_pipeName}' is already occupied or access denied.", ex);
+        }
+    }
+
+    internal static bool IsLocalPipeClient(SafePipeHandle handle)
+    {
+        if (handle == null || handle.IsInvalid || handle.IsClosed) return false;
+        var name = new StringBuilder(256);
+        if (!GetNamedPipeClientComputerNameW(handle, name, (uint)name.Capacity))
+            return Marshal.GetLastWin32Error() == ErrorPipeLocal;
+        return false;
+    }
+
+    private static bool IsPipePeerDisconnected(NamedPipeServerStream pipe)
+    {
+        if (!pipe.IsConnected) return true;
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return false;
+        try
+        {
+            if (PeekNamedPipe(pipe.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, out _, IntPtr.Zero))
+                return false;
+            var err = Marshal.GetLastWin32Error();
+            return err == ErrorBrokenPipe || err == ErrorPipeNotConnected;
+        }
+        catch
+        {
+            return true;
+        }
+    }
 
     private static void ClosePipe(NamedPipeServerStream? pipe)
     {
@@ -160,7 +227,7 @@ public sealed class PipeTransportServer : ITransportServer
                 lock (_clientGate)
                 {
                     if (!_running) { _instances.Release(); break; }
-                    _activePipe = CreatePipe();
+                    _activePipe = CreatePipe(firstInstance: false);
                 }
             }
         }
@@ -187,18 +254,24 @@ public sealed class PipeTransportServer : ITransportServer
 
     private void HandleClient(NamedPipeServerStream pipe)
     {
-        var authenticated = false;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && !IsLocalPipeClient(pipe.SafePipeHandle))
+            return;
+
+        int authenticated = 0;
         try
         {
             var reader = new StreamReader(pipe, Encoding.UTF8);
             var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
             long activity = Stopwatch.GetTimestamp();
             int inFlight = 0;
+            var pollMs = Math.Max(25, IdleCheckMs);
             using var idle = new Timer(_ =>
             {
-                if (Volatile.Read(ref inFlight) == 0 && (Stopwatch.GetTimestamp() - Interlocked.Read(ref activity)) / (double)Stopwatch.Frequency >= 120)
+                if (Volatile.Read(ref inFlight) != 0) return;
+                var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleSeconds : IdleSeconds;
+                if ((Stopwatch.GetTimestamp() - Interlocked.Read(ref activity)) / (double)Stopwatch.Frequency >= limit)
                     ClosePipe(pipe);
-            }, null, 15000, 15000);
+            }, null, pollMs, pollMs);
 
             var requestTimestamps = new Queue<DateTime>();
             const int RateLimitMax = 20;
@@ -227,11 +300,10 @@ public sealed class PipeTransportServer : ITransportServer
                 }
 
                 if (string.IsNullOrWhiteSpace(line)) continue;
-                Interlocked.Exchange(ref activity, Stopwatch.GetTimestamp());
 
                 JObject request;
                 try { request = JObject.Parse(line); }
-                catch { continue; }
+                catch { break; } // drop connection on non-JSON frame
 
                 var id = ParseId(request);
                 var token = request.Value<string>("auth_token");
@@ -240,7 +312,9 @@ public sealed class PipeTransportServer : ITransportServer
                     TryWrite(pipe, writer, ErrorJson(id, InventorErrorCodes.UNAUTHORIZED, "Invalid or missing authorization token."));
                     break; // drop the connection on auth failure
                 }
-                if (!authenticated) { authenticated = true; Interlocked.Increment(ref _authenticatedClients); }   // ConnectionWatch fires on this edge
+                if (Interlocked.Exchange(ref authenticated, 1) == 0)
+                    Interlocked.Increment(ref _authenticatedClients);   // ConnectionWatch fires on this edge
+                Interlocked.Exchange(ref activity, Stopwatch.GetTimestamp());
 
                 var now = DateTime.UtcNow;
                 while (requestTimestamps.Count > 0 && (now - requestTimestamps.Peek()) > rateLimitWindow)
@@ -253,14 +327,31 @@ public sealed class PipeTransportServer : ITransportServer
                 requestTimestamps.Enqueue(now);
 
                 LastCommandTime = DateTime.Now;
-                var tcs = new TaskCompletionSource<string>();
+                var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var disconnectCts = CancellationTokenSource.CreateLinkedTokenSource(Stopping);
                 Interlocked.Exchange(ref inFlight, 1);
                 try
                 {
-                    _onRequest!(line, tcs);
-                    string response;
-                    if (tcs.Task.Wait(60000, Stopping)) response = tcs.Task.Result;
-                    else response = ErrorJson(id, InventorErrorCodes.TIMEOUT, "Request timed out (60s). Inventor may be in a modal dialog or busy.");
+                    var requestLine = line;
+                    var handler = _onRequest!;
+                    _ = Task.Run(() =>
+                    {
+                        try { handler(requestLine, tcs, disconnectCts.Token); }
+                        catch (Exception ex) { tcs.TrySetException(ex); }
+                    });
+                    while (!tcs.Task.Wait(50, Stopping))
+                    {
+                        if (IsPipePeerDisconnected(pipe))
+                        {
+                            disconnectCts.Cancel();
+                            break;
+                        }
+                    }
+                    if (disconnectCts.IsCancellationRequested || !tcs.Task.IsCompleted)
+                        break;
+                    var response = tcs.Task.Status == TaskStatus.RanToCompletion
+                        ? tcs.Task.Result
+                        : ErrorJson(id, InventorErrorCodes.API_ERROR, tcs.Task.Exception?.GetBaseException().Message ?? "Request failed.");
                     if (!TryWrite(pipe, writer, response)) break;
                 }
                 finally { Interlocked.Exchange(ref activity, Stopwatch.GetTimestamp()); Interlocked.Exchange(ref inFlight, 0); }
@@ -272,7 +363,7 @@ public sealed class PipeTransportServer : ITransportServer
         }
         finally
         {
-            if (authenticated) Interlocked.Decrement(ref _authenticatedClients);
+            if (Volatile.Read(ref authenticated) != 0) Interlocked.Decrement(ref _authenticatedClients);
         }
     }
 

@@ -100,9 +100,50 @@ public sealed class FeatureTools
     {
         if (commands.ValueKind != System.Text.Json.JsonValueKind.Array)
             return Task.FromResult(Err("commands must be an array of {command, params}"));
+
+        var parsed = WireJson.Load(commands.GetRawText()) as JArray;
+        if (parsed is null || parsed.Count == 0)
+            return Task.FromResult(Err("commands must be a non-empty array of {command, params}"));
+        if (parsed.Count > BatchCommandPolicy.MaxCommands)
+            return Task.FromResult(Err(BatchCommandPolicy.TooManyCommandsMessage(parsed.Count)));
+
+        var enabledCommands = ToolCatalog.ActiveWireCommands(_client.Config);
+        for (var i = 0; i < parsed.Count; i++)
+        {
+            if (parsed[i] is not JObject item)
+                return Task.FromResult(Err($"commands[{i}] must be a JSON object of {{command, params}}"));
+
+            var cmdToken = item["command"];
+            if (cmdToken is null || cmdToken.Type == JTokenType.Null)
+                return Task.FromResult(Err($"commands[{i}] is missing 'command' field"));
+            if (cmdToken.Type != JTokenType.String)
+                return Task.FromResult(Err($"commands[{i}].command must be a string"));
+
+            var cmdName = ((string)cmdToken!).Trim();
+            if (string.IsNullOrWhiteSpace(cmdName))
+                return Task.FromResult(Err($"commands[{i}] is missing 'command' field"));
+
+            var paramsToken = item["params"];
+            if (paramsToken is not null && paramsToken.Type != JTokenType.Null && paramsToken is not JObject)
+                return Task.FromResult(Err($"commands[{i}].params must be a JSON object"));
+
+            item["command"] = cmdName;
+
+            if (BatchCommandPolicy.IsBlocked(cmdName))
+                return Task.FromResult(Err(BatchCommandPolicy.BlockedCommandMessage(cmdName)));
+
+            if (!enabledCommands.Contains(cmdName))
+            {
+                if (ToolCatalog.IsKnownCommand(cmdName))
+                    return Task.FromResult(ToolResponse.Error(InventorErrorCodes.TOOL_DISABLED,
+                        $"'{cmdName}' is disabled in this session and cannot run inside batch_execute."));
+                return Task.FromResult(Err($"unknown command: {cmdName}"));
+            }
+        }
+
         return Call("batch_execute", new JObject
         {
-            ["commands"] = WireJson.Load(commands.GetRawText()),
+            ["commands"] = parsed,
             ["continue_on_error"] = continue_on_error,
         }, ct, timeoutMs: 120_000);   // 20 steps share one budget — raise over the 30 s default
     }
@@ -141,7 +182,7 @@ public sealed class FeatureTools
     }
 
     [McpServerTool(Name = "inventor_revolve", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Revolve the profile of a named sketch about an axis (axis_id = a sketch line entity id or an origin axis XAxis|YAxis|ZAxis). angle: number in degrees (0 or ±360 = full, negative = reverse direction) or an expression string ('sweep_angle', '90 deg') evaluating to >0 and <=360 degrees, revolved in the positive direction. Bare numeric strings mean degrees; unitless compound expressions use the document angle units. operation=join|cut|intersect. Recompute failures roll back the operation. Returns the new feature name.")]
+     Description("Revolve the profile of a named sketch about an axis (axisId = a sketch line entity id or an origin axis XAxis|YAxis|ZAxis). angle: number in degrees (0 or ±360 = full, negative = reverse direction) or an expression string ('sweep_angle', '90 deg') evaluating to >0 and <=360 degrees, revolved in the positive direction. Bare numeric strings mean degrees; unitless compound expressions use the document angle units. operation=join|cut|intersect. Recompute failures roll back the operation. Returns the new feature name.")]
     public Task<string> Revolve(string sketchName, string axisId, System.Text.Json.JsonElement angle, string operation = "join", CancellationToken ct = default)
         => Call("revolve", new JObject
         {
@@ -167,7 +208,7 @@ public sealed class FeatureTools
     }
 
     [McpServerTool(Name = "inventor_chamfer", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Add an equal-distance edge chamfer over the given model edge_ids. distance in mm. Returns the new chamfer feature name.")]
+     Description("Add an equal-distance edge chamfer over the given model edgeIds. distance in mm. Returns the new chamfer feature name.")]
     public Task<string> Chamfer(string[] edgeIds, double distance, CancellationToken ct = default)
         => Call("chamfer", new JObject { ["edge_ids"] = new JArray(edgeIds), ["distance_mm"] = distance }, ct);
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
@@ -11,7 +12,14 @@ namespace Bimwright.Ipt.Shared.ToolBaker;
 /// </summary>
 public static class ToolCompiler
 {
-    private static readonly Regex ToolNamePattern = new Regex("^[a-z][a-z0-9_]{2,63}$", RegexOptions.Compiled);
+    private static readonly Regex ToolNamePattern = new Regex(@"\A[a-z][a-z0-9_]{2,63}\z", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> ReservedDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "con", "prn", "aux", "nul",
+        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    };
 
     public static BakePolicyResult Validate(string source)
         => BakeCompilerPolicy.ValidateSource(source);
@@ -26,6 +34,11 @@ public static class ToolCompiler
         if (!ToolNamePattern.IsMatch(record.Name ?? string.Empty))
         {
             return Fail("Baked tool name must use snake_case and start with a letter.");
+        }
+
+        if (ReservedDeviceNames.Contains(record.Name!))
+        {
+            return Fail("Baked tool name cannot be a reserved Windows device name.");
         }
 
         if (!string.Equals(record.Source, "preset", StringComparison.Ordinal)

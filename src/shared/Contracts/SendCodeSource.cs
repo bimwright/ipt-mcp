@@ -18,7 +18,11 @@ public static class SendCodeSource
     public const string ScriptSource = "script";
     public const string ModulePrefix = "module:";
 
-    public static readonly Regex ModuleNamePattern = new(@"^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant);
+    public static readonly Regex ModuleNamePattern = new(@"^[a-z][a-z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
+
+    /// <summary>True when <paramref name="name"/> matches <see cref="ModuleNamePattern"/> and is not a Windows DOS reserved device name.</summary>
+    public static bool IsValidModuleName(string? name)
+        => name is not null && ModuleNamePattern.IsMatch(name) && !ExportPathPolicy.IsDosReservedName(name);
 
     // `using X.Y;`, `using static X.Y;`, `using A = X.Y;` — not `using (…)` / `using var`.
     private static readonly Regex UsingDirective = new(

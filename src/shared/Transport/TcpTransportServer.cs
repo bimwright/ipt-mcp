@@ -28,7 +28,7 @@ public sealed class TcpTransportServer : ITransportServer
     private TcpListener? _listener;
     private Thread? _listenThread;
     private volatile bool _running;
-    private Action<string, TaskCompletionSource<string>>? _onRequest;
+    private Action<string, TaskCompletionSource<string>, CancellationToken>? _onRequest;
     private int _port;
     private int _authenticatedClients;
     private readonly object _lifecycle = new();
@@ -41,6 +41,13 @@ public sealed class TcpTransportServer : ITransportServer
     private bool _stopped;
 
     private const int MaxLineBytes = 1024 * 1024; // 1 MiB
+
+    /// <summary>Idle timeout before authentication succeeds; overridable in tests.</summary>
+    internal double PreAuthIdleSeconds { get; set; } = 15;
+    /// <summary>Idle timeout after authentication succeeds (while no command is in flight); overridable in tests.</summary>
+    internal double IdleSeconds { get; set; } = 120;
+    /// <summary>Idle check timer interval in ms; overridable in tests.</summary>
+    internal int IdleCheckMs { get; set; } = 2000;
 
     /// <summary>Clients served at once; further connects wait in the listen backlog.</summary>
     internal const int MaxConnections = 4;
@@ -63,6 +70,12 @@ public sealed class TcpTransportServer : ITransportServer
     public string ConnectionInfo => $"TCP:{_port}";
 
     public void Start(Action<string, TaskCompletionSource<string>> onRequest)
+    {
+        if (onRequest == null) throw new ArgumentNullException(nameof(onRequest));
+        Start((line, tcs, _) => onRequest(line, tcs));
+    }
+
+    public void Start(Action<string, TaskCompletionSource<string>, CancellationToken> onRequest)
     {
         if (onRequest == null) throw new ArgumentNullException(nameof(onRequest));
         lock (_lifecycle)
@@ -151,16 +164,41 @@ public sealed class TcpTransportServer : ITransportServer
         }
     }
 
+    private static bool IsTcpPeerDisconnected(TcpClient client)
+    {
+        try
+        {
+            var s = client.Client;
+            if (s == null || !s.Connected) return true;
+            return s.Poll(0, SelectMode.SelectRead) && s.Available == 0;
+        }
+        catch { return true; }
+    }
+
     private void HandleClient(TcpClient client)
     {
-        client.ReceiveTimeout = 120000;
+        // Idle timer manages pre-auth (15s) and post-auth (120s while idle); no fixed ReceiveTimeout
+        // so long-running commands (>120s) are never killed while in flight.
+        client.ReceiveTimeout = 0;
         client.SendTimeout = 5000;
-        var authenticated = false;
+        int authenticated = 0;
         try
         {
             var stream = client.GetStream();
             var reader = new StreamReader(stream, Encoding.UTF8);
             var writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+            long activity = Stopwatch.GetTimestamp();
+            int inFlight = 0;
+            var pollMs = Math.Max(25, IdleCheckMs);
+            using var idle = new Timer(_ =>
+            {
+                if (Volatile.Read(ref inFlight) != 0) return;
+                var limit = Volatile.Read(ref authenticated) == 0 ? PreAuthIdleSeconds : IdleSeconds;
+                if ((Stopwatch.GetTimestamp() - Interlocked.Read(ref activity)) / (double)Stopwatch.Frequency >= limit)
+                {
+                    try { client.Close(); } catch { }
+                }
+            }, null, pollMs, pollMs);
 
             var requestTimestamps = new Queue<DateTime>();
             const int RateLimitMax = 20;
@@ -192,7 +230,7 @@ public sealed class TcpTransportServer : ITransportServer
 
                 JObject request;
                 try { request = JObject.Parse(line); }
-                catch { continue; }
+                catch { break; } // drop connection on non-JSON frame
 
                 var id = ParseId(request);
                 var token = request.Value<string>("auth_token");
@@ -201,7 +239,9 @@ public sealed class TcpTransportServer : ITransportServer
                     TryWrite(writer, ErrorJson(id, InventorErrorCodes.UNAUTHORIZED, "Invalid or missing authorization token."));
                     break; // drop the connection on auth failure
                 }
-                if (!authenticated) { authenticated = true; Interlocked.Increment(ref _authenticatedClients); }   // ConnectionWatch fires on this edge
+                if (Interlocked.Exchange(ref authenticated, 1) == 0)
+                    Interlocked.Increment(ref _authenticatedClients);   // ConnectionWatch fires on this edge
+                Interlocked.Exchange(ref activity, Stopwatch.GetTimestamp());
 
                 var now = DateTime.UtcNow;
                 while (requestTimestamps.Count > 0 && (now - requestTimestamps.Peek()) > rateLimitWindow)
@@ -214,16 +254,34 @@ public sealed class TcpTransportServer : ITransportServer
                 requestTimestamps.Enqueue(now);
 
                 LastCommandTime = DateTime.Now;
-                var tcs = new TaskCompletionSource<string>();
-                _onRequest!(line, tcs);
-
-                string response;
-                if (tcs.Task.Wait(60000, Stopping))
-                    response = tcs.Task.Result;
-                else
-                    response = ErrorJson(id, InventorErrorCodes.TIMEOUT, "Request timed out (60s). Inventor may be in a modal dialog or busy.");
-
-                if (!TryWrite(writer, response)) break;
+                var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var disconnectCts = CancellationTokenSource.CreateLinkedTokenSource(Stopping);
+                Interlocked.Exchange(ref inFlight, 1);
+                try
+                {
+                    var requestLine = line;
+                    var handler = _onRequest!;
+                    _ = Task.Run(() =>
+                    {
+                        try { handler(requestLine, tcs, disconnectCts.Token); }
+                        catch (Exception ex) { tcs.TrySetException(ex); }
+                    });
+                    while (!tcs.Task.Wait(50, Stopping))
+                    {
+                        if (IsTcpPeerDisconnected(client))
+                        {
+                            disconnectCts.Cancel();
+                            break;
+                        }
+                    }
+                    if (disconnectCts.IsCancellationRequested || !tcs.Task.IsCompleted)
+                        break;
+                    var response = tcs.Task.Status == TaskStatus.RanToCompletion
+                        ? tcs.Task.Result
+                        : ErrorJson(id, InventorErrorCodes.API_ERROR, tcs.Task.Exception?.GetBaseException().Message ?? "Request failed.");
+                    if (!TryWrite(writer, response)) break;
+                }
+                finally { Interlocked.Exchange(ref activity, Stopwatch.GetTimestamp()); Interlocked.Exchange(ref inFlight, 0); }
             }
         }
         catch
@@ -232,7 +290,7 @@ public sealed class TcpTransportServer : ITransportServer
         }
         finally
         {
-            if (authenticated) Interlocked.Decrement(ref _authenticatedClients);
+            if (Volatile.Read(ref authenticated) != 0) Interlocked.Decrement(ref _authenticatedClients);
         }
     }
 

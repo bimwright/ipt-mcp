@@ -18,15 +18,21 @@ namespace Bimwright.Ipt.Shared.Logging
         public const int RecordRetentionDays = 30;
         private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-        /// <summary>Callbacks must be synchronous: mutex ownership is thread-affine. Failure never writes unlocked.</summary>
-        public static T WithLock<T>(string path, Func<T> action, int timeoutMilliseconds = 2000)
+        /// <summary>Per-session Local\ mutex name for a log file path (GHSA Lead 15).</summary>
+        internal static string MutexName(string path)
         {
             var full = Path.GetFullPath(path);
             if (Path.DirectorySeparatorChar == '\\') full = full.ToUpperInvariant();
             string hash;
             using (var sha = SHA256.Create())
                 hash = BitConverter.ToString(sha.ComputeHash(Utf8.GetBytes(full))).Replace("-", "");
-            var name = (Path.DirectorySeparatorChar == '\\' ? @"Global\" : "") + "Bimwright.Ipt.Log." + hash;
+            return (Path.DirectorySeparatorChar == '\\' ? @"Local\" : "") + "Bimwright.Ipt.Log." + hash;
+        }
+
+        /// <summary>Callbacks must be synchronous: mutex ownership is thread-affine. Failure never writes unlocked.</summary>
+        public static T WithLock<T>(string path, Func<T> action, int timeoutMilliseconds = 2000)
+        {
+            var name = MutexName(path);
             using (var mutex = new Mutex(false, name))
             {
                 var acquired = false;

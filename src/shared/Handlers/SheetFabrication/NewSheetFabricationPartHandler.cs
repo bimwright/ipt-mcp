@@ -40,8 +40,14 @@ public sealed class NewSheetFabricationPartHandler : HandlerBase, IInventorComma
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT,
                     "no '*Sheet Metal*.ipt' template found under the templates path — pass an explicit template path");
         }
-        else if (!System.IO.File.Exists(template))
-            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"template '{template}' does not exist");
+        else
+        {
+            var templateError = ExportPathPolicy.ValidateReadFilePath(template, "template", new[] { ".ipt" }, requireExists: false);
+            if (templateError != null)
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, templateError);
+            if (!System.IO.File.Exists(template))
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"template '{template}' does not exist");
+        }
 
         try
         {

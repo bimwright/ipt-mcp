@@ -32,6 +32,12 @@ updates:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
+      # Roslyn 4.13.0 is the last version matching Inventor 2025-2026's .NET 8 BCL metadata layout.
+      - dependency-name: "Microsoft.CodeAnalysis.*"
+        versions: [">= 4.14.0"]
+      # Newtonsoft.Json stays pinned to 13.0.3 due to reported regressions in 13.0.4.
+      - dependency-name: "Newtonsoft.Json"
+        versions: [">= 13.0.4"]
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"

@@ -29,7 +29,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
             if (Name is "place_ipart_member" or "change_ipart_member") return IPartAssembly.Execute(ctx, Name, p);
             if (!ActiveDocumentSupport.TryGetPart(ctx, p, Name, out var app, out var part, out var failure)) return failure!;
             if (IsReadOnly) return Ok(ctx, Info(part, p));
-            var lockPath = Name == "create_ipart_factory" ? IPartInput.LocalPath(IPartInput.Required(p, "output_path"), ".ipt") : part.FullFileName;
+            var lockPath = Name == "create_ipart_factory" ? ValidateFactoryOutputPath(IPartInput.Required(p, "output_path")) : part.FullFileName;
             if (lockPath.Length == 0) throw new ArgumentException("Save the source/factory before using iPart tools");
             using var gate = IPartSupport.Lock(lockPath);
             // Reject genuine nesting without assuming Inventor's idle CurrentTransaction is null.
@@ -72,6 +72,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
         if (!cd.IsiPartFactory) return result;
         var f = cd.iPartFactory; var state = IPartSupport.ReadState(part);
         result["managed"] = state != null; result["default_member"] = f.DefaultRow.MemberName; result["member_cache_dir"] = f.MemberCacheDir;
+        if (state != null) ValidateMemberCacheDir(f.MemberCacheDir);
         result["columns"] = new JArray(f.TableColumns.Cast<iPartTableColumn>().Select(c => new JObject { ["heading"] = c.Heading, ["display_heading"] = c.DisplayHeading, ["kind"] = c.ReferencedDataType.ToString() }));
         result["configured_columns"] = state?["columns"]?.DeepClone(); result["excel"] = state?["excel"]?.DeepClone(); result["pending"] = state?["pending"]?.DeepClone();
         result["external_factory_change"] = state != null && (string?)state["factory_sha256"] != IPartInput.FileHash(part.FullFileName);
@@ -93,7 +94,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
     }
     private static JObject Create(Application app, PartDocument source, JObject p, JArray effects)
     {
-        var output = IPartInput.LocalPath(IPartInput.Required(p, "output_path"), ".ipt");
+        var output = ValidateFactoryOutputPath(IPartInput.Required(p, "output_path"));
         var member = IPartInput.Member(IPartInput.Required(p, "base_member")); var columns = IPartInput.Columns(p["columns"]);
         if (source.FullFileName.Length == 0 || source.Dirty) throw new ArgumentException("Source must be a clean saved part; save it explicitly before making a factory copy");
         var cd = source.ComponentDefinition;
@@ -241,8 +242,14 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
     private static JObject Generate(Application app, PartDocument part, JObject state, string[] names, bool dryRun, JArray effects)
     {
         IPartSupport.CheckSource(state); var factory = part.ComponentDefinition.iPartFactory; var selected = factory.DefaultRow.MemberName;
+        ValidateMemberCacheDir(factory.MemberCacheDir);
         var rows = names.Select(n => IPartSupport.Row(factory, n)).ToArray();
         var plan = new JArray(rows.Select(r => new JObject { ["member"] = r.MemberName, ["path"] = IPartSupport.CachePath(part, r), ["action"] = IPartSupport.Fresh(part, state, r) ? "reuse" : "generate" }));
+        foreach (var item in plan)
+        {
+            var memberError = ExportPathPolicy.ValidateNoAdsOrReparsePoint((string)item["path"]!, "member_path");
+            if (memberError != null) throw new ArgumentException(memberError);
+        }
         if (dryRun) return new JObject { ["dry_run"] = true, ["members"] = plan };
         if (state["pending"] == null && plan.All(item => (string?)item["action"] == "reuse"))
             return new JObject { ["dry_run"] = false, ["members"] = plan, ["generated_count"] = 0, ["file_effects"] = effects };
@@ -292,6 +299,33 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
         if (error != null) throw new InvalidOperationException(error.Message + "; completed member count=" + completed.Count + "; resume generate_ipart_members after recovery");
         IPartSupport.CheckSource(state); IPartSupport.Finish(part, state);
         return new JObject { ["dry_run"] = false, ["members"] = completed, ["generated_count"] = completed.Count(x => (string?)x["action"] == "generated"), ["file_effects"] = effects };
+    }
+
+    private static string ValidateFactoryOutputPath(string rawOutput)
+    {
+        var output = IPartInput.LocalPath(rawOutput, ".ipt");
+        var blocked = ExportPathPolicy.ValidateNotBlockedWriteTarget(output, "output_path");
+        if (blocked != null) throw new ArgumentException(blocked);
+        var root = Path.GetPathRoot(output);
+        if (!string.IsNullOrEmpty(root))
+        {
+            var isNetwork = false;
+            try { isNetwork = new DriveInfo(root).DriveType == DriveType.Network; } catch { }
+            if (isNetwork) throw new ArgumentException("output_path must be on a local drive; network drives are not supported");
+        }
+        var cacheDir = Path.Combine(Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output));
+        ValidateMemberCacheDir(cacheDir);
+        return output;
+    }
+
+    private static void ValidateMemberCacheDir(string? cacheDir)
+    {
+        if (string.IsNullOrWhiteSpace(cacheDir))
+            throw new ArgumentException("iPart member cache directory is unavailable");
+        if (cacheDir!.StartsWith(@"\\", StringComparison.Ordinal) || cacheDir.StartsWith("//", StringComparison.Ordinal))
+            throw new ArgumentException("member_cache_dir must be on a local drive; network paths are not supported");
+        var error = ExportPathPolicy.ValidateNoAdsOrReparsePoint(cacheDir, "member_cache_dir");
+        if (error != null) throw new ArgumentException(error);
     }
 }
 #endif

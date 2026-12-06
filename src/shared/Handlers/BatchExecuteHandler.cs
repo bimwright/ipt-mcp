@@ -47,6 +47,10 @@ public sealed class BatchExecuteHandler : HandlerBase, IInventorCommand
 
             var outcome = BatchExecutor.Run(commands, continueOnError, (cmdName, subParams) =>
             {
+                if (!ctx.EnableSendCode && CommandDispatcher.IsSendCodeGradeCommand(cmdName))
+                    return BatchExecutor.StepResult.Failure($"{InventorErrorCodes.SEND_CODE_DISABLED}: {cmdName} is disabled");
+                if (!ctx.EnableToolBaker && CommandDispatcher.IsToolBakerCommand(cmdName))
+                    return BatchExecutor.StepResult.Failure($"{InventorErrorCodes.TOOLBAKER_DISABLED}: {cmdName} is disabled");
                 if (!ctx.Commands.TryGetValue(cmdName, out var handler))
                     return BatchExecutor.StepResult.Failure($"unknown command: {cmdName}");
                 if (ctx.ReadOnly && !handler.IsReadOnly)

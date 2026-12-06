@@ -16,7 +16,7 @@ namespace Bimwright.Ipt.Shared.Handlers.Export;
 public sealed class ExportStepHandler : HandlerBase, IInventorCommand
 {
     public string Name => "export_step";
-    public bool IsReadOnly => true;
+    public bool IsReadOnly => false;
 
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {
@@ -25,6 +25,8 @@ public sealed class ExportStepHandler : HandlerBase, IInventorCommand
         var outputPath = (p["output_path"]?.Type == JTokenType.String) ? (string)p["output_path"]! : "";
         if (ExportPathPolicy.TryRejectPath(outputPath, out var pathRejection))
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, pathRejection);
+        if (ExportPathPolicy.TryRejectExtension(outputPath, "output_path", out var extRejection, ".stp", ".step"))
+            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, extRejection);
 
         global::Inventor.Document? doc;
         try { doc = app.ActiveDocument; } catch { doc = null; }

@@ -20,8 +20,9 @@ public sealed class ILogicRunExternalRuleHandler : HandlerBase, IInventorCommand
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {
         var name = (string?)p["name"];
-        if (string.IsNullOrWhiteSpace(name))
-            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "name is required");
+        var nameError = ExportPathPolicy.ValidateExternalRuleName(name, "name");
+        if (nameError != null)
+            return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, nameError);
 
         var doc = ActiveDocumentSupport.ResolveTarget(ctx, p, out var failure);
         if (failure != null) return failure;

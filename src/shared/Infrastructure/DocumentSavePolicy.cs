@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using Bimwright.Ipt.Shared.Contracts;
 
 namespace Bimwright.Ipt.Shared.Infrastructure;
 
@@ -66,7 +67,8 @@ public static class DocumentSavePolicy
     /// existing folder, else the refusal reason. Existing files are never overwritten (save in place omits the path).
     /// </summary>
     public static string? CheckSaveAsPath(string? target, string[] extensions, Func<string, bool> fileExists,
-        Func<string, bool> folderExists, Func<string, bool> isNetworkDrive)
+        Func<string, bool> folderExists, Func<string, bool> isNetworkDrive,
+        Func<string, string?>? validateTarget = null)
     {
         var t = (target ?? "").Trim();
         if (t.StartsWith(@"\\", StringComparison.Ordinal) || t.StartsWith("//", StringComparison.Ordinal))
@@ -74,6 +76,10 @@ public static class DocumentSavePolicy
         // Path.IsPathRooted also accepts "\file.ipt" and "C:file.ipt", which resolve against Inventor's current folder.
         if (t.Length < 3 || !char.IsLetter(t[0]) || t[1] != ':' || (t[2] != '\\' && t[2] != '/'))
             return "SAVE_AS_PATH_NOT_ABSOLUTE";
+        var driveRoot = char.ToUpperInvariant(t[0]) + ":\\";
+        if (isNetworkDrive(driveRoot)) return "SAVE_AS_PATH_NOT_LOCAL";
+        var checkTarget = validateTarget ?? DefaultValidateSaveAsTarget;
+        if (checkTarget(t) != null) return "SAVE_AS_PATH_BLOCKED";
         string full;
         try { full = Path.GetFullPath(t); } catch { return "SAVE_AS_PATH_NOT_ABSOLUTE"; }
         if (isNetworkDrive(full.Substring(0, 3))) return "SAVE_AS_PATH_NOT_LOCAL";
@@ -82,4 +88,7 @@ public static class DocumentSavePolicy
         if (!folderExists(Path.GetDirectoryName(full) ?? "")) return "SAVE_AS_FOLDER_MISSING";
         return null;
     }
+
+    private static string? DefaultValidateSaveAsTarget(string path)
+        => ExportPathPolicy.ValidateNotBlockedWriteTarget(path, "path");
 }

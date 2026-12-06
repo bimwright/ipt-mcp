@@ -21,9 +21,10 @@ public sealed class PlaceOccurrenceHandler : HandlerBase, IInventorCommand
         }
 
         string path = (string?)parameters["path"] ?? "";
-        if (string.IsNullOrWhiteSpace(path))
+        var pathError = ExportPathPolicy.ValidateReadFilePath(path, "path", null, requireExists: false);
+        if (pathError != null)
         {
-            return Fail(context, "INVALID_ARGUMENT", "path is required");
+            return Fail(context, "INVALID_ARGUMENT", pathError);
         }
 
         bool grounded = (bool?)parameters["grounded"] ?? false;

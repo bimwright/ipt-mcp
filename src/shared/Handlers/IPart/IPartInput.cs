@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Bimwright.Ipt.Shared.Contracts;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Shared.Handlers.IPart;
@@ -31,10 +32,17 @@ internal static class IPartInput
     }
     internal static string LocalPath(string value, string extension)
     {
-        if (!Regex.IsMatch(value ?? "", @"\A[A-Za-z]:[\\/]")) throw new ArgumentException("An absolute local-drive path is required");
-        var path = Path.GetFullPath(value!);
-        if (!string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Expected " + extension + " file");
-        if (path.IndexOf(':', 2) >= 0) throw new ArgumentException("Alternate file streams are not supported");
+        if (string.IsNullOrWhiteSpace(value) || !Regex.IsMatch(value, @"\A[A-Za-z]:[\\/]"))
+            throw new ArgumentException("An absolute local-drive path is required");
+        if (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[value.Length - 1]) || value.EndsWith(".", StringComparison.Ordinal))
+            throw new ArgumentException("Path must not have leading/trailing whitespace or end with a dot");
+        var pathError = ExportPathPolicy.ValidateNoAdsOrReparsePoint(value, "path");
+        if (pathError != null) throw new ArgumentException(pathError);
+        var path = Path.GetFullPath(value);
+        if (!string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected " + extension + " file");
+        if (ExportPathPolicy.IsDosReservedName(Path.GetFileName(path)))
+            throw new ArgumentException("Reserved device names are not supported");
         return path;
     }
     internal static JArray Columns(JToken? token)

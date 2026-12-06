@@ -13,6 +13,9 @@ public sealed class InventorCommandContext
 
     /// <summary>Whether the <c>send_code</c> command is enabled on this add-in.</summary>
     public bool EnableSendCode { get; init; }
+
+    /// <summary>Whether ToolBaker runtime commands (<c>run_baked_tool</c>, <c>apply_bake</c>) are enabled for this call.</summary>
+    public bool EnableToolBaker { get; init; } = true;
     public int SpillRetentionHours {get;init;}=36;
 
     /// <summary>Inventor calendar year (2022-2027), captured from the compile symbol.</summary>
