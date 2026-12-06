@@ -454,6 +454,47 @@ return n;
         }
     }
 
+    [Fact]
+    public void Host_jobject_wrapping_jvalue_object_detaches_collectible_type_and_rejects_api_object()
+    {
+        // 1. Live COM/API object smuggled via JRaw (JValue subclass) inside JObject must still be refused by IsApiObject.
+        var wrappedApi = new JObject { ["d"] = new JRaw(new Inventor.F2Harness.FakeApiObject()) };
+        Assert.False(SendCodeAssemblyLoader.TryToDetachedJToken(wrappedApi, out _, out var apiErr));
+        Assert.NotNull(apiErr);
+        Assert.Contains("live Inventor API object", apiErr);
+
+        // 2. Collectible script enum (JValue(enum)) and POCO (JRaw(obj)) inside host JObject must detach & unload ALC.
+        var artifact = CompileScript(@"
+            enum LocalKind { Alpha = 7 }
+            return new Newtonsoft.Json.Linq.JObject
+            {
+                [""e""] = new Newtonsoft.Json.Linq.JValue(LocalKind.Alpha),
+                [""x""] = new Newtonsoft.Json.Linq.JRaw(new { tag = ""wrapped"", count = 7 }),
+            };
+        ");
+        var detached = RunCollectible(artifact, new SendCodeTestGlobals(), out var alcRef, out var err);
+        Assert.Null(err);
+        var jo = Assert.IsType<JObject>(detached);
+        Assert.Equal(7, jo.Value<int>("e"));
+        Assert.Equal("wrapped", (string?)jo["x"]?["tag"]);
+        Assert.Equal(7, jo["x"]?.Value<int>("count"));
+        WaitForUnload(alcRef);
+        Assert.False(alcRef.IsAlive, "Collectible ALC was pinned by JValue/JRaw inside host JObject.");
+    }
+
+    [Fact]
+    public void ExpandoObject_and_generic_dictionary_detach_as_jobject_not_jarray()
+    {
+        dynamic expando = new System.Dynamic.ExpandoObject();
+        expando.width = 42;
+        expando.label = "plate";
+
+        Assert.True(SendCodeAssemblyLoader.TryToDetachedJToken((object)expando, out var token, out var err), err);
+        var jo = Assert.IsType<JObject>(token);
+        Assert.Equal(42, jo.Value<int>("width"));
+        Assert.Equal("plate", (string?)jo["label"]);
+    }
+
     private static void WaitForUnload(WeakReference alcRef)
     {
         for (int i = 0; i < 40 && alcRef.IsAlive; i++)

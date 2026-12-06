@@ -11,7 +11,7 @@ using Inventor;
 namespace Bimwright.Ipt.Shared.Handlers.Export;
 
 /// <summary>
-/// <c>capture_view</c> — read-only. Renders the active view via <c>Camera.SaveAsBitmap</c>.
+/// <c>capture_view</c> — writes output files (not read-only). Renders the active view via <c>Camera.SaveAsBitmap</c>.
 /// File mode is the default (spec F3-c): without <c>output_path</c> the PNG lands under the
 /// capture root's <c>captures\</c> dir and only its path/size come back — no base64. The old
 /// base64 response is still available via <c>inline=true</c>, bounded to 256 KiB. Width/height
@@ -135,6 +135,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
             }
             catch (Exception ex)
             {
+                TryDeleteEmptyFile(capturePath);
                 return Fail(ctx, InventorErrorCodes.API_ERROR, "failed to capture view to file: " + ex.Message);
             }
             CaptureImagePolicy.PruneGenerated(root, capturePath, DateTime.UtcNow);
@@ -219,6 +220,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
     private InventorCommandResult CaptureToFile(InventorCommandContext ctx, View view, string? outputPath, int width, int height)
     {
         string path;
+        var reservedPath = false;
         if (!string.IsNullOrWhiteSpace(outputPath))
         {
             if (ExportPathPolicy.TryRejectPath(outputPath!, out var pathRejection))
@@ -235,6 +237,7 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
             if (reserved is null)
                 return Fail(ctx, InventorErrorCodes.API_ERROR, "could not allocate a unique capture filename under " + root);
             path = reserved;
+            reservedPath = true;
         }
         try
         {
@@ -242,9 +245,11 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
         }
         catch (Exception ex)
         {
+            if (reservedPath) TryDeleteEmptyFile(path);
             return Fail(ctx, InventorErrorCodes.API_ERROR, "failed to capture view to file: " + ex.Message);
         }
-        CaptureImagePolicy.PruneGenerated(CaptureImagePolicy.ResolveCaptureRoot(), path, DateTime.UtcNow);
+        if (reservedPath)
+            CaptureImagePolicy.PruneGenerated(CaptureImagePolicy.ResolveCaptureRoot(), path, DateTime.UtcNow);
         return Ok(ctx, new JObject
         {
             ["path"] = path,
@@ -253,6 +258,16 @@ public sealed class CaptureViewHandler : HandlerBase, IInventorCommand
             ["bytes"] = new System.IO.FileInfo(path).Length,
             ["sha256"] = ComputeSha256Hex(path),
         });
+    }
+
+    private static void TryDeleteEmptyFile(string path)
+    {
+        try
+        {
+            if (IoFile.Exists(path) && new System.IO.FileInfo(path).Length == 0)
+                IoFile.Delete(path);
+        }
+        catch { /* best effort */ }
     }
 
     private static string ComputeSha256Hex(string path)
