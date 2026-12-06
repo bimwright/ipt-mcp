@@ -26,7 +26,7 @@ public sealed class SketchTools
         => Call("create_sketch", new JObject { ["plane"] = plane }, ct);
 
     [McpServerTool(Name = "inventor_project_geometry", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Project model edges/vertices (by edge_ids) into the active sketch. Returns the count of projected curves.")]
+     Description("Project model edges/vertices (by edgeIds) into the active sketch. Returns the count of projected curves.")]
     public Task<string> ProjectGeometry(string[] edgeIds, CancellationToken ct = default)
         => Call("project_geometry", new JObject { ["edge_ids"] = new JArray(edgeIds) }, ct);
 
@@ -46,12 +46,12 @@ public sealed class SketchTools
         => Call("draw_rectangle", new JObject { ["x1"] = x1, ["y1"] = y1, ["x2"] = x2, ["y2"] = y2 }, ct);
 
     [McpServerTool(Name = "inventor_draw_arc", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Draw a sketch arc centered at (cx,cy) with radius (mm), sweeping from start_deg to end_deg (degrees, CCW). Returns the new arc entity id.")]
+     Description("Draw a sketch arc centered at (cx,cy) with radius (mm), sweeping from startDeg to endDeg (degrees, CCW). Returns the new arc entity id.")]
     public Task<string> DrawArc(double cx, double cy, double radius, double startDeg, double endDeg, CancellationToken ct = default)
         => Call("draw_arc", new JObject { ["cx"] = cx, ["cy"] = cy, ["radius"] = radius, ["start_deg"] = startDeg, ["end_deg"] = endDeg }, ct);
 
     [McpServerTool(Name = "inventor_add_sketch_dimension", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Add a dimension constraint driving a sketch entity (by entity_id): a line gets its length, a circle/arc its RADIUS. value must be positive: number (mm) or an expression string referencing parameters ('plate_w', 'Shaft_D / 2', '40 mm'). Bare numeric strings mean mm; unitless compound expressions use document length units. Expressions retain parameter dependencies, including existing linked Excel parameters. Recompute failures roll back the operation. Returns the dimension constraint name, its evaluated value_mm, and the expression when one was given.")]
+     Description("Add a dimension constraint driving a sketch entity (by entityId): a line gets its length, a circle/arc its RADIUS. value must be positive: number (mm) or an expression string referencing parameters ('plate_w', 'Shaft_D / 2', '40 mm'). Bare numeric strings mean mm; unitless compound expressions use document length units. Expressions retain parameter dependencies, including existing linked Excel parameters. Recompute failures roll back the operation. Returns the dimension constraint name, its evaluated value_mm, and the expression when one was given.")]
     public Task<string> AddSketchDimension(string entityId, System.Text.Json.JsonElement value, CancellationToken ct = default)
         => Call("add_sketch_dimension", new JObject { ["entity_id"] = entityId, ["value_mm"] = WireJson.Load(value.GetRawText()) }, ct);
 
@@ -67,7 +67,7 @@ public sealed class SketchTools
     }
 
     [McpServerTool(Name = "inventor_add_sketch_constraint", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Add a geometric sketch constraint over entity_ids. type=coincident|parallel|perpendicular|horizontal|vertical|tangent|concentric|equal|collinear|symmetric. Returns the constraint name.")]
+     Description("Add a geometric sketch constraint over entityIds. type=coincident|parallel|perpendicular|horizontal|vertical|tangent|concentric|equal|collinear|symmetric. Returns the constraint name.")]
     public Task<string> AddSketchConstraint(string type, string[] entityIds, CancellationToken ct = default)
         => Call("add_sketch_constraint", new JObject { ["type"] = type, ["entity_ids"] = new JArray(entityIds) }, ct);
 
@@ -88,7 +88,7 @@ public sealed class SketchTools
     }
 
     [McpServerTool(Name = "inventor_close_sketch", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Finish editing a sketch (exit sketch edit mode). sketch_name optional; defaults to the active sketch. Returns the closed sketch name.")]
+     Description("Finish editing a sketch (exit sketch edit mode). sketchName optional; defaults to the active sketch. Returns the closed sketch name.")]
     public Task<string> CloseSketch(string? sketchName = null, CancellationToken ct = default)
         => Call("close_sketch", new JObject { ["sketch_name"] = sketchName }, ct);
 

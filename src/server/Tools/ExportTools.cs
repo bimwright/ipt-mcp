@@ -25,7 +25,7 @@ public sealed class ExportTools
     public ExportTools(PluginClient client) => _client = client;
 
     [McpServerTool(Name = "inventor_capture_view", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Capture the active Inventor view as an image - optionally setting up the view in the same call. Default: writes a PNG to <export-root>\\captures\\ (or output_path when given - absolute, under an allowed root, ending .png/.jpg/.jpeg/.bmp; output_path wins over inline) and returns only {path,width,height,bytes}. Pass inline=true for the legacy base64 response (rejected above 256 KiB). Optional width/height in pixels (clamped). " +
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Capture the active Inventor view as an image - optionally setting up the view in the same call. Default: writes a PNG to <export-root>\\captures\\ (or outputPath when given - absolute, under an allowed root, ending .png/.jpg/.jpeg/.bmp; outputPath wins over inline) and returns only {path,width,height,bytes}. Pass inline=true for the legacy base64 response (rejected above 256 KiB). Optional width/height in pixels (clamped). " +
                  "Set-up keys (applied in this order before capturing): design_view (+ design_view_create), object_visibility, occurrence_visibility (same as inventor_set_view_state), then orientation (iso_top_right|front|top|...) or camera {eye,target,up,perspective,extents_mm} (same as inventor_set_camera), then fit. " +
                  "shots=[{orientation? | camera?, fit?, output_path?}] (max 12) captures several views in one call and returns captures[]. Only the view-state keys change the document (design view / visibility); orientation and camera do not.")]
     public Task<string> CaptureView(int width = 1280, int height = 720, string? outputPath = null, bool inline = false,
@@ -78,25 +78,30 @@ public sealed class ExportTools
     }
 
     [McpServerTool(Name = "inventor_export_step", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to a STEP (.stp/.step) file at output_path. The path must be an absolute file path under an allowed output root.")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to a STEP (.stp/.step) file at outputPath. The path must be an absolute file path under an allowed output root.")]
     public Task<string> ExportStep(string outputPath, CancellationToken ct = default)
     {
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
             return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        if (!outputPath.EndsWith(".stp", StringComparison.OrdinalIgnoreCase)
+            && !outputPath.EndsWith(".step", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "outputPath must end in .stp or .step"));
         return Call("export_step", new JObject { ["output_path"] = outputPath }, ct);
     }
 
     [McpServerTool(Name = "inventor_export_stl", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to an STL (.stl) file at output_path. The path must be an absolute file path under an allowed output root.")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to an STL (.stl) file at outputPath. The path must be an absolute file path under an allowed output root.")]
     public Task<string> ExportStl(string outputPath, CancellationToken ct = default)
     {
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
             return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        if (!outputPath.EndsWith(".stl", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "outputPath must end in .stl"));
         return Call("export_stl", new JObject { ["output_path"] = outputPath }, ct);
     }
 
     [McpServerTool(Name = "inventor_export_sat", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to an ACIS SAT (.sat) file at output_path — the format Revit consumes for geometry interop. acis_version defaults to 7 (ACIS 7.0); the Inventor SAT translator supports ACIS 7 only, so other values are rejected. The path must be an absolute .sat file path under an allowed output root (user profile, temp, or BIMWRIGHT_INVENTOR_EXPORT_ROOT).")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export the active part or assembly to an ACIS SAT (.sat) file at outputPath — the format Revit consumes for geometry interop. acis_version defaults to 7 (ACIS 7.0); the Inventor SAT translator supports ACIS 7 only, so other values are rejected. The path must be an absolute .sat file path under an allowed output root (user profile, temp, or BIMWRIGHT_INVENTOR_EXPORT_ROOT).")]
     public Task<string> ExportSat(string outputPath, double acis_version = 7.0, CancellationToken ct = default)
     {
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
@@ -134,7 +139,7 @@ public sealed class ExportTools
     }
 
     [McpServerTool(Name = "inventor_derive_envelope", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Create a new part document containing a derived-component feature from a source part/assembly — the envelope path for interop (SAT→Revit) and simplified reference geometry. output_path: absolute .ipt under an allowed output root (the derived document is saved there). source_path defaults to the active document (must have been saved); .ipt sources derive per-solid, .iam sources derive per-occurrence. derive_style=multiple|single_seams|single_no_seams. include_bodies: source solid names or 'body:N' indices to keep (part sources only — incompatible with bounding_box and rejected for .iam). bounding_box=true derives every solid/occurrence as its bounding box — the lightweight-envelope mode. include_parameters carries source parameters. activate=false creates the document hidden. Returns document/path/style/solids-or-occurrences counts.")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Create a new part document containing a derived-component feature from a source part/assembly — the envelope path for interop (SAT→Revit) and simplified reference geometry. outputPath: absolute .ipt under an allowed output root (the derived document is saved there). sourcePath defaults to the active document (must have been saved); .ipt sources derive per-solid, .iam sources derive per-occurrence. deriveStyle=multiple|single_seams|single_no_seams. includeBodies: source solid names or 'body:N' indices to keep (part sources only — incompatible with boundingBox and rejected for .iam). boundingBox=true derives every solid/occurrence as its bounding box — the lightweight-envelope mode. includeParameters carries source parameters. activate=false creates the document hidden. Returns document/path/style/solids-or-occurrences counts.")]
     public Task<string> DeriveEnvelope(
         string outputPath,
         string? sourcePath = null,
@@ -165,15 +170,17 @@ public sealed class ExportTools
     }
 
     [McpServerTool(Name = "inventor_export_dxf", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export a 2D DXF (.dxf) at output_path. Because Phase 1 ships no drawing tools, you MUST declare the DXF source: source=sketch with sketch_name, or source=flat_pattern for a sheet fabrication part. If the source is unavailable on the active document the add-in returns WRONG_DOCUMENT_TYPE or INVALID_ARGUMENT.")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Export a 2D DXF (.dxf) at outputPath. Because Phase 1 ships no drawing tools, you MUST declare the DXF source: source=sketch with sketchName, or source=flat_pattern for a sheet fabrication part. If the source is unavailable on the active document the add-in returns WRONG_DOCUMENT_TYPE or INVALID_ARGUMENT.")]
     public Task<string> ExportDxf(
         string outputPath,
-        [Description("DXF source: 'sketch' (requires sketch_name) or 'flat_pattern' (sheet fabrication part).")] string source,
+        [Description("DXF source: 'sketch' (requires sketchName) or 'flat_pattern' (sheet fabrication part).")] string source,
         [Description("Sketch name when source=sketch. Ignored for flat_pattern.")] string? sketchName = null,
         CancellationToken ct = default)
     {
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
             return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        if (!outputPath.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "outputPath must end in .dxf"));
 
         var normalized = (source ?? string.Empty).Trim().ToLowerInvariant();
         if (normalized != "sketch" && normalized != "flat_pattern")
