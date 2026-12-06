@@ -172,7 +172,8 @@ public static partial class Ipt
     /// <summary>
     /// A spec/selector as this assembly's JToken. Inventor loads its own Newtonsoft.Json, so a JObject made in the script
     /// (or <c>data["…"]</c>) can be a different type from ours: those go through their JSON text. Anything else (an
-    /// anonymous object, a dictionary) is serialized. No public helper takes or returns a Newtonsoft type for this reason.
+    /// anonymous object, a dictionary) is detached via reflection-only conversion so collectible script ALCs are never
+    /// pinned by Newtonsoft.Json's static reflection caches. No public helper takes or returns a Newtonsoft type for this reason.
     /// </summary>
     internal static JToken? Json(object? value)
     {
@@ -180,11 +181,15 @@ public static partial class Ipt
         {
             case null: return null;
             case JToken t: return t;
+            case string s: return new JValue(s);
         }
         var type = value.GetType();
-        if (type.FullName?.StartsWith("Newtonsoft.Json.Linq.", StringComparison.Ordinal) != true) return JToken.FromObject(value);
-        if (type.Name == "JValue") return new JValue(type.GetProperty("Value")?.GetValue(value));
-        return JToken.Parse(value.ToString()!);
+        if (type.FullName?.StartsWith("Newtonsoft.Json.Linq.", StringComparison.Ordinal) == true)
+        {
+            if (type.Name == "JValue") return new JValue(type.GetProperty("Value")?.GetValue(value));
+            return JToken.Parse(value.ToString()!);
+        }
+        return global::Bimwright.Ipt.Shared.Handlers.Code.SendCodeAssemblyLoader.ToDetachedJToken(value);
     }
 
     private static double[] Direction(object direction) => direction switch

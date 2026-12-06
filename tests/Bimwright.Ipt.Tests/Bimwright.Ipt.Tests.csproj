@@ -47,6 +47,8 @@
     <Compile Include="..\..\src\shared\Handlers\Core\ReportTaskResultHandler.cs" LinkBase="Shared\Handlers\Core" />
     <Compile Include="..\..\src\shared\Handlers\BatchExecutor.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\Parameters\ExcelParameterSource.cs" LinkBase="Shared\Handlers\Parameters" />
+    <Compile Include="..\..\src\shared\Handlers\Parameters\ParameterValueDto.cs" LinkBase="Shared\Handlers\Parameters" />
+    <Compile Include="..\..\src\shared\Handlers\UnitConvert.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\IPart\IPartInput.cs" LinkBase="Shared\Handlers\IPart" />
     <Compile Include="..\..\src\shared\Handlers\IPart\IPartExcelCatalog.cs" LinkBase="Shared\Handlers\IPart" />
     <Compile Include="..\..\src\shared\Handlers\SheetFabrication\SheetFabricationThicknessRecovery.cs" LinkBase="Shared\Handlers\SheetFabrication" />
@@ -59,6 +61,7 @@
     <Compile Include="..\..\src\shared\Handlers\Vec3Params.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\EnumText.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\Code\ScriptReferences.cs" LinkBase="Shared\Handlers\Code" />
+    <Compile Include="..\..\src\shared\Handlers\Code\SendCodeAssemblyLoader.cs" LinkBase="Shared\Handlers\Code" />
     <Compile Include="..\..\src\shared\Handlers\Code\McpTaskResult.cs" LinkBase="Shared\Handlers\Code" />
     <Compile Include="..\..\src\shared\Handlers\Code\SendCodeTask.cs" LinkBase="Shared\Handlers\Code" />
     <Compile Include="..\..\src\shared\Handlers\Code\IptGuard.cs" LinkBase="Shared\Handlers\Code" />
