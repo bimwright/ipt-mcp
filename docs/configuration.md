@@ -2,7 +2,7 @@
 
 Configuration precedence is: **CLI flags** override **environment variables**, which override `--config <path>` **JSON** values.
 
-## Runtime Settings (v2.5.2)
+## Runtime Settings (v2.5.3)
 
 | Setting | Default | CLI / JSON |
 |---|---|---|
