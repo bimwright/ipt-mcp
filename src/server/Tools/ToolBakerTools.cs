@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Bimwright.Ipt.Server.Bake;
 using Bimwright.Ipt.Server.Handlers;
+using Bimwright.Ipt.Shared.Contracts;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
 
@@ -26,6 +27,8 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "inventor_list_baked_tools", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List all verified, compiled, and registered baked Inventor tools.")]
     public string ListBakedTools()
     {
+        if (!_config.EnableToolBaker)
+            return ToolResponse.Error(InventorErrorCodes.TOOLBAKER_DISABLED, "ToolBaker is disabled in this session.");
         if (!File.Exists(BakePaths.Db(_config))) return ToolResponse.Serialize(new { tools = new object[0] });
         using var db = new BakeDb(BakePaths.Db(_config), readOnly: true);
         var tools = db.ReadRegistryRecords()
@@ -45,6 +48,8 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "inventor_list_bake_suggestions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("List active ToolBaker suggestions generated from recurrent Inventor workflows.")]
     public string ListBakeSuggestions()
     {
+        if (!_config.EnableToolBaker)
+            return ToolResponse.Error(InventorErrorCodes.TOOLBAKER_DISABLED, "ToolBaker is disabled in this session.");
         if (!File.Exists(BakePaths.Db(_config))) return ToolResponse.Serialize(new { suggestions = new object[0] });
         using var db = new BakeDb(BakePaths.Db(_config), readOnly: true);
         return ListBakeSuggestionsHandler.Handle(db);
@@ -53,6 +58,8 @@ public sealed class ToolBakerTools
     [McpServerTool(Name = "inventor_create_bake_issue_draft", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false), Description("Create a GitHub issue draft for a ToolBaker suggestion without submitting it.")]
     public string CreateBakeIssueDraft([Description("Suggestion id from inventor_list_bake_suggestions.")] string id)
     {
+        if (!_config.EnableToolBaker)
+            return ToolResponse.Error(InventorErrorCodes.TOOLBAKER_DISABLED, "ToolBaker is disabled in this session.");
         if (!File.Exists(BakePaths.Db(_config))) return ToolResponse.Error("not_found", "Bake suggestion was not found.");
         using var db = new BakeDb(BakePaths.Db(_config), readOnly: true);
         var suggestion = db.GetSuggestion(id);

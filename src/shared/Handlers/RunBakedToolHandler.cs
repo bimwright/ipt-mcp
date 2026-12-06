@@ -21,6 +21,9 @@ public sealed class RunBakedToolHandler : IInventorCommand
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {
         var meta = new InventorResponseMeta { TargetId = ctx.TargetId, InventorYear = ctx.InventorYear == 0 ? null : ctx.InventorYear };
+        if (!ctx.EnableToolBaker)
+            return InventorCommandResult.Fail(Guid.Empty, InventorErrorCodes.TOOLBAKER_DISABLED,
+                "run_baked_tool is disabled because ToolBaker is disabled.", meta);
         if (ctx.Commands == null)
             return InventorCommandResult.Fail(Guid.Empty, InventorErrorCodes.API_ERROR, "Command registry is not available for baked tool dispatch.", meta);
 

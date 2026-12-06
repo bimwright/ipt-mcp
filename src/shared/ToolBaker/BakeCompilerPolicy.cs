@@ -65,6 +65,14 @@ public static class BakeCompilerPolicy
         ("Socket",             @"\bSocket\b"),
         ("HttpClient",         @"\bHttpClient\b"),
         ("Bimwright.Ipt.Shared.ToolBaker", @"\bBimwright\s*\.\s*Ipt\s*\.\s*Shared\s*\.\s*ToolBaker\b"),
+        ("System.Linq.Expressions", @"\bSystem\s*\.\s*Linq\s*\.\s*Expressions\b"),
+        ("Expression.",        @"\bExpression\s*\."),
+        ("IQueryProvider",     @"\bIQueryProvider\b"),
+        ("IQueryable",         @"\bIQueryable\b"),
+        ("Queryable.",         @"\bQueryable\s*\."),
+        ("AsQueryable(",       @"\bAsQueryable\s*\("),
+        ("AsParallel(",        @"\bAsParallel\s*\("),
+        ("ParallelEnumerable", @"\bParallelEnumerable\b"),
     };
 
     // Declared before Hints: static initializers run in textual order.

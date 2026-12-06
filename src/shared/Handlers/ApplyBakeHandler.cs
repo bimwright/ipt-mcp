@@ -20,6 +20,9 @@ public sealed class ApplyBakeHandler : IInventorCommand
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {
         var meta = new InventorResponseMeta { TargetId = ctx.TargetId, InventorYear = ctx.InventorYear == 0 ? null : ctx.InventorYear };
+        if (!ctx.EnableToolBaker)
+            return InventorCommandResult.Fail(Guid.Empty, InventorErrorCodes.TOOLBAKER_DISABLED,
+                "apply_bake is disabled because ToolBaker is disabled.", meta);
         try
         {
             var record = BakedToolRuntimeCommandFactory.FromApplyRequest(p);

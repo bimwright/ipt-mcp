@@ -32,16 +32,30 @@ public sealed class CommandDispatcher
     private static readonly HashSet<string> SendCodeGradeCommands =
         new(StringComparer.OrdinalIgnoreCase) { "send_code", "ilogic_run_snippet", "ilogic_upsert_rule" };
 
+    /// <summary>Commands that compile or execute ToolBaker artifacts; all ride the ToolBaker gate.</summary>
+    private static readonly HashSet<string> ToolBakerCommands =
+        new(StringComparer.OrdinalIgnoreCase) { "run_baked_tool", "apply_bake" };
+
+    public static bool IsSendCodeGradeCommand(string? command)
+        => !string.IsNullOrEmpty(command) && SendCodeGradeCommands.Contains(command!);
+
+    public static bool IsToolBakerCommand(string? command)
+        => !string.IsNullOrEmpty(command) && ToolBakerCommands.Contains(command!);
+
     public InventorCommandResult Dispatch(InventorCommandContext ctx, InventorCommandEnvelope env)
     {
         var started = Stopwatch.StartNew();
         var meta = new InventorResponseMeta { TargetId = ctx.TargetId, InventorYear = ctx.InventorYear == 0 ? null : ctx.InventorYear };
 
-        if (SendCodeGradeCommands.Contains(env.Command ?? "") && !ctx.EnableSendCode)
+        if (IsSendCodeGradeCommand(env.Command) && !ctx.EnableSendCode)
             return InventorCommandResult.Fail(env.Id, InventorErrorCodes.SEND_CODE_DISABLED,
                 $"{env.Command} is disabled by the add-in kill switch BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE.", meta);
 
-        if (!_commands.TryGetValue(env.Command, out var cmd))
+        if (IsToolBakerCommand(env.Command) && !ctx.EnableToolBaker)
+            return InventorCommandResult.Fail(env.Id, InventorErrorCodes.TOOLBAKER_DISABLED,
+                $"{env.Command} is disabled because ToolBaker is disabled.", meta);
+
+        if (string.IsNullOrEmpty(env.Command) || !_commands.TryGetValue(env.Command!, out var cmd))
             return InventorCommandResult.Fail(env.Id, InventorErrorCodes.INVALID_ARGUMENT, $"unknown command: {env.Command}", meta);
 
         if (!cmd.IsReadOnly && ctx.ReadOnly)
@@ -51,7 +65,7 @@ public sealed class CommandDispatcher
         {
             var result = cmd.Execute(ctx, env.Params ?? new JObject());
             Normalize(env, ctx, result, started);
-            if (DrawingInput.Commands.Contains(env.Command)) DrawingResponsePolicy.NormalizeOutcome(result);
+            if (DrawingInput.Commands.Contains(env.Command!)) DrawingResponsePolicy.NormalizeOutcome(result);
             SanitizeResult(result);
 
             // Independent add-in transport fence. Agent policy runs once at the MCP exit.
