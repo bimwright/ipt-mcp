@@ -181,12 +181,12 @@ internal static class RecentActivityVisualTests
                 var row = Field<Border>(window, "_detailsRow");
                 var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
                 var shift = Field<TranslateTransform>(window, "_detailsShift");
-                Sample(() => row.Height, () => row.HasAnimatedProperties && row.Height > 0);
+                WaitUntil(() => row.HasAnimatedProperties, "Detail opening animation did not start within two seconds.");
                 if (closeWhileHiding)
                 {
                     Pump(350);
                     cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-                    Sample(() => row.Height, () => row.HasAnimatedProperties);
+                    WaitUntil(() => row.HasAnimatedProperties, "Detail closing animation did not start within two seconds.");
                 }
                 window.CloseImmediate(); Pump(300);
                 if (row.HasAnimatedProperties || panel.HasAnimatedProperties || shift.HasAnimatedProperties
@@ -514,6 +514,26 @@ internal static class RecentActivityVisualTests
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner);
     private static void Raise(McpToastWindow window, RoutedEvent kind) => window.RaiseEvent(
         new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = kind });
+    /// <summary>
+    /// Waits for a transient state, such as "an animation is running". The check runs after every
+    /// dispatcher operation, so it sees the state as soon as the timer tick that calls BeginAnimation
+    /// returns. Checking only on rendered frames missed it on a slow CI runner, where one late frame can
+    /// carry the animation from start to completion.
+    /// </summary>
+    private static void WaitUntil(Func<bool> condition, string failure)
+    {
+        if (condition()) return;
+        var frame = new DispatcherFrame();
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        DispatcherHookEventHandler check = (_, _) => { if (condition()) frame.Continue = false; };
+        timeout.Tick += (_, _) => frame.Continue = false;
+        dispatcher.Hooks.OperationCompleted += check;
+        try { timeout.Start(); Dispatcher.PushFrame(frame); }
+        finally { timeout.Stop(); dispatcher.Hooks.OperationCompleted -= check; }
+        if (!condition()) throw new Exception(failure);
+    }
+
     private static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
