@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the per-version Inventor add-ins and assembles a per-user, registry-free
     Autodesk ApplicationPlugins bundle for ipt-mcp.
@@ -68,6 +68,14 @@ $ProductName = 'Bimwright Inventor MCP'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot  = Split-Path -Parent $ScriptDir
 $SrcDir    = Join-Path $RepoRoot 'src'
+
+$ServerJsonPath = Join-Path $RepoRoot 'server.json'
+$AppVersion = if (Test-Path -LiteralPath $ServerJsonPath) {
+    ((Get-Content -Raw -LiteralPath $ServerJsonPath) | ConvertFrom-Json).version
+} else {
+    $null
+}
+if (-not $AppVersion) { throw "Missing version in $ServerJsonPath." }
 
 if (-not $BundleRoot) {
     $BundleRoot = Join-Path $env:APPDATA "Autodesk\ApplicationPlugins\$BundleName"
@@ -220,7 +228,7 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.Append('-->' + $nl)
 [void]$sb.Append(('<ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Inventor" Name="{0}"' -f $ProductName) + $nl)
 [void]$sb.Append('                    Description="Bimwright MCP gateway add-ins for Autodesk Inventor 2022-2027"' + $nl)
-[void]$sb.Append('                    AppVersion="0.1.0" ProductType="Application" ProductCode="{B1MW0001-0000-0000-0000-000000000001}">' + $nl)
+[void]$sb.Append(('                    AppVersion="{0}" ProductType="Application" ProductCode="{{B1MW0001-0000-0000-0000-000000000001}}">' -f $AppVersion) + $nl)
 [void]$sb.Append('  <CompanyDetails Name="Bimwright" Url="https://github.com/bimwright/ipt-mcp" />' + $nl)
 [void]$sb.Append('  <RuntimeRequirements OS="Win64" Platform="Inventor" />' + $nl)
 
