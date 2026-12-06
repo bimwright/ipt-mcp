@@ -171,7 +171,6 @@ public sealed class ParameterUnitsAndDocumentUnitsTests
     [InlineData("cup")]
     [InlineData("cups")]
     [InlineData("fl oz")]
-    [InlineData("ounce")]
     [InlineData("fluid ounce")]
     [InlineData("fluid ounces")]
     public void Pure_volume_units_classify_as_volume_and_convert_cm3_to_mm3(string unit)
@@ -207,6 +206,7 @@ public sealed class ParameterUnitsAndDocumentUnitsTests
     [InlineData("s")]
     [InlineData("hr")]
     [InlineData("kg")]
+    [InlineData("ounce")]
     [InlineData("g")]
     [InlineData("lbmass")]
     [InlineData("slug")]

@@ -109,6 +109,8 @@ public sealed class ExportTools
     {
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
             return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        if (!outputPath.EndsWith(".sat", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "outputPath must end in .sat"));
         if (acis_version != 7.0)
             return Task.FromResult(Error("INVALID_ARGUMENT",
                 "acis_version must be 7 — the Inventor SAT translator's Version option supports ACIS 7.0 only."));
@@ -129,8 +131,8 @@ public sealed class ExportTools
             return Task.FromResult(Error("INVALID_ARGUMENT", "items must be a non-empty array of {document, bodies?, key?}"));
         if (string.IsNullOrWhiteSpace(out_dir))
             return Task.FromResult(Error("INVALID_ARGUMENT", "out_dir is required"));
-        if (ExportPathPolicy.TryRejectPath(System.IO.Path.Combine(out_dir, "probe.sat"), out var rejection))
-            return Task.FromResult(Error("INVALID_ARGUMENT", rejection.Replace("output_path", "out_dir")));
+        if (ExportPathPolicy.ValidateWriteFolderPath(out_dir, "out_dir") is { } rejection)
+            return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
         return Call("export_bodies_sat", new JObject
         {
             ["items"] = list,
@@ -157,7 +159,7 @@ public sealed class ExportTools
         if (ExportPathPolicy.TryRejectPath(outputPath, out var rejection))
             return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
         if (!outputPath.EndsWith(".ipt", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(Error("INVALID_ARGUMENT", "output_path must end in .ipt"));
+            return Task.FromResult(Error("INVALID_ARGUMENT", "outputPath must end in .ipt"));
         var p = new JObject
         {
             ["output_path"] = outputPath,
@@ -193,7 +195,7 @@ public sealed class ExportTools
         }
         if (normalized == "sketch" && string.IsNullOrWhiteSpace(sketchName))
         {
-            return Task.FromResult(Error("INVALID_ARGUMENT", "sketch_name is required when source=sketch."));
+            return Task.FromResult(Error("INVALID_ARGUMENT", "sketchName is required when source=sketch."));
         }
 
         return Call("export_dxf", new JObject

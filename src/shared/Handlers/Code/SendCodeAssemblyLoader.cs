@@ -511,8 +511,7 @@ internal static class SendCodeAssemblyLoader
         switch (value)
         {
             case JToken jt:
-                token = jt.DeepClone();
-                return true;
+                return TryConvertHostJToken(jt, visiting, depth, ref nodeCount, out token, out error);
             case string s:
                 token = new JValue(s);
                 return true;
@@ -694,6 +693,17 @@ internal static class SendCodeAssemblyLoader
                 return true;
             }
 
+            if (TryConvertGenericDictionary(value, type, visiting, depth, ref nodeCount, out var genericDictToken, out error))
+            {
+                token = genericDictToken;
+                return true;
+            }
+            if (error is not null)
+            {
+                token = null;
+                return false;
+            }
+
             if (value is IEnumerable seq)
             {
                 var arr = new JArray();
@@ -784,6 +794,125 @@ internal static class SendCodeAssemblyLoader
         {
             if (isRef) visiting.Remove(value);
         }
+    }
+
+    private static bool TryConvertHostJToken(
+        JToken jt,
+        HashSet<object> visiting,
+        int depth,
+        ref int nodeCount,
+        out JToken? token,
+        out string? error)
+    {
+        error = null;
+        switch (jt)
+        {
+            case JObject jo:
+            {
+                var copy = new JObject();
+                foreach (var prop in jo.Properties())
+                {
+                    if (!TryConvertNode(prop.Value, visiting, depth + 1, ref nodeCount, out var valToken, out error))
+                    {
+                        token = null;
+                        return false;
+                    }
+                    copy[prop.Name] = valToken ?? JValue.CreateNull();
+                }
+                token = copy;
+                return true;
+            }
+            case JArray ja:
+            {
+                var copy = new JArray();
+                foreach (var item in ja)
+                {
+                    if (!TryConvertNode(item, visiting, depth + 1, ref nodeCount, out var itemToken, out error))
+                    {
+                        token = null;
+                        return false;
+                    }
+                    copy.Add(itemToken ?? JValue.CreateNull());
+                }
+                token = copy;
+                return true;
+            }
+            case JProperty jp:
+                return TryConvertNode(jp.Value, visiting, depth + 1, ref nodeCount, out token, out error);
+            case JValue jv:
+            {
+                if (jv.Value is null)
+                {
+                    token = JValue.CreateNull();
+                    return true;
+                }
+                // JValue can wrap a script-ALC enum or any object assigned via JValue.Value;
+                // always unwrap non-primitive payloads and route through TryConvertNode so IsApiObject and
+                // non-pinning reflection detachment apply uniformly.
+                if (jv.Type == JTokenType.Object
+                    || jv.Value is not (string or bool or int or long or double or float or decimal
+                        or short or byte or sbyte or ushort or uint or ulong
+                        or DateTime or DateTimeOffset or Guid or TimeSpan or Uri or byte[]))
+                    return TryConvertNode(jv.Value, visiting, depth + 1, ref nodeCount, out token, out error);
+                token = jv.DeepClone();
+                return true;
+            }
+            default:
+                token = jt.DeepClone();
+                return true;
+        }
+    }
+
+    private static bool TryConvertGenericDictionary(
+        object value,
+        Type type,
+        HashSet<object> visiting,
+        int depth,
+        ref int nodeCount,
+        out JToken? token,
+        out string? error)
+    {
+        token = null;
+        error = null;
+        if (value is not IEnumerable seq)
+            return false;
+
+        var isGenericDict = false;
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (!iface.IsGenericType) continue;
+            var def = iface.GetGenericTypeDefinition();
+            if (def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>))
+            {
+                isGenericDict = true;
+                break;
+            }
+        }
+        if (!isGenericDict)
+            return false;
+
+        var obj = new JObject();
+        foreach (var entry in seq)
+        {
+            if (entry is null) continue;
+            var entryType = entry.GetType();
+            var entryKey = entryType.GetProperty("Key")?.GetValue(entry, null);
+            var entryVal = entryType.GetProperty("Value")?.GetValue(entry, null);
+            if (entryKey is not null && ScriptResultToken.IsApiObject(entryKey))
+            {
+                error = FormatApiObjectError(entryKey.GetType());
+                return false;
+            }
+            var key = entryKey is IFormattable formattable
+                ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                : entryKey?.ToString() ?? string.Empty;
+            if (!TryConvertNode(entryVal, visiting, depth + 1, ref nodeCount, out var valToken, out error))
+                return false;
+            obj[key] = valToken ?? JValue.CreateNull();
+        }
+
+        token = obj;
+        return true;
     }
 
     private static string FormatApiObjectError(Type type)

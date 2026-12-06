@@ -328,7 +328,10 @@ public sealed class PipeTransportServer : ITransportServer
 
                 LastCommandTime = DateTime.Now;
                 var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                using var disconnectCts = CancellationTokenSource.CreateLinkedTokenSource(Stopping);
+                // Keep disconnectCts alive until the dispatched handler exits so abandoning the wait loop
+                // on disconnect never disposes the CTS while handler/StaWorkQueue registers on its token.
+                var disconnectCts = CancellationTokenSource.CreateLinkedTokenSource(Stopping);
+                var disconnectToken = disconnectCts.Token;
                 Interlocked.Exchange(ref inFlight, 1);
                 try
                 {
@@ -336,18 +339,19 @@ public sealed class PipeTransportServer : ITransportServer
                     var handler = _onRequest!;
                     _ = Task.Run(() =>
                     {
-                        try { handler(requestLine, tcs, disconnectCts.Token); }
-                        catch (Exception ex) { tcs.TrySetException(ex); }
+                        try { handler(requestLine, tcs, disconnectToken); }
+                        catch (Exception ex) { if (!disconnectToken.IsCancellationRequested) tcs.TrySetException(ex); }
+                        finally { disconnectCts.Dispose(); }
                     });
                     while (!tcs.Task.Wait(50, Stopping))
                     {
                         if (IsPipePeerDisconnected(pipe))
                         {
-                            disconnectCts.Cancel();
+                            try { disconnectCts.Cancel(); } catch (ObjectDisposedException) { }
                             break;
                         }
                     }
-                    if (disconnectCts.IsCancellationRequested || !tcs.Task.IsCompleted)
+                    if (disconnectToken.IsCancellationRequested || !tcs.Task.IsCompleted)
                         break;
                     var response = tcs.Task.Status == TaskStatus.RanToCompletion
                         ? tcs.Task.Result

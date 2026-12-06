@@ -180,13 +180,14 @@ public static partial class Ipt
         switch (value)
         {
             case null: return null;
-            case JToken t: return t;
             case string s: return new JValue(s);
+            case JToken t: return global::Bimwright.Ipt.Shared.Handlers.Code.SendCodeAssemblyLoader.ToDetachedJToken(t);
         }
         var type = value.GetType();
         if (type.FullName?.StartsWith("Newtonsoft.Json.Linq.", StringComparison.Ordinal) == true)
         {
-            if (type.Name == "JValue") return new JValue(type.GetProperty("Value")?.GetValue(value));
+            if (type.Name == "JValue")
+                return global::Bimwright.Ipt.Shared.Handlers.Code.SendCodeAssemblyLoader.ToDetachedJToken(type.GetProperty("Value")?.GetValue(value));
             return JToken.Parse(value.ToString()!);
         }
         return global::Bimwright.Ipt.Shared.Handlers.Code.SendCodeAssemblyLoader.ToDetachedJToken(value);

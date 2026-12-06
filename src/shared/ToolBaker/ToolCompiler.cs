@@ -21,6 +21,24 @@ public static class ToolCompiler
         "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
     };
 
+    public static bool IsValidToolName(string? name, out string? error)
+    {
+        if (!ToolNamePattern.IsMatch(name ?? string.Empty))
+        {
+            error = "Baked tool name must use snake_case and start with a letter.";
+            return false;
+        }
+
+        if (ReservedDeviceNames.Contains(name!))
+        {
+            error = "Baked tool name cannot be a reserved Windows device name.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
     public static BakePolicyResult Validate(string source)
         => BakeCompilerPolicy.ValidateSource(source);
 
@@ -31,14 +49,9 @@ public static class ToolCompiler
             return Fail("Baked tool record is required.");
         }
 
-        if (!ToolNamePattern.IsMatch(record.Name ?? string.Empty))
+        if (!IsValidToolName(record.Name, out var nameError))
         {
-            return Fail("Baked tool name must use snake_case and start with a letter.");
-        }
-
-        if (ReservedDeviceNames.Contains(record.Name!))
-        {
-            return Fail("Baked tool name cannot be a reserved Windows device name.");
+            return Fail(nameError!);
         }
 
         if (!string.Equals(record.Source, "preset", StringComparison.Ordinal)

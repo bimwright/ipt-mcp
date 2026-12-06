@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -25,10 +26,13 @@ internal static class CaptureImageAttachment
         var toolName = request?.Name ?? string.Empty;
         var envelopeReserve = Math.Min(512, config.MaxResponseBytes / 4);
         var limit = Math.Max(0, config.MaxResponseBytes - envelopeReserve);
-        return Attach(toolName, result, limit, WantsCaptureImage(request));
+        var extraCaptureDir = string.IsNullOrWhiteSpace(config.DataDirectory)
+            ? null
+            : Path.Combine(config.DataDirectory, "captures");
+        return Attach(toolName, result, limit, WantsCaptureImage(request), extraCaptureDir);
     }
 
-    internal static CallToolResult Attach(string toolName, CallToolResult result, int limit, bool includeImage = true)
+    internal static CallToolResult Attach(string toolName, CallToolResult result, int limit, bool includeImage = true, string? extraCaptureDir = null)
     {
         var command = toolName.StartsWith("inventor_", StringComparison.Ordinal) ? toolName.Substring(9) : toolName;
         if ((command != "capture_view" && command != "capture_sheet") || result.IsError == true || !includeImage)
@@ -45,8 +49,10 @@ internal static class CaptureImageAttachment
         if (data.Value<bool?>("ok") == false)
             return result;
 
-        // Legacy inline=true already carries base64 inside the JSON payload; never duplicate it.
-        if (data["base64"] is { Type: JTokenType.String } b64 && !string.IsNullOrEmpty((string)b64!))
+        // Legacy inline=true already carries base64 inside the JSON payload (or explicitly omitted it over 256 KiB);
+        // never duplicate or contradict legacy inline mode.
+        if (data.Value<bool?>("inline_omitted") == true
+            || (data["base64"] is { Type: JTokenType.String } b64 && !string.IsNullOrEmpty((string)b64!)))
             return result;
 
         // Multi-shot capture_view (shots[]) stays file-only so a batch does not blow the response cap.
@@ -81,7 +87,9 @@ internal static class CaptureImageAttachment
             return result;
         }
 
-        if (ExportPathPolicy.ValidateWriteFilePath(path, pathField, InlineImageExtensions, requireParentExists: false, requireAllowedRoot: true) is not null)
+        var blockedRoots = ExportPathPolicy.DefaultBlockedWriteRoots();
+        var allowedCaptures = ExportPathPolicy.DefaultAllowedCaptureSubtreesWith(extraCaptureDir);
+        if (ExportPathPolicy.ValidateWriteFilePath(path, pathField, InlineImageExtensions, requireParentExists: false, requireAllowedRoot: true, blockedRoots, allowedCaptures) is not null)
         {
             data["image"] = $"Not attached: {pathField} is outside allowed capture folders or uses a link. Open {pathField} instead.";
             TrySetText(result, block, data, limit);
@@ -95,6 +103,16 @@ internal static class CaptureImageAttachment
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Re-validate the opened handle's canonical path to close the TOCTOU symlink-swap window
+            // (especially when talking to pre-v2.5.3 add-ins that do not emit a sha256 digest).
+            var handlePath = ExportPathPolicy.TryGetFinalPathName(stream.SafeFileHandle);
+            if (!string.IsNullOrEmpty(handlePath)
+                && ExportPathPolicy.ValidateWriteFilePath(handlePath, pathField, InlineImageExtensions, requireParentExists: false, requireAllowedRoot: true, blockedRoots, allowedCaptures) is not null)
+            {
+                data["image"] = $"Not attached: {pathField} is outside allowed capture folders or uses a link. Open {pathField} instead.";
+                TrySetText(result, block, data, limit);
+                return result;
+            }
             if (stream.CanSeek)
             {
                 if (stream.Length <= 0)
@@ -166,12 +184,22 @@ internal static class CaptureImageAttachment
     internal static bool WantsCaptureImage(CallToolRequestParams? request)
     {
         if (request?.Arguments is null) return true;
+        if (IsTruthyArg(request.Arguments, "inline")) return false;
         if (!request.Arguments.TryGetValue("include_image", out var value)) return true;
         if (value.ValueKind == System.Text.Json.JsonValueKind.False) return false;
         if (value.ValueKind == System.Text.Json.JsonValueKind.String
             && bool.TryParse(value.GetString(), out var parsed))
             return parsed;
         return true;
+    }
+
+    private static bool IsTruthyArg(IDictionary<string, System.Text.Json.JsonElement> args, string key)
+    {
+        if (!args.TryGetValue(key, out var value)) return false;
+        if (value.ValueKind == System.Text.Json.JsonValueKind.True) return true;
+        return value.ValueKind == System.Text.Json.JsonValueKind.String
+            && bool.TryParse(value.GetString(), out var parsed)
+            && parsed;
     }
 
     private static byte[]? ReadBounded(Stream stream, int maxBytes, out long exceededBytes)

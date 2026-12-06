@@ -387,6 +387,8 @@ public static class ExportPathPolicy
         switch (stem.ToUpperInvariant())
         {
             case "CON":
+            case "CONIN$":
+            case "CONOUT$":
             case "PRN":
             case "AUX":
             case "NUL":
@@ -561,6 +563,16 @@ public static class ExportPathPolicy
             : CheckReparsePoints(full, name);
         if (reparseError != null)
             return reparseError;
+
+        // If full sits on a subst drive (e.g. X:\ -> C:\temp\junction\sub), CheckReparsePoints
+        // stops at X: and would miss junctions inside the subst target. Expand via QueryDosDeviceW
+        // and check the raw target segments before GetFinalPathNameByHandleW follows them.
+        if (reparseCheck == null && TryExpandSubstDrive(full) is { } substExpanded)
+        {
+            var substReparseError = CheckReparsePoints(substExpanded, name);
+            if (substReparseError != null)
+                return substReparseError;
+        }
 
         // Resolve subst drives, loopback admin shares, and Windows 8.3 short names on the
         // longest existing ancestor before comparing against allowed or protected directories.
@@ -916,20 +928,7 @@ public static class ExportPathPolicy
 
         try
         {
-            var sb = new StringBuilder(Math.Max(260, openPath.Length + 64));
-            var len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
-            if (len == 0)
-                return null;
-
-            if (len >= sb.Capacity)
-            {
-                sb.EnsureCapacity((int)len + 1);
-                len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, VolumeNameDos);
-                if (len == 0 || len >= sb.Capacity)
-                    return null;
-            }
-
-            return NormalizeFinalPathPrefix(sb.ToString());
+            return TryGetFinalPathNameFromRawHandle(handle, openPath.Length);
         }
         finally
         {
@@ -937,13 +936,88 @@ public static class ExportPathPolicy
         }
     }
 
+    internal static string? TryGetFinalPathName(SafeHandle handle)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || handle == null || handle.IsInvalid || handle.IsClosed)
+            return null;
+
+        var addedRef = false;
+        try
+        {
+            handle.DangerousAddRef(ref addedRef);
+            return TryGetFinalPathNameFromRawHandle(handle.DangerousGetHandle(), 260);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (addedRef)
+                handle.DangerousRelease();
+        }
+    }
+
+    private static string? TryGetFinalPathNameFromRawHandle(IntPtr rawHandle, int hintLength)
+    {
+        var sb = new StringBuilder(Math.Max(260, hintLength + 64));
+        var len = GetFinalPathNameByHandleW(rawHandle, sb, (uint)sb.Capacity, VolumeNameDos);
+        if (len == 0)
+            return null;
+
+        if (len >= sb.Capacity)
+        {
+            sb.EnsureCapacity((int)len + 1);
+            len = GetFinalPathNameByHandleW(rawHandle, sb, (uint)sb.Capacity, VolumeNameDos);
+            if (len == 0 || len >= sb.Capacity)
+                return null;
+        }
+
+        return NormalizeFinalPathPrefix(sb.ToString());
+    }
+
+    private static string? TryExpandSubstDrive(string fullPath)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || !IsDriveAbsolute(fullPath))
+            return null;
+
+        var drive = fullPath.Substring(0, 2); // e.g. "X:"
+        var sb = new StringBuilder(512);
+        var len = QueryDosDeviceW(drive, sb, (uint)sb.Capacity);
+        if (len == 0)
+            return null;
+
+        var target = sb.ToString();
+        var nul = target.IndexOf('\0');
+        if (nul >= 0)
+            target = target.Substring(0, nul);
+
+        if (!target.StartsWith(@"\??\", StringComparison.Ordinal))
+            return null;
+
+        var mapped = target.Substring(4);
+        if (!IsDriveAbsolute(mapped))
+            return null;
+
+        var remainder = fullPath.Length > 3 ? fullPath.Substring(3) : string.Empty;
+        return string.IsNullOrEmpty(remainder) ? mapped : Path.Combine(mapped, remainder);
+    }
+
+    internal static IReadOnlyList<string> DefaultAllowedCaptureSubtreesWith(string? extraCaptureDir)
+    {
+        var list = new List<string>(DefaultAllowedCaptureSubtrees());
+        AddRoot(list, extraCaptureDir);
+        return list;
+    }
+
     internal static string NormalizeFinalPathPrefix(string finalPath)
     {
         if (string.IsNullOrEmpty(finalPath))
             return finalPath;
 
-        // Translate loopback administrative shares (e.g. \\?\UNC\localhost\C$\...) back to local C:\...
-        // so a drive mapped to \\localhost\C$ cannot bypass protected-directory checks.
+        // Translate loopback / local-host administrative shares (e.g. \\?\UNC\localhost\C$\...,
+        // \\?\UNC\127.x.y.z\C$\..., \\?\UNC\<MachineName>\C$\...) back to local C:\...
+        // so a drive mapped to an admin share cannot bypass protected-directory checks.
         if (finalPath.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
         {
             var uncRest = finalPath.Substring(8); // "<host>\<share>\..."
@@ -952,8 +1026,7 @@ public static class ExportPathPolicy
             {
                 var host = uncRest.Substring(0, firstSlash);
                 var afterHost = uncRest.Substring(firstSlash + 1);
-                if ((string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase))
+                if (IsLocalAdminShareHost(host)
                     && afterHost.Length >= 2
                     && char.IsLetter(afterHost[0])
                     && afterHost[1] == '$'
@@ -971,6 +1044,31 @@ public static class ExportPathPolicy
             return finalPath.Substring(4);
 
         return finalPath;
+    }
+
+    private static bool IsLocalAdminShareHost(string host)
+    {
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var machineName = Environment.MachineName;
+        if (!string.IsNullOrEmpty(machineName)
+            && string.Equals(host, machineName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // IPv4 127.0.0.0/8 loopback block (e.g. 127.0.0.2)
+        if (host.StartsWith("127.", StringComparison.Ordinal))
+        {
+            var parts = host.Split('.');
+            if (parts.Length == 4
+                && byte.TryParse(parts[1], out _)
+                && byte.TryParse(parts[2], out _)
+                && byte.TryParse(parts[3], out _))
+                return true;
+        }
+
+        return false;
     }
 
     private static string? TryGetLongPathName(string existingPath)
@@ -1084,4 +1182,7 @@ public static class ExportPathPolicy
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, uint cchBuffer);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint QueryDosDeviceW(string lpDeviceName, StringBuilder lpTargetPath, uint ucchMax);
 }

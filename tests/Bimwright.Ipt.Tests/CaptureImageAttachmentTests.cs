@@ -203,6 +203,32 @@ public sealed class CaptureImageAttachmentTests
             CaptureImageAttachment.Attach("inventor_capture_view", r3, limit: 1_000_000, includeImage: true);
             Assert.Single(r3.Content!);
             Assert.Null(ParseFirstText(r3)["image"]);
+
+            // Legacy capture_sheet inline=true >256 KiB sets inline_omitted=true -> still skip ImageContentBlock
+            var r4 = JsonResult(new JObject
+            {
+                ["ok"] = true,
+                ["path"] = png,
+                ["sha256"] = Sha256Hex(TinyPng),
+                ["inline_omitted"] = true,
+                ["warning"] = "over 256 KiB",
+            });
+            CaptureImageAttachment.Attach("inventor_capture_sheet", r4, limit: 1_000_000, includeImage: true);
+            Assert.Single(r4.Content!);
+            Assert.Null(ParseFirstText(r4)["image"]);
+
+            // Request with inline=true also suppresses ImageContentBlock directly
+            var inlineReq = new CallToolRequestParams
+            {
+                Name = "inventor_capture_sheet",
+                Arguments = new Dictionary<string, JsonElement>
+                {
+                    ["inline"] = JsonDocument.Parse("true").RootElement.Clone(),
+                },
+            };
+            var r5 = JsonResult(new JObject { ["ok"] = true, ["path"] = png, ["sha256"] = Sha256Hex(TinyPng) });
+            CaptureImageAttachment.Attach(inlineReq, r5, cfg);
+            Assert.Single(r5.Content!);
         }
         finally { Directory.Delete(dir, true); }
     }

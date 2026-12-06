@@ -61,7 +61,7 @@ internal static class ParameterValueDto
         "qt", "quart", "quarts",
         "pt", "pint", "pints",
         "cup", "cups",
-        "fl oz", "ounce", "fluid ounce", "fluid ounces",
+        "fl oz", "fluid ounce", "fluid ounces",
     };
 
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
