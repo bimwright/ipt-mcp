@@ -88,7 +88,8 @@ internal static partial class Program
             try
             {
                 (result, rejectedArguments) = await ToolArgumentGuard.InvokeAsync(ctx, next, ct);
-                return result = AgentOutputGuard.Apply(ctx.Params?.Name ?? "?", result, cfg);
+                result = AgentOutputGuard.Apply(ctx.Params?.Name ?? "?", result, cfg);
+                return result = CaptureImageAttachment.Attach(ctx.Params, result, cfg);
             }
             catch (Exception ex)
             {

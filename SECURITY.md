@@ -17,17 +17,47 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
 
 ## Mitigations in place
 
-### Per-session token authentication
+### Per-session token authentication and peer binding
 - Each Inventor add-in session generates a cryptographic random token.
 - The token is persisted alongside the transport endpoint in the discovery file.
 - Every request must carry the valid token in the command envelope — otherwise it is rejected with
   `UNAUTHORIZED`.
+- Unauthenticated connections that stay idle beyond the pre-auth limit (10 seconds) or send
+  non-JSON frames are dropped immediately before command dispatch.
+- On Inventor 2025–2027, the add-in binds its Named Pipe with `PipeOptions.CurrentUserOnly` and
+  `FirstPipeInstance`, rejects remote SMB pipe clients (`GetNamedPipeClientComputerNameW`), and
+  the gateway verifies the pipe server PID matches the discovered Inventor process before sending
+  the authentication token (using `TokenImpersonationLevel.Identification` and `CurrentUserOnly`).
+  An MCP client and Inventor must run under the same Windows user and elevation level.
+- Client disconnect cancels queued, unstarted STA work before it reaches Inventor's main thread.
+- Discovery and call-log locks use per-session `Local\` mutex names instead of machine-wide
+  `Global\` names.
 
-### Input validation
+### Input validation and path policy
 - `--target` is validated against the 4-digit calendar years `2022`–`2027`; legacy version codes
   are rejected.
+- `ToolArgumentGuard` (`BW-ARGS-001`) validates `tools/call` arguments against each tool's JSON
+  schema before dispatch: missing required keys and unknown keys on mutating tools (or
+  safety/scope keys on read-only tools) return `INVALID_ARGUMENT` before reaching the add-in,
+  recording only clipped key names in logs and activity reports.
+- `inventor_batch_execute` validates every sub-command against the active session's tool policy
+  (`--read-only`, `--toolsets`, `--disable-send-code`, `--disable-toolbaker`) before dispatch,
+  rejecting disallowed sub-commands with `TOOL_DISABLED`.
+- `ExportPathPolicy` validates caller-supplied file and folder paths across export, save-as,
+  open/import, Excel, iPart, and external iLogic rule handlers: literal UNC/device paths,
+  wildcards, control characters, NTFS alternate data streams (`:`), symbolic links and directory
+  junctions are rejected, canonical paths are resolved via `GetFinalPathNameByHandleW`, and writes
+  into protected directories (`%LOCALAPPDATA%\Bimwright` except generated raster captures,
+  Autodesk/Inventor add-in folders, Startup, Windows, Program Files, MCP client config directories,
+  `.ssh`) are refused in addition to enforcing allowed export roots.
+- Inline MCP `ImageContentBlock` attachment for `inventor_capture_view` and
+  `inventor_capture_sheet` re-validates returned paths through `ExportPathPolicy`, uses bounded
+  reads within the transport cap, and verifies the add-in's `sha256` digest when present.
+- Missing or corrupt `--config <path>` files fail closed at startup instead of falling back to
+  defaults, and `--local-app-data` rejects UNC/device paths.
 - Handler parameters are validated before dispatch; invalid input returns `INVALID_ARGUMENT`.
-- The transport enforces a 1 MiB line-size limit per NDJSON message.
+- The transport bounds NDJSON messages by exact UTF-8 wire bytes (`NdjsonLineReader`, 1 MiB
+  inbound request cap).
 - Responses exceeding the configured limit (`--max-response-bytes`, default 5 MB) return
   `RESPONSE_TOO_LARGE`.
 
@@ -48,11 +78,19 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
 - Run with `--read-only`, or both `--disable-send-code --disable-toolbaker`, for profiles
   that must not expose dynamic-code execution.
 - Both `send_code` and baked-tool source pass the `BakeCompilerPolicy` banned-API gate
-  (no file/process/network/environment APIs, no invoke/load-style reflection) before
+  (no file/process/network/environment APIs, no invoke/load-style reflection, and only
+  LINQ-to-Objects — `System.Linq.Expressions`, `Queryable`, and Parallel LINQ are rejected) before
   compilation. The gate is a best-effort token scan, not a sandbox: file writes performed
   *through the Inventor API itself* (`SaveAs`, `SaveCopyAs`, translator add-ins) are
   **not** constrained by `ExportPathPolicy` (which only governs the typed export tools).
   The host Inventor process is the trust boundary — treat `send_code` as full local trust.
+- On Inventor 2025–2027 (.NET 8/10), `send_code` loads compiled dynamic assemblies in a
+  collectible `AssemblyLoadContext` (`SendCodeAssemblyLoader`) and detaches return values into
+  JSON-safe data before unloading, preventing unbounded assembly accumulation across repeated runs.
+- ToolBaker loads and compiles baked tools at startup only when ToolBaker is enabled and the
+  session is not read-only; baked tool names must match `[a-z][a-z0-9_]{2,63}` and stay inside
+  the baked-tools folder. With ToolBaker disabled, both server and add-in reject baked-tool
+  commands (`TOOLBAKER_DISABLED`).
 - Baked-tool execution is restricted by `BakedToolDispatchAuthorizer` to read-only query commands
   and may never re-enter the platform layer. The exception is a script baked tool (a `send_code`
   script the user accepted): it runs as `send_code` and is refused wherever `send_code` is

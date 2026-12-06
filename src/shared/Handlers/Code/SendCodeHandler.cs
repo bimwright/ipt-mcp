@@ -3,6 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+#if !NET
+using System.Runtime.InteropServices;
+#endif
 using System.Text;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Infrastructure;
@@ -12,8 +16,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.CodeAnalysis.Scripting;
-using Microsoft.CodeAnalysis.Scripting.Hosting;
 using Newtonsoft.Json.Linq;
 using InvApi = global::Inventor;
 
@@ -123,41 +127,27 @@ public sealed class SendCodeHandler : IInventorCommand
         string? hostMessages = null;
         var hostWarnings = false;
         var skipped = Array.Empty<SkippedScriptReference>();
-        Script<object>? script = null;
+        Compilation? compilation = null;
 
         try
         {
-            var loaded = AppDomain.CurrentDomain.GetAssemblies()
-                .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
-                .ToArray();
+            var loaded = ResolveLoadedAssemblies();
             // rvt-mcp #38: a loaded DLL whose metadata Roslyn cannot read is left out instead of failing every compile with CS0009.
             var refs = ScriptReferences.FromPaths(loaded.Select(a => a.Location).Distinct(StringComparer.OrdinalIgnoreCase), out skipped);
-
-            // The add-in loads into a private AssemblyLoadContext (EnableDynamicLoading), so the
-            // Globals type and the Inventor interop live in that context. Roslyn's default loader
-            // would reload those assemblies from disk into its own context, binding the compiled
-            // script to a *different* Globals type than the instance we pass in -> InvalidCastException.
-            // Register the already-loaded assemblies so the script binds to the very same types.
-            var loader = new InteractiveAssemblyLoader();
-            foreach (var asm in loaded)
-            {
-                try { loader.RegisterDependency(asm); } catch { /* skip identity collisions */ }
-            }
 
             // Debug info makes runtime stack frames carry the #line source + line (S1.4).
             // Bimwright.Ipt.Scripting brings the Ipt helpers and McpTaskResult into every script (script_helpers_v1).
             var imports = new List<string> { "System", "System.Collections.Generic", "System.Linq", "Newtonsoft.Json.Linq", "Inventor", SendCodeTask.ScriptNamespace };
-            var options = ScriptOptions.Default
-                .WithReferences(refs)
-                .WithImports(imports)
-                .WithEmitDebugInformation(true)
-                .WithFileEncoding(Encoding.UTF8);
-
-            script = CSharpScript.Create(source, options, typeof(Globals), loader);
 
             if (compileOnly)
             {
-                var diags = script.Compile().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+                var compileOptions = ScriptOptions.Default
+                    .WithReferences(refs)
+                    .WithImports(imports)
+                    .WithEmitDebugInformation(true)
+                    .WithFileEncoding(Encoding.UTF8);
+                compilation = CSharpScript.Create<object>(source, compileOptions, typeof(Globals)).GetCompilation();
+                var diags = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
                 var shapeError = modules.Select(m => ModuleShapeError(m)).FirstOrDefault(e => e != null);
                 var data = new JObject
                 {
@@ -166,11 +156,85 @@ public sealed class SendCodeHandler : IInventorCommand
                     ["compile_only"] = true,
                     ["modules"] = moduleEcho,
                 };
-                if (diags.Length > 0) AttachDiagnostics(data, diags, script.GetCompilation());
+                if (diags.Length > 0) AttachDiagnostics(data, diags, compilation);
                 else data["signatures"] = Signatures(modules);
                 AttachSkipped(data, skipped);
                 SendCodeTask.Apply(data, contract, completed: false, null);
                 return InventorCommandResult.Success(Guid.Empty, data, meta);
+            }
+
+            // No handler-side CTS: a CancellationToken cannot interrupt a synchronous script
+            // running on the STA thread anyway. The add-in's task.Wait(env.TimeoutMs) is the
+            // single owner of the timeout (spec F2-b).
+            // Compile (or reuse cached PE/PDB bytes) before opening a transaction; a compile failure cannot dirty the model.
+            var referenceSignatures = loaded.Select(a => a.Location + "|" + a.ManifestModule.ModuleVersionId.ToString("N"));
+            var cacheKey = SendCodeAssemblyLoader.ComputeCacheKey(source, imports, referenceSignatures);
+            if (!SendCodeAssemblyLoader.TryGetCached(cacheKey, out var artifact) || artifact is null)
+            {
+                var options = ScriptOptions.Default
+                    .WithReferences(refs)
+                    .WithImports(imports)
+                    .WithEmitDebugInformation(true)
+                    .WithFileEncoding(Encoding.UTF8);
+                compilation = CSharpScript.Create<object>(source, options, typeof(Globals)).GetCompilation();
+                var compileDiagnostics = compilation.GetDiagnostics();
+                if (compileDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+                    throw new CompilationErrorException("Script compilation failed.", compileDiagnostics);
+
+                var entryPoint = compilation.GetEntryPoint(default)
+                    ?? throw new InvalidOperationException("Compiled script has no entry point.");
+                var entryNs = entryPoint.ContainingType.ContainingNamespace;
+                var entryTypeName = entryNs is null || entryNs.IsGlobalNamespace
+                    ? entryPoint.ContainingType.MetadataName
+                    : entryNs.ToDisplayString() + "." + entryPoint.ContainingType.MetadataName;
+                var entryMethodName = entryPoint.MetadataName;
+
+                byte[] peBytes;
+                byte[]? pdbBytes = null;
+#if NET
+                using (var peStream = new MemoryStream())
+                {
+                    var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded);
+                    var emitResult = compilation.Emit(peStream, options: emitOptions);
+                    if (!emitResult.Success)
+                        throw new CompilationErrorException("Script compilation failed.", emitResult.Diagnostics);
+                    peBytes = peStream.ToArray();
+                }
+#else
+                using (var peStream = new MemoryStream())
+                using (var pdbStream = new MemoryStream())
+                {
+                    EmitResult emitResult;
+                    try
+                    {
+                        var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.Pdb);
+                        emitResult = compilation.Emit(peStream, pdbStream: pdbStream, options: emitOptions);
+                        if (!emitResult.Success && emitResult.Diagnostics.Any(d => d.Id == "CS0041"))
+                        {
+                            peStream.SetLength(0);
+                            emitResult = compilation.Emit(peStream);
+                            pdbBytes = null;
+                        }
+                        else if (emitResult.Success && pdbStream.Length > 0)
+                        {
+                            pdbBytes = pdbStream.ToArray();
+                        }
+                    }
+                    catch (Exception ex) when (ex is PlatformNotSupportedException || ex is COMException || ex is DllNotFoundException)
+                    {
+                        peStream.SetLength(0);
+                        emitResult = compilation.Emit(peStream);
+                        pdbBytes = null;
+                    }
+
+                    if (!emitResult.Success)
+                        throw new CompilationErrorException("Script compilation failed.", emitResult.Diagnostics);
+                    peBytes = peStream.ToArray();
+                }
+#endif
+
+                artifact = new CompiledScriptArtifact(peBytes, pdbBytes, entryTypeName, entryMethodName);
+                SendCodeAssemblyLoader.Cache(cacheKey, artifact);
             }
 
             if (silent)
@@ -180,19 +244,16 @@ public sealed class SendCodeHandler : IInventorCommand
                 silentApplied = true;
             }
 
-            // No handler-side CTS: a CancellationToken cannot interrupt a synchronous script
-            // running on the STA thread anyway. The add-in's task.Wait(env.TimeoutMs) is the
-            // single owner of the timeout (spec F2-b).
-            // Compile before opening a transaction; a compile failure cannot dirty the model.
-            var compileDiagnostics = script.Compile();
-            if (compileDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
-                throw new CompilationErrorException("Script compilation failed.", compileDiagnostics);
             messages = app.ErrorManager.StartMessageSection();
             var document = app.ActiveDocument;
             if (document != null) transaction = app.TransactionManager.StartTransaction(document, "MCP: send_code");
             global::Bimwright.Ipt.Scripting.Ipt.App = app;
             global::Bimwright.Ipt.Scripting.IptGuard.Begin(SendCodeHelpers.BudgetMs(ctx.DeadlineUtc, DateTime.UtcNow));
-            var state = script.RunAsync(globals: new Globals { app = app, doc = document, __data_json = dataJson }).GetAwaiter().GetResult();
+            var scriptReturnValue = SendCodeAssemblyLoader.Execute(
+                artifact,
+                cacheKey,
+                new Globals { app = app, doc = document, __data_json = dataJson },
+                out var detachError);
             // A script that caught the guard's stop still ran out of time: roll back and report it like an uncaught stop.
             global::Bimwright.Ipt.Scripting.IptGuard.ThrowIfTripped();
             hostWarnings = messages.HasWarnings;
@@ -209,12 +270,17 @@ public sealed class SendCodeHandler : IInventorCommand
                 ["ok"] = true,
                 ["error"] = null,
                 ["result"] = null,
-                ["warnings"] = hostWarnings ? new JArray(hostMessages) : new JArray(),
+                ["warnings"] = hostWarnings && hostMessages is not null ? new JArray(hostMessages) : new JArray(),
                 ["transaction_scope"] = "active_document",
                 ["mutation_applied"] = JValue.CreateNull()
             };
             ResponseSpillWriter.AttachStdout("send_code", ok, captured.ToString(), ResponseSpillWriterFactory.ForContext(ctx));
-            if (SendCodeTask.ResultValue(contract, state.ReturnValue) is { } returnValue)
+            if (detachError is not null)
+            {
+                ok["ok"] = false;
+                ok["error"] = detachError;
+            }
+            else if (SendCodeTask.ResultValue(contract, scriptReturnValue) is { } returnValue)
             {
                 var token = ScriptResultToken.ToResultToken(returnValue, out var resultError);
                 if (resultError is null)
@@ -229,7 +295,7 @@ public sealed class SendCodeHandler : IInventorCommand
                     ok["error"] = resultError;
                 }
             }
-            SendCodeTask.Apply(ok, contract, completed: true, state.ReturnValue);
+            SendCodeTask.Apply(ok, contract, completed: true, scriptReturnValue);
             Echo(ok, moduleEcho, silent);
             AttachSkipped(ok, skipped);
             return InventorCommandResult.Success(Guid.Empty, ok, meta);
@@ -242,7 +308,7 @@ public sealed class SendCodeHandler : IInventorCommand
                 ["ok"] = false,
                 ["error"] = ErrorSanitizer.Sanitize(CompileErrorText(errors.Length > 0 ? errors : ex.Diagnostics.ToArray()) + SkippedNote(skipped))
             };
-            AttachDiagnostics(data, errors, script?.GetCompilation());
+            AttachDiagnostics(data, errors, compilation);
             ResponseSpillWriter.AttachStdout("send_code", data, captured.ToString(), ResponseSpillWriterFactory.ForContext(ctx));
             SendCodeTask.Apply(data, contract, completed: false, null);
             Echo(data, moduleEcho, silent);
@@ -288,6 +354,65 @@ public sealed class SendCodeHandler : IInventorCommand
             }
             Console.SetOut(originalOut);
         }
+    }
+
+    /// <summary>
+    /// Deduplicates loaded assemblies by simple name so reference lists and cache keys stay stable and dual
+    /// host/add-in copies (notably Newtonsoft.Json and Autodesk.Inventor.Interop) resolve to the add-in's exact assemblies.
+    /// </summary>
+    private static System.Reflection.Assembly[] ResolveLoadedAssemblies()
+    {
+        var preferred = new[]
+        {
+            typeof(SendCodeHandler).Assembly,
+            typeof(JObject).Assembly,
+            typeof(InvApi.Application).Assembly,
+            typeof(global::Bimwright.Ipt.Scripting.Ipt).Assembly,
+        };
+
+        var preferredByName = new Dictionary<string, System.Reflection.Assembly>(StringComparer.OrdinalIgnoreCase);
+        foreach (var asm in preferred)
+        {
+            var name = asm.GetName().Name;
+            if (!string.IsNullOrEmpty(name) && !asm.IsDynamic && !string.IsNullOrEmpty(asm.Location))
+                preferredByName[name] = asm;
+        }
+
+        var byName = new Dictionary<string, System.Reflection.Assembly>(StringComparer.OrdinalIgnoreCase);
+        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (asm.IsDynamic || string.IsNullOrEmpty(asm.Location)) continue;
+#if NET
+            if (System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(asm)?.IsCollectible == true) continue;
+#endif
+            var name = asm.GetName().Name;
+            if (string.IsNullOrEmpty(name)) continue;
+
+            if (preferredByName.TryGetValue(name, out var pinned))
+            {
+                byName[name] = pinned;
+                continue;
+            }
+
+            if (!byName.TryGetValue(name, out var existing))
+            {
+                byName[name] = asm;
+                continue;
+            }
+
+            var candidateVersion = asm.GetName().Version ?? new Version(0, 0);
+            var existingVersion = existing.GetName().Version ?? new Version(0, 0);
+            if (candidateVersion > existingVersion)
+                byName[name] = asm;
+        }
+
+        foreach (var kv in preferredByName)
+            byName[kv.Key] = kv.Value;
+
+        return byName
+            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(kv => kv.Value)
+            .ToArray();
     }
 
     private static void Echo(JObject data, JArray moduleEcho, bool silent)

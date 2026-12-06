@@ -26,6 +26,13 @@ public sealed class HealthHandler : IInventorCommand
         try { doc = app.ActiveDocument; }
         catch { doc = null; }
 
+        string? lengthUnitsEnum = null;
+        if (doc != null)
+        {
+            try { lengthUnitsEnum = doc.UnitsOfMeasure?.LengthUnits.ToString(); }
+            catch { lengthUnitsEnum = null; }
+        }
+
         // This health call itself occupies one queue slot while it executes — subtract it so
         // `pending_commands`/`sta_busy` describe *other* work on the STA thread (spec F2-b).
         var pendingOthers = Math.Max(0, (ctx.StaQueue?.PendingCommands ?? 0) - 1);
@@ -36,6 +43,7 @@ public sealed class HealthHandler : IInventorCommand
             ["process_id"] = System.Diagnostics.Process.GetCurrentProcess().Id,
             ["has_active_document"] = doc != null,
             ["document_type"] = doc != null ? doc.DocumentType.ToString() : null,
+            ["display_unit_system"] = DocumentUnitsInfo.ClassifySystem(lengthUnitsEnum) is { } unitSys ? (JToken)unitSys : JValue.CreateNull(),
             ["sta_busy"] = pendingOthers > 0,
             ["pending_commands"] = pendingOthers,
             ["modal_dialog"] = Bimwright.Ipt.Shared.Plugin.ModalDialogProbe.Probe(),

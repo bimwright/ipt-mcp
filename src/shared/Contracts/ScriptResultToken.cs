@@ -46,9 +46,10 @@ internal static class ScriptResultToken
         }
     }
 
-    private static bool IsApiObject(object value)
+    internal static bool IsApiObject(object value)
     {
         var t = value.GetType();
+        if (t.IsEnum) return false;
         // Type.IsCOMObject covers RCWs on every plugin TFM (Marshal.IsComObject is obsolete on
         // net8+); the namespace check also catches non-RCW Inventor interop wrapper types.
         return t.IsCOMObject ||
