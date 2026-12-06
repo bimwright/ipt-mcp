@@ -22,9 +22,11 @@ public static class BatchCommandPolicy
         "create_ipart_factory", "update_ipart_table", "set_ipart_row", "generate_ipart_members", "sync_ipart_excel", "place_ipart_member", "change_ipart_member",
         "run_baked_tool",  // ToolBaker runtime — its own dispatch authorizer
         "apply_bake",      // ToolBaker registration — mutates the tool cache, not the model
-        // Checkpoints, task reports, internal protocol commands, and server-only code-module/ToolBaker tools.
+        // Checkpoints, task reports, internal protocol commands, and server-only meta/code-module/ToolBaker tools.
         "save_checkpoint", "manage_checkpoints", "report_task_result", "document_target",
-        "list_baked_tools", "save_code_module", "delete_code_module", "list_code_modules",
+        "list_available_targets", "get_current_target", "switch_target", "get_report_history",
+        "list_baked_tools", "list_bake_suggestions", "create_bake_issue_draft", "accept_bake_suggestion", "dismiss_bake_suggestion",
+        "save_code_module", "delete_code_module", "list_code_modules",
         // Document lifecycle: every sub-handler resolves app.ActiveDocument fresh, so these
         // would silently move later steps onto a different document than the transaction's
         // (rolled_back would lie) or fail End/Abort by invalidating the current transaction.

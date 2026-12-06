@@ -80,9 +80,12 @@ public sealed class InventorMcpConfig
     // --- precedence layer 1: JSON file (via --config <path>) ---
     private static void ApplyJson(InventorMcpConfig c, string[] args)
     {
-        var path = ValueAfter(args, "--config");
-        if (path is null) return;
-        if (string.IsNullOrWhiteSpace(path))
+        var idx = Array.IndexOf(args, "--config");
+        if (idx < 0) return;
+        if (idx + 1 >= args.Length)
+            throw new ArgumentException("--config requires a file path.");
+        var path = args[idx + 1];
+        if (string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal))
             throw new ArgumentException("--config requires a file path.");
         if (!File.Exists(path))
             throw new FileNotFoundException($"Config file not found: {path}", path);

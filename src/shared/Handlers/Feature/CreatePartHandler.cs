@@ -26,10 +26,19 @@ public sealed class CreatePartHandler : HandlerBase, IInventorCommand
         if (!PartRecipe.TryParse(p["recipe"], out var recipe, out var parseError))
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, parseError!);
         var dryRun = p["dry_run"]?.Type == JTokenType.Boolean && (bool)p["dry_run"]!;
+        if (!string.IsNullOrWhiteSpace(recipe.Template))
+        {
+            var templateError = ExportPathPolicy.ValidateReadFilePath(
+                recipe.Template, "recipe.template", allowedExtensions: new[] { ".ipt" }, requireExists: false);
+            if (templateError != null)
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, templateError);
+        }
         if (recipe.SaveAs != null)
         {
-            if (!System.IO.Path.IsPathRooted(recipe.SaveAs))
-                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "recipe.save_as: must be an absolute path");
+            var savePathError = ExportPathPolicy.ValidateNotBlockedWriteTarget(recipe.SaveAs, "recipe.save_as")
+                ?? ExportPathPolicy.TryRejectExtension(recipe.SaveAs, "recipe.save_as", ".ipt");
+            if (savePathError != null)
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, savePathError);
             if (System.IO.File.Exists(recipe.SaveAs) && !recipe.Overwrite)
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"recipe.save_as: '{recipe.SaveAs}' already exists; set overwrite:true to replace it");
         }

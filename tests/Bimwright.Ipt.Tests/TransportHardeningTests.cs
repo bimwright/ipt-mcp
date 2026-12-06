@@ -306,5 +306,56 @@ public sealed class TransportHardeningTests
         finally { File.Delete(corrupt); }
 
         Assert.Throws<ArgumentException>(() => InventorMcpConfig.Load(new[] { "--local-app-data", @"\\server\share\data" }));
+        Assert.Throws<ArgumentException>(() => InventorMcpConfig.Load(new[] { "--config" }));
+        Assert.Throws<ArgumentException>(() => InventorMcpConfig.Load(new[] { "--config", "--read-only" }));
+    }
+
+    [Fact]
+    public async Task Pipe_server_serves_four_concurrent_clients_after_FirstPipeInstance_startup()
+    {
+        var name = PipeName();
+        using var server = new PipeTransportServer(name, "token");
+        server.Start((req, tcs) => tcs.TrySetResult("{\"ok\":true,\"echo\":" + req.Length + "}"));
+
+        var tasks = new Task<string?>[4];
+        for (int i = 0; i < 4; i++)
+        {
+            tasks[i] = Task.Run(async () =>
+            {
+                using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    System.Security.Principal.TokenImpersonationLevel.Identification);
+                await client.ConnectAsync(3000);
+                using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+                using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
+                await writer.WriteLineAsync("{\"auth_token\":\"token\",\"command\":\"health\"}");
+                return await reader.ReadLineAsync();
+            });
+        }
+
+        var replies = await Task.WhenAll(tasks);
+        Assert.All(replies, r => Assert.Contains("\"ok\":true", r));
+    }
+
+    [Fact]
+    public async Task Tcp_server_in_flight_command_survives_past_idle_timeout()
+    {
+        using var server = new TcpTransportServer("token") { IdleSeconds = 0.25, IdleCheckMs = 30 };
+        server.Start((_, tcs) =>
+        {
+            Task.Run(async () =>
+            {
+                await Task.Delay(450);
+                tcs.TrySetResult("{\"ok\":true}");
+            });
+        });
+
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", server.Port);
+        using var writer = new StreamWriter(tcp.GetStream(), new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(tcp.GetStream(), Encoding.UTF8, leaveOpen: true);
+        await writer.WriteLineAsync("{\"auth_token\":\"token\",\"command\":\"slow\"}");
+        var reply = await reader.ReadLineAsync();
+        Assert.Equal("{\"ok\":true}", reply);
     }
 }

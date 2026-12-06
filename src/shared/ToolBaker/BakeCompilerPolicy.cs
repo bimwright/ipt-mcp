@@ -66,7 +66,8 @@ public static class BakeCompilerPolicy
         ("HttpClient",         @"\bHttpClient\b"),
         ("Bimwright.Ipt.Shared.ToolBaker", @"\bBimwright\s*\.\s*Ipt\s*\.\s*Shared\s*\.\s*ToolBaker\b"),
         ("System.Linq.Expressions", @"\bSystem\s*\.\s*Linq\s*\.\s*Expressions\b"),
-        ("Expression.",        @"\bExpression\s*\."),
+        // Negative lookbehind avoids false positives on Inventor's Parameter.Expression.* string property.
+        ("Expression.",        @"(?<!\.\s*)\bExpression\s*\."),
         ("IQueryProvider",     @"\bIQueryProvider\b"),
         ("IQueryable",         @"\bIQueryable\b"),
         ("Queryable.",         @"\bQueryable\s*\."),

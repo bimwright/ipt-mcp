@@ -311,6 +311,31 @@ public sealed class BatchAndToolBakerHardeningTests : IDisposable
         Assert.NotNull(result.Error);
     }
 
+    [Theory]
+    [InlineData("var s = p.Expression.Trim();")]
+    [InlineData("var ok = d0.Expression.Contains(\"mm\");")]
+    [InlineData("var n = param.Expression.Length;")]
+    public void BakeCompilerPolicy_allows_inventor_parameter_expression_property_member_access(string source)
+    {
+        var result = BakeCompilerPolicy.ValidateSource(source, "send_code");
+        Assert.True(result.Ok, result.Error);
+    }
+
+    [Theory]
+    [InlineData("switch_target")]
+    [InlineData("list_available_targets")]
+    [InlineData("get_report_history")]
+    [InlineData("accept_bake_suggestion")]
+    public async Task BatchExecute_blocks_server_only_meta_and_bake_tools_as_invalid_argument_not_disabled(string cmd)
+    {
+        var cfg = NewConfig();
+        var features = new FeatureTools(new PluginClient(cfg));
+        using var doc = System.Text.Json.JsonDocument.Parse($"[{{\"command\":\"{cmd}\",\"params\":{{}}}}]");
+        var resp = JObject.Parse(await features.BatchExecute(doc.RootElement));
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)resp["error"]?["code"]);
+        Assert.Contains("cannot run inside batch_execute", (string?)resp["error"]?["message"]);
+    }
+
     private static BakedToolRecord MakePresetRecord(string name) => new()
     {
         Name = name,
@@ -373,5 +398,11 @@ public sealed class BatchAndToolBakerHardeningTests : IDisposable
         Assert.Contains(".dxf", (string?)badDxf["error"]?["message"]);
         var okDxf = JObject.Parse(await exports.ExportDxf(Path.Combine(_root, "part.DXF"), "flat_pattern"));
         Assert.Equal(InventorErrorCodes.NO_TARGET, (string?)okDxf["error"]?["code"]);
+
+        var badSat = JObject.Parse(await exports.ExportSat(Path.Combine(_root, "part.txt")));
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)badSat["error"]?["code"]);
+        Assert.Contains(".sat", (string?)badSat["error"]?["message"]);
+        var okSat = JObject.Parse(await exports.ExportSat(Path.Combine(_root, "part.SAT")));
+        Assert.Equal(InventorErrorCodes.NO_TARGET, (string?)okSat["error"]?["code"]);
     }
 }

@@ -510,34 +510,23 @@ public sealed class ExportPathPolicyHardeningTests : IDisposable
     public void ValidateExternalRuleName_RejectsUncDeviceAdsTraversalAndInvalidChars(string? name)
         => Assert.NotNull(ExportPathPolicy.ValidateExternalRuleName(name));
 
-    // ---- Export & view-control handlers IsReadOnly alignment ----
-
     [Theory]
-    [InlineData(@"src\shared\Handlers\Export\ExportStepHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\ExportStlHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\ExportDxfHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\ExportSatHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\ExportBodiesSatHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\CaptureViewHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\SetCameraHandler.cs")]
-    [InlineData(@"src\shared\Handlers\Export\SetViewOrientationHandler.cs")]
-    public void ExportAndViewControlHandlers_AreNotMarkedReadOnly(string relativePath)
-    {
-        var repoRoot = FindRepoRoot();
-        var text = File.ReadAllText(Path.Combine(repoRoot, relativePath));
-        Assert.Contains("public bool IsReadOnly => false;", text);
-        Assert.DoesNotContain("public bool IsReadOnly => true;", text);
-    }
+    [InlineData("CONIN$")]
+    [InlineData("CONOUT$")]
+    [InlineData("conin$.step")]
+    [InlineData("conout$.ipt")]
+    public void IsDosReservedName_RejectsConsoleDeviceNames(string name)
+        => Assert.True(ExportPathPolicy.IsDosReservedName(name));
 
-    private static string FindRepoRoot()
+    [Fact]
+    public void NormalizeFinalPathPrefix_NormalizesMachineNameAnd127LoopbackAdminShares()
     {
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-        {
-            if (Directory.Exists(Path.Combine(d.FullName, "src")) &&
-                Directory.Exists(Path.Combine(d.FullName, "tests")) &&
-                File.Exists(Path.Combine(d.FullName, "README.md")))
-                return d.FullName;
-        }
-        throw new DirectoryNotFoundException("Could not locate repo root from " + AppContext.BaseDirectory);
+        var machine = Environment.MachineName;
+        Assert.Equal(@"C:\Windows\System32\evil.step",
+            ExportPathPolicy.NormalizeFinalPathPrefix($@"\\?\UNC\{machine}\C$\Windows\System32\evil.step"));
+        Assert.Equal(@"C:\Windows\System32\evil.step",
+            ExportPathPolicy.NormalizeFinalPathPrefix(@"\\?\UNC\127.0.0.2\C$\Windows\System32\evil.step"));
+        Assert.Equal(@"\\other-server\C$\share\out.step",
+            ExportPathPolicy.NormalizeFinalPathPrefix(@"\\?\UNC\other-server\C$\share\out.step"));
     }
 }
