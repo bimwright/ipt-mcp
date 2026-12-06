@@ -42,5 +42,9 @@ public static class InventorErrorCodes
     public const string RESPONSE_TOO_LARGE = "RESPONSE_TOO_LARGE";
     public const string READ_ONLY = "READ_ONLY";
     public const string SEND_CODE_DISABLED = "SEND_CODE_DISABLED";
+    /// <summary>A tool or batch sub-command is disabled by the active session policy (--toolsets, --read-only, --disable-*).</summary>
+    public const string TOOL_DISABLED = "TOOL_DISABLED";
+    /// <summary>ToolBaker is disabled by gateway flags or the add-in kill switch.</summary>
+    public const string TOOLBAKER_DISABLED = "TOOLBAKER_DISABLED";
     public const string UNAUTHORIZED = "UNAUTHORIZED";
 }

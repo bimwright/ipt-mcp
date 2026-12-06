@@ -71,6 +71,8 @@ public sealed class PluginClient
     }
     private readonly JObject _setupIdentity;
     private readonly InventorMcpConfig _config;
+    internal InventorMcpConfig Config => _config;
+    private readonly bool _hasCustomProcessProbe;
     private readonly TargetRegistry _registry;
     private readonly TargetBinding _binding;
     private readonly SemaphoreSlim _sendSlots = new(32, 32);
@@ -86,6 +88,7 @@ public sealed class PluginClient
     internal PluginClient(InventorMcpConfig config, Func<int, TargetBinding.ProcessProbe>? processProbe)
     {
         _config = config;
+        _hasCustomProcessProbe = processProbe != null;
         _registry = new TargetRegistry(config.DescriptorDirectory);
         ReportStore = new Reports.ReportStore(config.ReportDirectory ?? System.IO.Path.Combine(config.DataDirectory, "reports"));
         _binding = new TargetBinding(config.TargetId, processProbe);
@@ -206,6 +209,7 @@ public sealed class PluginClient
                 TimeoutMs = effectiveTimeoutMs,
                 AuthToken = target.AuthToken,
                 ReadOnly = _config.ReadOnly,
+                EnableToolBaker = _config.EnableToolBaker,
                 RecordCalls = _config.EnableCallLog,
                 SpillRetentionHours = _config.SpillRetentionHours,
                 Tool = ToolCatalog.ForCommand(ActivityCommand.Value ?? command, effectiveTimeoutMs),
@@ -353,6 +357,21 @@ public sealed class PluginClient
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "WaitNamedPipeW")]
     private static extern bool WaitNamedPipe(string name, uint timeoutMs);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
+
+    /// <summary>Test seam to exercise server-PID mismatch refusal without spawning a second process.</summary>
+    internal Func<NamedPipeClientStream, int, (bool Ok, uint ActualPid)>? VerifyPipeServerPidOverride { get; set; }
+
+    internal static bool VerifyPipeServerPid(NamedPipeClientStream pipe, int expectedPid, out uint actualPid)
+    {
+        actualPid = 0;
+        if (!OperatingSystem.IsWindows()) return true;
+        if (pipe == null || expectedPid <= 0) return false;
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out actualPid)) return false;
+        return actualPid == (uint)expectedPid;
+    }
+
     private async Task<string> SendLineAsync(TargetDescriptor target, string line, CancellationToken ct, int timeoutMs)
     {
         if (!await _sendSlots.WaitAsync(0, ct))
@@ -368,9 +387,24 @@ public sealed class PluginClient
             Stream stream;
             if (IsPipe(target))
             {
-                var pipe = new NamedPipeClientStream(".", target.PipeName ?? "", PipeDirection.InOut, PipeOptions.Asynchronous);
+                // CurrentUserOnly + Identification: connect only to a pipe owned by our Windows user & elevation
+                // level, and never allow the pipe server to impersonate this client (GHSA Lead 3).
+                var pipe = new NamedPipeClientStream(".", target.PipeName ?? "", PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    System.Security.Principal.TokenImpersonationLevel.Identification);
                 owner = pipe;
                 await pipe.ConnectAsync(budget.Token);
+                if (target.ProcessId > 0 && (VerifyPipeServerPidOverride != null || !_hasCustomProcessProbe))
+                {
+                    var (pidOk, actualPid) = VerifyPipeServerPidOverride is { } verifyOverride
+                        ? verifyOverride(pipe, target.ProcessId)
+                        : (VerifyPipeServerPid(pipe, target.ProcessId, out var ap), ap);
+                    if (!pidOk)
+                    {
+                        throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
+                            $"Refused Named Pipe for {target.TargetId}: expected server PID {target.ProcessId}, got PID {actualPid}. Nothing was sent, so the command did not run.");
+                    }
+                }
                 stream = pipe;
             }
             else
@@ -416,6 +450,12 @@ public sealed class PluginClient
                 $"Target {target.TargetId} {stage} timed out. A transmitted operation may still complete; inspect its outcome before retrying mutations.");
         }
         catch (InventorGatewayException) { throw; }
+        catch (UnauthorizedAccessException) when (stage == "connect" && IsPipe(target))
+        {
+            throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
+                $"Access denied connecting to the Named Pipe of {target.TargetId}. Nothing was sent, so the command did not run. " +
+                "Run both Inventor and the MCP client as the same Windows user and elevation level (both normal, or both Run as administrator).");
+        }
         catch (Exception ex) when (stage == "connect")
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,

@@ -18,6 +18,9 @@ public interface ITransportServer : IDisposable
     /// <summary>Begins listening. The callback is invoked once per validated request line.</summary>
     void Start(Action<string, TaskCompletionSource<string>> onRequest);
 
+    /// <summary>Begins listening with a per-request client-disconnect cancellation token.</summary>
+    void Start(Action<string, TaskCompletionSource<string>, CancellationToken> onRequest);
+
     /// <summary>Stops listening and releases the underlying socket/pipe.</summary>
     void Stop();
 

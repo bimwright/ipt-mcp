@@ -65,10 +65,11 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
         _year = InventorVersion.Year;
         var enableSendCode = !EnvFlag("BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE");
+        var enableToolBaker = !EnvFlag("BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_TOOLBAKER");
         var readOnly = EnvFlag("BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY") || EnvFlag("BIMWRIGHT_INVENTOR_READ_ONLY");
         _descriptorDir = runtimeLayout.RuntimeRoot;
 
-        var options = new PluginOptions(_year, enableSendCode, readOnly, 0);
+        var options = new PluginOptions(_year, enableSendCode, readOnly, 0, enableToolBaker);
         _options = options;
         var handlers = InventorCommandRegistry.Build(options);
         var dispatcher = new CommandDispatcher(handlers, maxResponseBytes: 5_000_000);
@@ -114,7 +115,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _descriptor.SetupIdentity = setupIdentity;
         _descriptor.Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.Capability, Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.CapabilityV2 };
         try { using var self = System.Diagnostics.Process.GetCurrentProcess(); _descriptor.ProcessStartUtc = self.StartTime.ToUniversalTime(); } catch { }
-        server.Start((line, tcs) => HandleLine(line, dispatcher, options, descriptor, tcs, server.Stopping));
+        server.Start((line, tcs, disconnected) => HandleLine(line, dispatcher, options, descriptor, tcs, server.Stopping, disconnected));
         if (server is TcpTransportServer tcp) descriptor.Port = tcp.Port;
 
         // Fill the active-document title/path (caller holds the Inventor.Application) + persist + heartbeat.
@@ -312,7 +313,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         PluginOptions o,
         TargetDescriptor descriptor,
         TaskCompletionSource<string> tcs,
-        CancellationToken stopping)
+        CancellationToken stopping,
+        CancellationToken clientDisconnected = default)
     {
         // Meta filled even on early-error paths (UNAUTHORIZED/TIMEOUT/API_ERROR) so the server
         // journal can attribute the call to this target (F1 hand-off note, spec F2).
@@ -350,6 +352,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 ReadOnly = o.ReadOnly || env.ReadOnly,
                 SpillRetentionHours = env.SpillRetentionHours > 0 ? env.SpillRetentionHours : 36,
                 EnableSendCode = o.EnableSendCode,
+                EnableToolBaker = o.EnableToolBaker && (env.EnableToolBaker ?? true),
                 InventorYear = o.Year,
                 TargetId = descriptor.TargetId,
                 Application = _app,
@@ -383,7 +386,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 return;
             }
 
-            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping, clientDisconnected);
             var breadcrumb = env.RecordCalls && !EnvFlag("BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_CALL_LOG") ? _inflight : null;
             var task = _sta!.TryInvokeAsync(() =>
             {
@@ -442,7 +445,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
             // gets a short fast-path wait and then a synthesized busy response built purely
             // from the queue counters (the dispatched item stays queued and completes unseen).
             var waitMs = env.Command == "health" ? Math.Min(env.TimeoutMs, HealthFastPathMs) : env.TimeoutMs;
-            var finished = task.Wait(waitMs, stopping);
+            var finished = task.Wait(waitMs, requestCancellation.Token);
             if (!finished) requestCancellation.Cancel(); // Only queued work is cancellable; running COM retains its outcome.
             if (finished)
             {
@@ -484,9 +487,10 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                     $"Inventor did not answer within {env.TimeoutMs} ms", clock.ElapsedMilliseconds);
             }
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested || clientDisconnected.IsCancellationRequested)
         {
-            // Release the listener before Deactivate disposes the STA marshal. Running work is not aborted.
+            // Release the listener before Deactivate disposes the STA marshal, or when the client disconnected
+            // before the queued command started. Running work is not aborted.
             tcs.TrySetCanceled();
         }
         catch (Exception ex)
@@ -582,6 +586,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         {
             ReadOnly = _options?.ReadOnly ?? false,
             EnableSendCode = _options?.EnableSendCode ?? false,
+            EnableToolBaker = _options?.EnableToolBaker ?? true,
             InventorYear = _year,
             TargetId = _descriptor?.TargetId,
             Application = _app,

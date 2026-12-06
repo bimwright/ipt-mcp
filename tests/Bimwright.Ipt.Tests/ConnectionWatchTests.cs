@@ -19,6 +19,7 @@ public sealed class ConnectionWatchTests
         public System.DateTime? LastCommandTime => null;
 
         public void Start(System.Action<string, TaskCompletionSource<string>> onRequest) { }
+        public void Start(System.Action<string, TaskCompletionSource<string>, System.Threading.CancellationToken> onRequest) { }
         public void Stop() { }
         public void Dispose() { }
     }

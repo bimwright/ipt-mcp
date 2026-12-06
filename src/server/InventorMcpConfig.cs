@@ -64,7 +64,9 @@ public sealed class InventorMcpConfig
         if (config.SpillRetentionHours <= 0) config.SpillRetentionHours = 36;
         if (config.LocalAppDataRoot is { } root)
         {
-            if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("localAppDataRoot must be an absolute directory.");
+            if (root.StartsWith(@"\\", StringComparison.Ordinal) || root.StartsWith("//", StringComparison.Ordinal)
+                || !Path.IsPathFullyQualified(root))
+                throw new ArgumentException("localAppDataRoot must be an absolute local directory (UNC paths are not allowed).");
             config.LocalAppDataRoot = Path.GetFullPath(root);
             config.DataDirectory = Path.Combine(config.LocalAppDataRoot, "Bimwright", "ipt-mcp");
             config.DescriptorDirectory = config.DataDirectory;
@@ -79,7 +81,11 @@ public sealed class InventorMcpConfig
     private static void ApplyJson(InventorMcpConfig c, string[] args)
     {
         var path = ValueAfter(args, "--config");
-        if (path is null || !File.Exists(path)) return;
+        if (path is null) return;
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("--config requires a file path.");
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Config file not found: {path}", path);
         var o = JObject.Parse(File.ReadAllText(path));
         if (o["readOnly"] is { } ro) c.ReadOnly = ro.Value<bool>();
         if (o["enableSendCode"] is { } sc) c.EnableSendCode = sc.Value<bool>();
