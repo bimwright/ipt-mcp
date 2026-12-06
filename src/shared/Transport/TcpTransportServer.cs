@@ -264,12 +264,14 @@ public sealed class TcpTransportServer : ITransportServer
                 {
                     var requestLine = line;
                     var handler = _onRequest!;
-                    _ = Task.Run(() =>
+                    // The add-in callback blocks for the whole command (HandleLine waits on the STA work), so it
+                    // runs on its own thread: a thread-pool start can lag seconds when the pool is saturated.
+                    _ = Task.Factory.StartNew(() =>
                     {
                         try { handler(requestLine, tcs, disconnectToken); }
                         catch (Exception ex) { if (!disconnectToken.IsCancellationRequested) tcs.TrySetException(ex); }
                         finally { disconnectCts.Dispose(); }
-                    });
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                     while (!tcs.Task.Wait(50, Stopping))
                     {
                         if (IsTcpPeerDisconnected(client))
