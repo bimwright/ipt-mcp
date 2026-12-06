@@ -22,7 +22,7 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
 - The token is persisted alongside the transport endpoint in the discovery file.
 - Every request must carry the valid token in the command envelope — otherwise it is rejected with
   `UNAUTHORIZED`.
-- Unauthenticated connections that stay idle beyond the pre-auth limit (10 seconds) or send
+- Unauthenticated connections that stay idle beyond the pre-auth limit (15 seconds) or send
   non-JSON frames are dropped immediately before command dispatch.
 - On Inventor 2025–2027, the add-in binds its Named Pipe with `PipeOptions.CurrentUserOnly` and
   `FirstPipeInstance`, rejects remote SMB pipe clients (`GetNamedPipeClientComputerNameW`), and
@@ -67,9 +67,12 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
   document/output paths the user explicitly requested are surfaced.
 
 ### Network binding
-- TCP listener (2022–2024): `127.0.0.1` only, never `0.0.0.0`.
+- TCP listener (2022–2024): `127.0.0.1` only, never `0.0.0.0`. Unlike Named Pipes on Inventor
+  2025–2027, loopback TCP does not provide a kernel peer-PID check before token transmission;
+  on shared multi-user Windows hosts, prefer Inventor 2025–2027 (Named Pipe with
+  `CurrentUserOnly` and server PID verification).
 - Named Pipe (2025–2027): local pipe only; chosen specifically to avoid the Windows
-  loopback-firewall prompt.
+  loopback-firewall prompt and enforce same-user, same-elevation peer binding.
 
 ### Dynamic code paths (`inventor_send_code`, ToolBaker)
 - `inventor_send_code` is enabled by default. `--disable-send-code` hides the code toolset;
@@ -87,10 +90,11 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
 - On Inventor 2025–2027 (.NET 8/10), `send_code` loads compiled dynamic assemblies in a
   collectible `AssemblyLoadContext` (`SendCodeAssemblyLoader`) and detaches return values into
   JSON-safe data before unloading, preventing unbounded assembly accumulation across repeated runs.
-- ToolBaker loads and compiles baked tools at startup only when ToolBaker is enabled and the
-  session is not read-only; baked tool names must match `[a-z][a-z0-9_]{2,63}` and stay inside
-  the baked-tools folder. With ToolBaker disabled, both server and add-in reject baked-tool
-  commands (`TOOLBAKER_DISABLED`).
+- ToolBaker stores baked tool definitions in the per-user SQLite database (`BakeDb`) and
+  executes them on demand (no startup C# baked-tool file loader). Baked tool names must match
+  `[a-z][a-z0-9_]{2,63}` and exclude Windows reserved device names (`ToolCompiler.IsValidToolName`).
+  With ToolBaker disabled (`--disable-toolbaker` or `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_TOOLBAKER=1`),
+  both server and add-in reject baked-tool commands with `TOOLBAKER_DISABLED`.
 - Baked-tool execution is restricted by `BakedToolDispatchAuthorizer` to read-only query commands
   and may never re-enter the platform layer. The exception is a script baked tool (a `send_code`
   script the user accepted): it runs as `send_code` and is refused wherever `send_code` is
