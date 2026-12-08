@@ -114,7 +114,15 @@ public sealed class SendCodeHandler : IInventorCommand
             sourceParts.AddRange(modules);
         }
         // Every loop body starts with an IptGuard.Check (same line, so line numbers hold): loops stop at the time budget.
-        var source = ScriptLoopGuard.Instrument(SendCodeSource.Build(sourceParts, code));
+        string source;
+        try { source = ScriptLoopGuard.Instrument(SendCodeSource.Build(sourceParts, code)); }
+        catch (Exception ex)
+        {
+            // The first Roslyn parse also loads the compiler's dependencies: name the one that failed.
+            var inner = ex.GetBaseException();
+            return InventorCommandResult.Fail(Guid.Empty, InventorErrorCodes.API_ERROR,
+                ErrorSanitizer.Sanitize($"{inner.GetType().Name}: {inner.Message}"), meta);
+        }
 
         var originalOut = Console.Out;
         var captured = new StringWriter();

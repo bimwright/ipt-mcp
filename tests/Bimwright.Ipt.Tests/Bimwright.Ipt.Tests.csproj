@@ -74,6 +74,16 @@
          The WPF card itself is covered by tests/Bimwright.Ipt.Toast.Tests. -->
     <Compile Include="..\..\src\shared\Views\Toast\Model\*.cs" LinkBase="Shared\Views\Toast\Model" />
     <Compile Include="..\..\src\shared\Localization\L.cs" Link="Shared\Localization\L.cs" />
+    <Compile Include="..\..\src\shared\Plugin\PrivateDependencyResolver.cs" Link="Shared\Plugin\PrivateDependencyResolver.cs" />
   </ItemGroup>
+
+  <!-- Inventor 2022-2024 Roslyn load path without Inventor (Net48ScriptDependencyTests). -->
+  <ItemGroup>
+    <ProjectReference Include="..\Bimwright.Ipt.Scripting.Net48Probe\Bimwright.Ipt.Scripting.Net48Probe.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+  <Target Name="CopyNet48ScriptProbe" AfterTargets="Build">
+    <ItemGroup><Net48ProbeFiles Include="../Bimwright.Ipt.Scripting.Net48Probe/bin/$(Configuration)/net48/**/*" /></ItemGroup>
+    <Copy SourceFiles="@(Net48ProbeFiles)" DestinationFiles="@(Net48ProbeFiles->'$(OutDir)script-probe-net48/%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
 
 </Project>
