@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Inventor 2022-2024 add-in's Roslyn payload without Inventor: the same Roslyn package as
+       src/plugin-inv22..24 (keep the version in sync), plus the add-in's first Roslyn call
+       (ScriptLoopGuard). Loaded from engine\ by Bimwright.Ipt.Scripting.Net48Probe. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.13.0" />
+    <Compile Include="../../src/shared/Handlers/Code/ScriptLoopGuard.cs" Link="ScriptLoopGuard.cs" />
+  </ItemGroup>
+</Project>
