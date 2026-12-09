@@ -132,9 +132,11 @@ foreach ($e in ($packed | Sort-Object Year)) {
 Set-Content -Path (Join-Path $bundleStage 'PackageContents.xml') -Value $sb.ToString() -Encoding UTF8
 
 Copy-Item (Join-Path $RepoRoot 'scripts\install.ps1') (Join-Path $stageRoot 'install.ps1') -Force
+# Shared installer contract helpers (BW-INSTALL-001): result file and exit codes.
+Copy-Item (Join-Path $RepoRoot 'scripts\install-contract.ps1') (Join-Path $stageRoot 'install-contract.ps1') -Force
 # The shipped uninstaller is the full sweep (keeps personal data unless -Purge);
-# it is packaged under both names so either entry point works.
-Copy-Item (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') (Join-Path $stageRoot 'uninstall.ps1') -Force
+# uninstall.ps1 passes its arguments to uninstall-all.ps1.
+Copy-Item (Join-Path $RepoRoot 'scripts\uninstall.ps1') (Join-Path $stageRoot 'uninstall.ps1') -Force
 Copy-Item (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') (Join-Path $stageRoot 'uninstall-all.ps1') -Force
 # Agent install guide / docs are shipped when present so client wiring is documented offline.
 foreach ($doc in 'AGENTS.md', 'README.md') {
@@ -165,6 +167,8 @@ $manifest = [ordered]@{
     commit = $commit
     dirty = $dirty
     platform = 'win-x64'
+    packedYears = $years
+    supportedYears = $years
     packedInventorYears = $years
     supportedInventorYears = @(2022, 2023, 2024, 2025, 2026, 2027)
     server = [ordered]@{ command = 'server/ipt-mcp.exe'; selfContained = $true; requiresDotnet = $false }
