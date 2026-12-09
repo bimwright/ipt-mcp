@@ -14,6 +14,8 @@ New-Item -ItemType Directory -Path $sandboxUserProfile, $sandboxAppData, $sandbo
 $savedUserProfile = $env:USERPROFILE
 $savedAppData = $env:APPDATA
 $savedLocalAppData = $env:LOCALAPPDATA
+$savedCodexHome = $env:CODEX_HOME
+$env:CODEX_HOME = Join-Path $sandboxUserProfile '.codex'
 $env:USERPROFILE = $sandboxUserProfile
 $env:APPDATA = $sandboxAppData
 $env:LOCALAPPDATA = $sandboxLocalAppData
@@ -28,6 +30,10 @@ if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+# Contract helpers (result file, exit codes). The main body ends with
+# Complete-BwInstall, which exits; here it only records the outcome.
+. (Join-Path $PSScriptRoot '../../scripts/install-contract.ps1')
+function Complete-BwInstall([string]$Outcome, [string]$ResultPath) { $script:lastOutcome = $Outcome }
 $results = New-Object System.Collections.Generic.List[object]
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Test([string]$Name, [scriptblock]$Body) {
@@ -81,11 +87,11 @@ function New-SetupFixture([string]$Parent = $testRoot) {
     $manifest = [pscustomobject]@{files=@(Get-ChildItem -LiteralPath $source -File -Recurse | ForEach-Object {
         [pscustomobject]@{path=$_.FullName.Substring($source.Length+1);sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
     })}
-    return [pscustomobject]@{Root=$root;Source=$source;Running=$false;SmokeFails=$false;Manifest=$manifest}
+    return [pscustomobject]@{Root=$root;Source=$source;Running=$false;SmokeFails=$false;Manifest=$manifest;HostYears=@()}
 }
 function Invoke-FixtureSetup {
     [CmdletBinding(SupportsShouldProcess=$true)]
-    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall)
+    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall, [object[]]$Years)
     # Only OS boundaries are redirected. Main control flow, staging,
     # directory replacement and rollback are production code.
     function Get-UserBundleRoot { Join-Path $Fixture.Root 'plugins-user\Bimwright.Ipt.bundle' }
@@ -93,6 +99,8 @@ function Invoke-FixtureSetup {
     function Get-MachineScanRoots { @((Join-Path $Fixture.Root 'machine\ApplicationPlugins'), (Join-Path $Fixture.Root 'machine\InventorAddins')) | Where-Object { Test-Path -LiteralPath $_ -PathType Container } }
     function Get-Process { param($Name, $ErrorAction) if ($Fixture.Running) { [pscustomobject]@{Name='Inventor';Id=1234} } }
     function Test-ServerExecutable { param([string]$Path, [int]$TimeoutSeconds, [string]$Arguments) if ($Fixture.SmokeFails) { throw 'Server executable could not start (stub). Antivirus or policy may have blocked it.' } }
+    # Host-year detection reads the machine registry; the fixture decides instead.
+    function Get-InstalledInventorYears { @($Fixture.HostYears) }
     $SourceDir=$Fixture.Source; $bundleSourceDir=Join-Path $SourceDir 'bundle'; $serverSourceDir=Join-Path $SourceDir 'server'
     $ServerInstallRoot=Join-Path $Fixture.Root 'server\current'; $manifest=$Fixture.Manifest; $setupVersion='0.2.0'
     & $mainBody
@@ -330,10 +338,59 @@ try {
         Assert-OldInstall $fixture
         Assert (@(Get-ChildItem -LiteralPath $parent -Directory | Where-Object Name -like 'Bimwright.Ipt.bundle.iptmcp-rollback-*').Count -eq 0) 'Partial backup left behind'
     }
+    Test 'IC-YRS-06 No detected Inventor installs every packed year and warns HOST_YEARS_UNKNOWN' {
+        $fixture = New-SetupFixture
+        Remove-Item -LiteralPath "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle" -Recurse -Force
+        $script:bwResult = New-BwInstallResult 'ipt-mcp' 'install'
+        try { Invoke-FixtureSetup $fixture 3>$null | Out-Null; $result = $script:bwResult } finally { $script:bwResult = $null }
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        foreach ($year in 2025, 2027) { Assert (Test-Path -LiteralPath "$installed/Contents/$year") "Inventor $year not installed" }
+        Assert (@($result.warnings | Where-Object { $_.code -eq 'HOST_YEARS_UNKNOWN' }).Count -eq 1) 'No HOST_YEARS_UNKNOWN warning'
+        Assert ($script:lastOutcome -eq 'ok') "Outcome $script:lastOutcome"
+    }
+    Test 'IC-YRS-01 Detected years install only those years and PackageContents.xml lists only them' {
+        $fixture = New-SetupFixture; $fixture.HostYears = @(2027)
+        Remove-Item -LiteralPath "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle" -Recurse -Force
+        $pc = '<?xml version="1.0" encoding="utf-8"?><ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Inventor" Name="Bimwright Inventor MCP" AppVersion="0.2.0" ProductType="Application" ProductCode="{B1MW0001-0000-0000-0000-000000000001}"><RuntimeRequirements OS="Win64" Platform="Inventor" />' +
+            '<Components Description="Inventor 2025"><RuntimeRequirements OS="Win64" Platform="Inventor" SeriesMin="I29" SeriesMax="I29" /><ComponentEntry AppName="Bimwright Inventor MCP 2025" ModuleName="./Contents/2025/Bimwright.Ipt.Inv25.addin" /></Components>' +
+            '<Components Description="Inventor 2027"><RuntimeRequirements OS="Win64" Platform="Inventor" SeriesMin="I31" SeriesMax="I31" /><ComponentEntry AppName="Bimwright Inventor MCP 2027" ModuleName="./Contents/2027/Bimwright.Ipt.Inv27.addin" /></Components></ApplicationPackage>'
+        Set-Content -LiteralPath "$($fixture.Source)/bundle/PackageContents.xml" $pc
+        $fixture.Manifest = $null # The edited PackageContents.xml is not in the fixture checksums.
+        Invoke-FixtureSetup $fixture | Out-Null
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Assert (Test-Path -LiteralPath "$installed/Contents/2027/Bimwright.Ipt.Inv27.addin") 'Detected year not installed'
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025")) 'A year without Inventor was installed'
+        [xml]$xml = [IO.File]::ReadAllText("$installed/PackageContents.xml")
+        $modules = @($xml.ApplicationPackage.Components | ForEach-Object { [string]$_.ComponentEntry.ModuleName })
+        Assert ($modules.Count -eq 1 -and $modules[0] -eq './Contents/2027/Bimwright.Ipt.Inv27.addin') "PackageContents.xml lists $($modules -join ', ')"
+    }
+    Test 'IC-YRS-02 An installed year that was not detected is refreshed from the package' {
+        $fixture = New-SetupFixture; $fixture.HostYears = @(2027)
+        Invoke-FixtureSetup $fixture | Out-Null
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Assert ((Get-Content -LiteralPath "$installed/Contents/2025/Bimwright.Ipt.Plugin.Inv25.dll" -Raw).Trim() -eq 'new-plugin-2025') 'Installed 2025 plug-in not refreshed'
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025/old-only.dll")) 'Stale 2025 dependency survived'
+    }
+    Test 'IC-YRS-04 -Uninstall -Years removes one year and keeps the others' {
+        $fixture = New-SetupFixture
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Invoke-FixtureSetup $fixture -Uninstall -Years 2025 3>$null | Out-Null
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025")) '2025 not removed'
+        Assert (Test-Path -LiteralPath "$installed/Contents/2027/Bimwright.Ipt.Inv27.addin") '2027 removed'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Raw).Trim() -eq 'old-server-current') 'Uninstall touched the server'
+    }
+    Test 'Get-InstalledInventorYears counts a year only when Inventor.exe exists' {
+        $programFiles = Join-Path $testRoot ('pf-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path "$programFiles/Autodesk/Inventor 2026/Bin", "$programFiles/Autodesk/Inventor 2025/Bin" -Force | Out-Null
+        Set-Content -LiteralPath "$programFiles/Autodesk/Inventor 2026/Bin/Inventor.exe" 'exe'
+        $years = @(Get-InstalledInventorYears -RegistryRoot 'HKLM:\SOFTWARE\Bimwright-no-such-key' -ProgramFilesRoot $programFiles)
+        Assert (($years -join ',') -eq '2026') "Detected $($years -join ',')"
+    }
 } finally {
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData
     $env:LOCALAPPDATA = $savedLocalAppData
+    $env:CODEX_HOME = $savedCodexHome
     $report = [ordered]@{powershell=$PSVersionTable.PSVersion.ToString();installerSha256=(Get-FileHash $installer -Algorithm SHA256).Hash;results=@($results.ToArray())}
     if ($ResultPath) { $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $ResultPath -Encoding UTF8 }
     # Only remove the uniquely created test directory under the resolved temp root.
