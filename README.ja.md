@@ -488,6 +488,12 @@ AI アシスタントと BIM・CAD アプリケーションをつなぐオープ
 
 ---
 
+## フィードバック
+
+問題やフィードバック：<https://bimwright.dev/feedback>
+
+---
+
 ## ライセンス
 
 [Apache-2.0](LICENSE)。[LICENSE](LICENSE) を参照してください。

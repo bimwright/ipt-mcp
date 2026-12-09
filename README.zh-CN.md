@@ -483,6 +483,12 @@ Transport 启动时先预留 endpoint，再宣告就绪。停止时关闭实际�
 
 ---
 
+## 反馈
+
+问题或反馈：<https://bimwright.dev/feedback>
+
+---
+
 ## 许可证
 
 [Apache-2.0](LICENSE)。见 [LICENSE](LICENSE)。

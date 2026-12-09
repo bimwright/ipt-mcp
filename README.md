@@ -494,6 +494,12 @@ See [how the gateway names are chosen](https://github.com/bimwright/.github/blob
 
 ---
 
+## Feedback
+
+Problems or feedback: <https://bimwright.dev/feedback>
+
+---
+
 ## License
 
 [Apache-2.0](LICENSE). See [LICENSE](LICENSE).

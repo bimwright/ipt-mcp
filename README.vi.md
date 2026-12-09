@@ -494,6 +494,12 @@ Xem [cách đặt tên các gateway](https://github.com/bimwright/.github/blob/m
 
 ---
 
+## Góp ý
+
+Sự cố hoặc góp ý: <https://bimwright.dev/feedback>
+
+---
+
 ## Giấy phép
 
 [Apache-2.0](LICENSE). Xem [LICENSE](LICENSE).
