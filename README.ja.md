@@ -490,7 +490,7 @@ AI アシスタントと BIM・CAD アプリケーションをつなぐオープ
 
 ## フィードバック
 
-問題やフィードバック：<https://bimwright.dev/feedback>
+問題・フィードバック：<https://bimwright.dev/feedback>
 
 ---
 
