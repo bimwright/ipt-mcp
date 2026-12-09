@@ -217,6 +217,8 @@ public sealed class McpProtocolSmokeTests
         Assert.Contains("verify=true); include meta in writable mode", instructions);
         Assert.Contains("if available, call inventor_health(check_updates=true)", instructions);
         Assert.Contains("If available, call inventor_report_task_result", instructions);
+        // FB-GW-04: every launch variant serves exactly this feedback line on the wire.
+        Assert.Single(instructions!.Split('\n'), l => l == "Problems or feedback: https://bimwright.dev/feedback");
 
         var tools = (JArray)responses[1]["result"]!["tools"]!;
         foreach (var tool in tools)
