@@ -201,6 +201,7 @@ public sealed class TcpTransportServer : ITransportServer
             }, null, pollMs, pollMs);
 
             var requestTimestamps = new Queue<DateTime>();
+            var policyLatch = new ConnectionPolicyLatch();
             const int RateLimitMax = 20;
             var rateLimitWindow = TimeSpan.FromSeconds(10);
 
@@ -229,7 +230,7 @@ public sealed class TcpTransportServer : ITransportServer
                 if (string.IsNullOrWhiteSpace(line)) continue;
 
                 JObject request;
-                try { request = JObject.Parse(line); }
+                try { request = WireJson.LoadObject(line); }
                 catch { break; } // drop connection on non-JSON frame
 
                 var id = ParseId(request);
@@ -262,7 +263,7 @@ public sealed class TcpTransportServer : ITransportServer
                 Interlocked.Exchange(ref inFlight, 1);
                 try
                 {
-                    var requestLine = line;
+                    var requestLine = policyLatch.LatchLine(line, request);
                     var handler = _onRequest!;
                     // The add-in callback blocks for the whole command (HandleLine waits on the STA work), so it
                     // runs on its own thread: a thread-pool start can lag seconds when the pool is saturated.

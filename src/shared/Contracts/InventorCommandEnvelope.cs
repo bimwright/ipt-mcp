@@ -12,6 +12,8 @@ public sealed class InventorCommandEnvelope
     [JsonProperty("timeout_ms")] public int TimeoutMs { get; set; } = 30000;
     [JsonProperty("auth_token")] public string? AuthToken { get; set; }
     [JsonProperty("read_only")] public bool ReadOnly { get; set; }
+    /// <summary>Nullable for mixed-version wire compatibility: older gateways omit it and default to true unless add-in kill switch disables send_code.</summary>
+    [JsonProperty("enable_send_code", NullValueHandling = NullValueHandling.Ignore)] public bool? EnableSendCode { get; set; }
     /// <summary>Nullable for mixed-version wire compatibility: older gateways omit it and default to true unless add-in kill switch disables ToolBaker.</summary>
     [JsonProperty("enable_toolbaker", NullValueHandling = NullValueHandling.Ignore)] public bool? EnableToolBaker { get; set; }
     [JsonProperty("record_calls")] public bool RecordCalls { get; set; }

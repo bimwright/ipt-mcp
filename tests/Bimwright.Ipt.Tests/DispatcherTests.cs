@@ -32,7 +32,7 @@ public sealed class DispatcherTests
     }
 
     private static CommandDispatcher Make(params IInventorCommand[] cmds)
-        => new(cmds.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase), 10 * 1024 * 1024);
+        => new(cmds.ToDictionary(c => c.Name, StringComparer.Ordinal), 10 * 1024 * 1024);
 
     [Fact]
     public void UnknownCommandIsInvalidArgument()
@@ -194,6 +194,72 @@ public sealed class DispatcherTests
         var result = d.Dispatch(new InventorCommandContext(), new InventorCommandEnvelope { Command = "create_part" });
         Assert.True(result.Ok); Assert.True(result.Data!.Value<bool>("created")); Assert.True(result.Data.Value<bool>("response_compacted"));
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(Newtonsoft.Json.JsonConvert.SerializeObject(result)) < 4096);
+    }
+
+    [Theory]
+    [InlineData("SEND_CODE")]
+    [InlineData("Send_Code")]
+    [InlineData("OPEN_DOCUMENT")]
+    [InlineData("HEALTH")]
+    [InlineData("Add_Sheet")]
+    public void MixedCaseCommandsAreRejectedEvenWhenEnabledAndCannotBypassExactCaseGates(string mixedCase)
+    {
+        var executed = false;
+        var canonical = mixedCase.ToLowerInvariant();
+        // Pass an OrdinalIgnoreCase dictionary on purpose to prove CommandDispatcher enforces Ordinal lookup.
+        var map = new Dictionary<string, IInventorCommand>(StringComparer.OrdinalIgnoreCase)
+        {
+            [canonical] = new FakeCmd
+            {
+                Name = canonical,
+                IsReadOnly = canonical == "health",
+                Body = () =>
+                {
+                    executed = true;
+                    return InventorCommandResult.Success(Guid.Empty, new JObject { ["ok"] = true }, new InventorResponseMeta());
+                },
+            },
+        };
+        var dispatcher = new CommandDispatcher(map, 1024 * 1024);
+
+        var r = dispatcher.Dispatch(
+            new InventorCommandContext { EnableSendCode = true, EnableToolBaker = true },
+            new InventorCommandEnvelope { Command = mixedCase });
+
+        Assert.False(r.Ok);
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, r.Error!.Code);
+        Assert.False(executed);
+        Assert.False(dispatcher.Commands.ContainsKey(mixedCase));
+    }
+
+    [Theory]
+    [InlineData("SEND_CODE")]
+    [InlineData(" send_code ")]
+    [InlineData("ILOGIC_RUN_SNIPPET")]
+    [InlineData(" ilogic_upsert_rule ")]
+    public void SendCodeGateMatchesTrimmedCaseInsensitivelyBeforeLookup(string command)
+    {
+        var d = Make(new FakeCmd { Name = "send_code", IsReadOnly = false, Body = () => throw new Exception("should not run") });
+        var r = d.Dispatch(new InventorCommandContext { EnableSendCode = false }, new InventorCommandEnvelope { Command = command });
+        Assert.Equal(InventorErrorCodes.SEND_CODE_DISABLED, r.Error!.Code);
+    }
+
+    [Theory]
+    [InlineData(" RUN_BAKED_TOOL ")]
+    [InlineData(" Apply_Bake ")]
+    public void ToolBakerGateMatchesTrimmedCaseInsensitivelyBeforeLookup(string command)
+    {
+        var d = Make(new FakeCmd { Name = "run_baked_tool", IsReadOnly = false, Body = () => throw new Exception("should not run") });
+        var r = d.Dispatch(new InventorCommandContext { EnableToolBaker = false }, new InventorCommandEnvelope { Command = command });
+        Assert.Equal(InventorErrorCodes.TOOLBAKER_DISABLED, r.Error!.Code);
+    }
+
+    [Fact]
+    public void BatchCommandPolicyBlocksTrimmedMixedCaseCommands()
+    {
+        Assert.True(BatchCommandPolicy.IsBlocked("  BATCH_EXECUTE  "));
+        Assert.True(BatchCommandPolicy.IsBlocked(" SEND_CODE "));
+        Assert.True(BatchCommandPolicy.IsBlocked("\tRun_Baked_Tool\n"));
     }
 }
 #endif

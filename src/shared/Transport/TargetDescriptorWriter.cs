@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using Bimwright.Ipt.Shared.Contracts;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Bimwright.Ipt.Shared.Security;
 
 namespace Bimwright.Ipt.Shared.Transport;
 
@@ -21,6 +23,7 @@ namespace Bimwright.Ipt.Shared.Transport;
 /// </summary>
 public sealed class TargetDescriptorWriter : IDisposable
 {
+    private static readonly UTF8Encoding Utf8NoBom = new(false);
     private readonly string _dir;
     private readonly TargetDescriptor _descriptor;
     private readonly object _gate = new();
@@ -113,16 +116,42 @@ public sealed class TargetDescriptorWriter : IDisposable
 
     private void WithOwnershipLock(Action action)
     {
-        var identity = Path.GetFullPath(Path_).ToUpperInvariant();
-        using var mutex = new Mutex(false, @"Local\Bimwright.Ipt.Descriptor." + BakeRedactor.HashBody(identity));
-        var held = false;
+        TargetRegistry.WithDirectoryLock(_dir, () =>
+        {
+            action();
+            return true;
+        }, TargetRegistry.DescriptorLockTimeoutMs);
+    }
+
+    private static string? ReadOwnerToken(string path)
+    {
+        var text = TargetRegistry.ReadSnapshotText(path);
+        if (text == null) return null;
+        return JObject.Parse(text).Value<string>("auth_token");
+    }
+
+    private static void TryRestrictAcl(string path)
+    {
         try
         {
-            try { held = mutex.WaitOne(1000); } catch (AbandonedMutexException) { held = true; }
-            if (!held) throw new IOException("Descriptor ownership lock timed out.");
-            action();
+#if NET5_0_OR_GREATER
+            if (!OperatingSystem.IsWindows()) return;
+#endif
+            using var identity = WindowsIdentity.GetCurrent();
+            var sid = identity.User;
+            if (sid == null) return;
+            var file = new FileInfo(path);
+            var acl = file.GetAccessControl();
+            acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                acl.RemoveAccessRule(rule);
+            acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
+            file.SetAccessControl(acl);
         }
-        finally { if (held) mutex.ReleaseMutex(); }
+        catch
+        {
+            // Best effort on non-NTFS filesystems or restricted environments.
+        }
     }
 
     private void WriteCore()
@@ -130,25 +159,55 @@ public sealed class TargetDescriptorWriter : IDisposable
         if (_superseded) return;
         _descriptor.LastHeartbeatUtc = DateTimeOffset.UtcNow;
         var json = JsonConvert.SerializeObject(_descriptor, Formatting.Indented);
-        WithOwnershipLock(() =>
+
+        // Stage, write, flush, and restrict ACL on the unique temp file outside the mutex
+        // so concurrent discovery readers never wait on disk I/O or ACL setup.
+        Directory.CreateDirectory(_dir);
+        var temporary = Path_ + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            if (_published && File.Exists(Path_) && JObject.Parse(File.ReadAllText(Path_)).Value<string>("auth_token") != _descriptor.AuthToken)
+            var bytes = Utf8NoBom.GetBytes(json);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                _superseded = true;
-                _heartbeat?.Dispose(); // A superseded owner cannot refresh or overwrite the new lifetime.
-                _heartbeat = null;
-                return;
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
             }
-            Directory.CreateDirectory(_dir);
-            var temporary = Path_ + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            TryRestrictAcl(temporary);
+
+            WithOwnershipLock(() =>
+            {
+                if (_published && File.Exists(Path_) && ReadOwnerToken(Path_) != _descriptor.AuthToken)
+                {
+                    _superseded = true;
+                    _heartbeat?.Dispose(); // A superseded owner cannot refresh or overwrite the new lifetime.
+                    _heartbeat = null;
+                    return;
+                }
+                SwapIntoPlace(temporary, Path_);
+                // ReplaceFileW preserves the existing destination ACL; re-apply to lock down inherited/pre-existing ACLs.
+                TryRestrictAcl(Path_);
+                _published = true;
+            });
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
+    }
+
+    private static void SwapIntoPlace(string temporary, string destination)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
             try
             {
-                File.WriteAllText(temporary, json);
-                if (File.Exists(Path_)) File.Replace(temporary, Path_, null); else File.Move(temporary, Path_);
-                _published = true;
+                if (File.Exists(destination)) File.Replace(temporary, destination, null);
+                else File.Move(temporary, destination);
+                return;
             }
-            finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        });
+            catch (IOException) when (attempt < 3) { Thread.Sleep(15 << attempt); }
+            catch (UnauthorizedAccessException) when (attempt < 3) { Thread.Sleep(15 << attempt); }
+        }
     }
 
     /// <summary>Removes the descriptor file (best effort). Static so it can run from Deactivate without an instance.</summary>
@@ -157,7 +216,11 @@ public sealed class TargetDescriptorWriter : IDisposable
         try
         {
             var path = GetPath(dir, year, pid);
-            if (File.Exists(path)) File.Delete(path);
+            TargetRegistry.WithDirectoryLock(dir, () =>
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }, TargetRegistry.DescriptorLockTimeoutMs);
         }
         catch
         {
@@ -179,7 +242,7 @@ public sealed class TargetDescriptorWriter : IDisposable
                 WithOwnershipLock(() =>
                 {
                     // An old lifetime must never delete the replacement lifetime's descriptor.
-                    if (File.Exists(Path_) && JObject.Parse(File.ReadAllText(Path_)).Value<string>("auth_token") == _descriptor.AuthToken)
+                    if (File.Exists(Path_) && ReadOwnerToken(Path_) == _descriptor.AuthToken)
                         File.Delete(Path_);
                 });
             }

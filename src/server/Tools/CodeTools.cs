@@ -164,7 +164,9 @@ public sealed class CodeTools
     /// <summary>Advisory only, and only when the target add-in has the Ipt.* helpers (script_helpers_v1).</summary>
     private string? HelperHint(string? code, bool rawNumbers)
     {
-        var target = _client.CurrentTarget();
+        TargetDescriptor? target;
+        try { target = _client.CurrentTarget(); }
+        catch { return null; }
         if (target?.Capabilities?.Contains(SendCodeHelperHints.Capability, StringComparer.Ordinal) != true) return null;
         return SendCodeHelperHints.Match(code, rawNumbers, target.Capabilities.Contains(SendCodeHelperHints.CapabilityV2, StringComparer.Ordinal));
     }

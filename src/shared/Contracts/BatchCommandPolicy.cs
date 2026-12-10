@@ -44,13 +44,13 @@ public static class BatchCommandPolicy
     };
 
     /// <summary>
-    /// Commands that must never run inside a batch. OrdinalIgnoreCase: the command registry
-    /// compares case-insensitively, so a case-sensitive list here would be bypassable.
+    /// Commands that must never run inside a batch. Checked trimmed and case-insensitively
+    /// before command dispatch as defense in depth.
     /// </summary>
     public static IReadOnlyCollection<string> BlockedCommands => BlockedSet;
 
     public static bool IsBlocked(string? name)
-        => !string.IsNullOrEmpty(name) && BlockedSet.Contains(name!);
+        => !string.IsNullOrWhiteSpace(name) && BlockedSet.Contains(name!.Trim());
 
     public static string TooManyCommandsMessage(int count)
         => $"batch_execute supports at most {MaxCommands} commands (got {count}). Split the batch.";

@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
+using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Security;
 
 namespace Bimwright.Ipt.Shared.Infrastructure;
@@ -26,6 +28,9 @@ public sealed class ResponseSpillWriter
     public static readonly TimeSpan MaxFileAge = TimeSpan.FromHours(36);
 
     private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+    private static readonly Regex KnownSpillFileName = new Regex(
+        @"^[A-Za-z0-9_-]+-\d{8}-\d{6}-[0-9a-f]{8}\.(?:txt|json)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private readonly string _directory;
     private readonly TimeSpan _retention;
 
@@ -81,30 +86,59 @@ public sealed class ResponseSpillWriter
     /// </summary>
     public string Write(string commandName, string extension, string content)
     {
+        BoundedLogFile.RefuseLink(_directory);
         Directory.CreateDirectory(_directory);
-        var name = SanitizeName(commandName) + "-"
+        BoundedLogFile.RefuseLink(_directory);
+        var safeName = SanitizeName(commandName);
+        if (string.IsNullOrEmpty(safeName)) safeName = "spill";
+        var safeExtension = NormalizeExtension(extension);
+        var name = safeName + "-"
             + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)
-            + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + extension;
+            + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + safeExtension;
         var path = Path.Combine(_directory, name);
-        File.WriteAllText(path, content, Utf8NoBom);
+        BoundedLogFile.RefuseLink(path);
+        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream, Utf8NoBom))
+            writer.Write(content);
         Cleanup(DateTime.UtcNow);
         return path;
     }
 
-    /// <summary>Deletes at most <see cref="MaxRetainedFiles"/> expired files, oldest first.
-    /// Fresh files are retained even when their count exceeds this cleanup batch size.</summary>
+    /// <summary>Deletes at most <see cref="MaxRetainedFiles"/> expired spill files, oldest first.
+    /// Fresh files, linked paths, and non-spill files are never deleted.</summary>
     public int Cleanup(DateTime utcNow)
     {
+        BoundedLogFile.RefuseLink(_directory);
         if (!Directory.Exists(_directory)) return 0;
         var deleted = 0;
         var dir = new DirectoryInfo(_directory);
+        if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Log maintenance refuses linked directories.");
 
-        foreach (var f in dir.GetFiles().Where(f => utcNow - f.LastWriteTimeUtc > _retention).OrderBy(f=>f.LastWriteTimeUtc).Take(MaxRetainedFiles))
+        foreach (var f in dir.GetFiles()
+            .Where(f => KnownSpillFileName.IsMatch(f.Name))
+            .Where(f => (f.Attributes & FileAttributes.ReparsePoint) == 0)
+            .Where(f => utcNow - f.LastWriteTimeUtc > _retention)
+            .OrderBy(f => f.LastWriteTimeUtc)
+            .Take(MaxRetainedFiles))
         {
-            try { f.Delete(); deleted++; } catch { /* locked file — skip */ }
+            try
+            {
+                BoundedLogFile.RefuseLink(f.FullName);
+                f.Delete();
+                deleted++;
+            }
+            catch { /* locked or linked file — skip */ }
         }
 
         return deleted;
+    }
+
+    private static string NormalizeExtension(string? extension)
+    {
+        if (string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase)) return ".txt";
+        if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase)) return ".json";
+        throw new ArgumentException("Spill extension must be .txt or .json.", nameof(extension));
     }
 
     /// <summary>

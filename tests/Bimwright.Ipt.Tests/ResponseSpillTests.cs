@@ -149,17 +149,17 @@ public sealed class ResponseSpillTests : IDisposable
         var w = new ResponseSpillWriter(_dir);
         Directory.CreateDirectory(_dir);
 
-        // 3 files backdated past the 36 h TTL
+        // 3 expired spill files backdated past the 36 h TTL
         for (var i = 0; i < 3; i++)
         {
-            var p = Path.Combine(_dir, $"old-{i}.txt");
+            var p = Path.Combine(_dir, $"send_code-20250101-000000-0000000{i}.txt");
             File.WriteAllText(p, "x");
             File.SetLastWriteTimeUtc(p, DateTime.UtcNow - TimeSpan.FromHours(37));
         }
-        // Eighty young files exceed the cleanup cap without permitting early eviction.
+        // Eighty young spill files exceed the cleanup cap without permitting early eviction.
         for (var i = 0; i < 80; i++)
         {
-            var p = Path.Combine(_dir, $"new-{i:D4}.txt");
+            var p = Path.Combine(_dir, $"send_code-20250102-000000-0000{i:x4}.txt");
             File.WriteAllText(p, "x");
             File.SetLastWriteTimeUtc(p, DateTime.UtcNow - TimeSpan.FromMinutes(80 - i));
         }
@@ -169,8 +169,8 @@ public sealed class ResponseSpillTests : IDisposable
         Assert.Equal(80, Directory.GetFiles(_dir).Length);
         // Every fresh spill survives, including the oldest, beyond the cleanup batch size.
         var names = Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray();
-        Assert.Contains("new-0054.txt", names);
-        Assert.Contains("new-0000.txt", names);
+        Assert.Contains("send_code-20250102-000000-00000036.txt", names);
+        Assert.Contains("send_code-20250102-000000-00000000.txt", names);
     }
 
     [Fact]
@@ -188,9 +188,74 @@ public sealed class ResponseSpillTests : IDisposable
     public void Cleanup_uses_configured_age_without_count_eviction(int retention, int age, bool expired)
     {
         Directory.CreateDirectory(_dir);
-        var path = Path.Combine(_dir, "age.txt"); File.WriteAllText(path, "fixture");
+        var path = Path.Combine(_dir, "send_code-20250101-000000-abcdef01.txt"); File.WriteAllText(path, "fixture");
         var now = DateTime.UtcNow; File.SetLastWriteTimeUtc(path, now.AddHours(-age));
         Assert.Equal(expired ? 1 : 0, new ResponseSpillWriter(_dir, retention).Cleanup(now));
         Assert.Equal(!expired, File.Exists(path));
+    }
+
+    [Fact]
+    public void Cleanup_NeverDeletesNonSpillFilesEvenWhenExpired()
+    {
+        Directory.CreateDirectory(_dir);
+        var config = Path.Combine(_dir, "iptmcp.config.json");
+        var notes = Path.Combine(_dir, "notes.txt");
+        var part = Path.Combine(_dir, "bracket.ipt");
+        foreach (var file in new[] { config, notes, part })
+        {
+            File.WriteAllText(file, "keep");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow - TimeSpan.FromHours(100));
+        }
+
+        Assert.Equal(0, new ResponseSpillWriter(_dir).Cleanup(DateTime.UtcNow));
+        Assert.True(File.Exists(config));
+        Assert.True(File.Exists(notes));
+        Assert.True(File.Exists(part));
+    }
+
+    [Fact]
+    public void Write_And_Cleanup_Refuse_Directory_Junction()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        Directory.CreateDirectory(_dir);
+        var targetDir = Path.Combine(_dir, "real-target");
+        var junctionDir = Path.Combine(_dir, "spill-junction");
+        Directory.CreateDirectory(targetDir);
+        var expiredInTarget = Path.Combine(targetDir, "send_code-20250101-000000-deadbeef.txt");
+        File.WriteAllText(expiredInTarget, "do not touch");
+        File.SetLastWriteTimeUtc(expiredInTarget, DateTime.UtcNow - TimeSpan.FromHours(72));
+
+        using (var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            Arguments = $"/c mklink /J \"{junctionDir}\" \"{targetDir}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!)
+        {
+            proc.WaitForExit(5000);
+            Assert.Equal(0, proc.ExitCode);
+        }
+
+        try
+        {
+            // Leaf junction check works with and without trailing separator.
+            Assert.Throws<IOException>(() => Bimwright.Ipt.Shared.Logging.BoundedLogFile.RefuseLink(junctionDir));
+            Assert.Throws<IOException>(() => Bimwright.Ipt.Shared.Logging.BoundedLogFile.RefuseLink(junctionDir + Path.DirectorySeparatorChar));
+
+            var writer = new ResponseSpillWriter(junctionDir);
+            Assert.Throws<IOException>(() => writer.Write("send_code", ".txt", "must not cross junction"));
+            Assert.Single(Directory.GetFiles(targetDir)); // nothing written through junction
+
+            Assert.Throws<IOException>(() => writer.Cleanup(DateTime.UtcNow));
+            Assert.True(File.Exists(expiredInTarget)); // nothing deleted across junction
+        }
+        finally
+        {
+            try { if (Directory.Exists(junctionDir)) Directory.Delete(junctionDir, recursive: false); } catch { }
+        }
     }
 }
