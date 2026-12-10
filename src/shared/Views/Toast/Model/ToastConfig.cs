@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Bimwright.Ipt.Shared.Reports;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -11,9 +12,10 @@ public sealed record ToastSettings(bool EnableToast, string EnableSource, bool S
 /// <summary>
 /// Add-in-side toast config: <c>%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json</c> (keys
 /// <c>enableToast</c>, overridden by env <c>BIMWRIGHT_INVENTOR_ENABLE_TOAST</c>, and <c>showBranding</c>).
-/// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20.
-/// Never throws: anything unreadable means defaults. Other keys in the file, such as the retired <c>toastTheme</c>,
-/// are ignored and kept.
+/// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20. <c>toastOpacity</c> is the glass
+/// opacity (70-100 %, step 2, default 80) and <c>toastTheme</c> is <c>auto</c> (follow Inventor), <c>light</c> or
+/// <c>dark</c>; both use the rvt-mcp keys. <c>reportsWindow</c> keeps the Reports window's mode, bounds and text size
+/// (dwg-mcp key and shape). Never throws: anything unreadable means defaults. Other keys are kept.
 /// </summary>
 public static class ToastConfigStore
 {
@@ -83,6 +85,25 @@ public static class ToastConfigStore
     public static bool SaveIdleSeconds(string path, int seconds)
         => Update(path, root => root["toastIdleSeconds"] = NormalizeIdleSeconds(seconds));
 
+    public static int LoadOpacity(string path)
+    {
+        var value = TryRead(path, out _)?["toastOpacity"];
+        return value?.Type == JTokenType.Integer && int.TryParse(value.ToString(), out var percent)
+            ? PreferenceValues.ToastOpacityPercent(percent) : PreferenceValues.DefaultToastOpacityPercent;
+    }
+
+    public static bool SaveOpacity(string path, int percent)
+        => Update(path, root => root["toastOpacity"] = PreferenceValues.ToastOpacityPercent(percent));
+
+    public static string LoadTheme(string path)
+    {
+        var value = TryRead(path, out _)?["toastTheme"];
+        return PreferenceValues.ToastTheme(value?.Type == JTokenType.String ? (string?)value : null);
+    }
+
+    public static bool SaveTheme(string path, string theme)
+        => Update(path, root => root["toastTheme"] = PreferenceValues.ToastTheme(theme));
+
     public static ToastPositionOptions LoadPosition(string path)
     {
         var root = TryRead(path, out _);
@@ -92,7 +113,8 @@ public static class ToastConfigStore
         return new ToastPositionOptions(
             root?["toastHorizontalAlign"]?.Type == JTokenType.String && (string?)root["toastHorizontalAlign"] == "right",
             root?["toastVerticalAlign"]?.Type == JTokenType.String && (string?)root["toastVerticalAlign"] == "bottom",
-            root?["toastDragEnabled"] is JValue { Type: JTokenType.Boolean } drag && (bool)drag,
+            // Drag is on unless the file turns it off (rvt-mcp parity).
+            !(root?["toastDragEnabled"] is JValue { Type: JTokenType.Boolean } drag) || (bool)drag,
             Number(offset?["x"]), Number(offset?["y"]));
     }
 
@@ -105,6 +127,48 @@ public static class ToastConfigStore
             root["toastDragOffset"] = new JObject { ["x"] = options.OffsetX, ["y"] = options.OffsetY };
         else root.Remove("toastDragOffset");
     });
+
+    /// <summary>
+    /// reportsWindow, read leniently: a mode other than "compact" means wide, invalid bounds are dropped and a
+    /// textScale that is not one of the steps means 100.
+    /// </summary>
+    public static ReportsWindowState LoadReportsWindow(string path)
+    {
+        var box = TryRead(path, out _)?["reportsWindow"] as JObject;
+        var mode = box?["mode"];
+        var scale = box?["textScale"];
+        return new ReportsWindowState(
+            mode?.Type == JTokenType.String && (string?)mode == "compact" ? ReportsWindowMode.Compact : ReportsWindowMode.Wide,
+            ReadBounds(box?["wide"]), ReadBounds(box?["compact"]),
+            scale?.Type == JTokenType.Integer && (long)scale >= int.MinValue && (long)scale <= int.MaxValue
+                ? (int)(long)scale : ReportsTextScale.Default);
+    }
+
+    /// <summary>Writes only reportsWindow; every other key is kept.</summary>
+    public static bool SaveReportsWindow(string path, ReportsWindowState? state)
+    {
+        state ??= new ReportsWindowState();
+        static JObject Bounds(ReportsWindowBounds b) =>
+            new() { ["left"] = b.Left, ["top"] = b.Top, ["width"] = b.Width, ["height"] = b.Height };
+        return Update(path, root =>
+        {
+            var box = new JObject { ["mode"] = state.Mode == ReportsWindowMode.Compact ? "compact" : "wide" };
+            if (state.Wide != null) box["wide"] = Bounds(state.Wide);
+            if (state.Compact != null) box["compact"] = Bounds(state.Compact);
+            box["textScale"] = state.TextScale;
+            root["reportsWindow"] = box;
+        });
+    }
+
+    private static ReportsWindowBounds? ReadBounds(JToken? token)
+    {
+        var box = token as JObject;
+        double? Number(string key) => box?[key] is JValue { Type: JTokenType.Float or JTokenType.Integer } v ? (double)v : null;
+        if (Number("left") is not { } left || Number("top") is not { } top
+            || Number("width") is not { } width || Number("height") is not { } height) return null;
+        var bounds = new ReportsWindowBounds(left, top, width, height);
+        return bounds.IsValid ? bounds : null;
+    }
 
     /// <summary>
     /// Writes one boolean key and keeps every other key. Returns false, leaving the file untouched,

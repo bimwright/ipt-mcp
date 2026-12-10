@@ -26,6 +26,7 @@ internal static class TestJournalIsolation
         Environment.SetEnvironmentVariable(
             ServerLogger.LogPathEnvVar,
             Path.Combine(Path.GetTempPath(), "ipt-mcp-tests", "calls.jsonl"));
+        McpFeatureLogging.LogPathOverride = Path.Combine(Path.GetTempPath(), "ipt-mcp-tests", McpFeatureLogging.LogFileName);
 
         // Retention tests rely on pruning: pin BIMWRIGHT_KEEP_ALL_LOGS off; KeepAllLogsTests pin it on.
         Bimwright.Ipt.Shared.Logging.LogRetentionPolicy.ReadValue = () => null;

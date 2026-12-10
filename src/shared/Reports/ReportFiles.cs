@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Bimwright.Ipt.Shared.Reports;
+
+/// <summary>One write the gateway recorded for a report (see the server's <c>ReportTracker</c>).</summary>
+public sealed record ReportCall(string Tool, string? DocumentTitle, DateTimeOffset? Utc, bool UnconfirmedChange);
+
+/// <summary>One saved agent report, as the server wrote it (schema 1).</summary>
+public sealed record ReportItem(
+    string ReportId,
+    string TaskId,
+    string Outcome,
+    string Summary,
+    string? Body,
+    DateTimeOffset? CreatedUtc,
+    DateTimeOffset? UpdatedUtc,
+    string? TargetId,
+    IReadOnlyList<ReportCall> Calls,
+    bool CallsTruncated);
+
+/// <summary>
+/// The reports the MCP server saves in <c>&lt;data&gt;\reports\</c> (<c>yyyyMMddTHHmmssfffZ-&lt;id&gt;.json</c>,
+/// newest 500 kept). The add-in reads them and deletes one only when the user asks in the Reports window.
+/// Host-free; reading never throws for a missing folder or an unreadable file.
+/// </summary>
+public static class ReportFiles
+{
+    /// <summary>The server keeps this many reports; the window never lists more.</summary>
+    public const int MaxListed = 500;
+
+    public static string DirectoryFor(string dataRoot) => Path.Combine(dataRoot, "reports");
+
+    /// <summary>A report id is 32 hexadecimal digits (a GUID in "N" format).</summary>
+    public static bool IsReportId(string? id) =>
+        id is { Length: 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F');
+
+    /// <summary>Newest first (file names sort by time). Unreadable files are skipped.</summary>
+    public static IReadOnlyList<ReportItem> List(string directory)
+    {
+        var items = new List<ReportItem>();
+        foreach (var path in Files(directory).Take(MaxListed))
+            if (Read(path) is { } item) items.Add(item);
+        return items;
+    }
+
+    /// <summary>The report with this id, or null.</summary>
+    public static ReportItem? Find(string directory, string reportId)
+    {
+        if (!IsReportId(reportId)) return null;
+        var path = Files(directory).FirstOrDefault(f =>
+            Path.GetFileNameWithoutExtension(f).EndsWith("-" + reportId, StringComparison.OrdinalIgnoreCase));
+        return path == null ? null : Read(path);
+    }
+
+    /// <summary>
+    /// Deletes the file of the report with this id (the user's Delete in the Reports window). A malformed id or a
+    /// missing file deletes nothing; a file that cannot be deleted throws, so the window can say so.
+    /// </summary>
+    public static void Delete(string directory, string reportId)
+    {
+        if (!IsReportId(reportId) || !Directory.Exists(directory)) return;
+        foreach (var path in Directory.GetFiles(directory, "*-" + reportId + ".json"))
+            if (Path.GetFileNameWithoutExtension(path).EndsWith("-" + reportId, StringComparison.OrdinalIgnoreCase)) File.Delete(path);
+    }
+
+    /// <summary>Parses one report file; null when it cannot be read or is not a report.</summary>
+    public static ReportItem? Read(string path)
+    {
+        JObject json;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var text = new StreamReader(stream, Encoding.UTF8);
+            // Timestamps stay text: a culture-dependent DateTime conversion must not shift them.
+            using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+            if (JToken.ReadFrom(reader) is not JObject obj) return null;
+            json = obj;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException) { return null; }
+
+        var id = Str(json, "report_id");
+        if (!IsReportId(id)) return null;
+        var calls = new List<ReportCall>();
+        foreach (var call in json["calls"] as JArray ?? new JArray())
+        {
+            if (call is not JObject c || Str(c, "tool") is not { } tool) continue;
+            calls.Add(new ReportCall(tool, Str(c, "document_title"), Time(c, "utc"),
+                c["unconfirmed_change"] is JValue { Type: JTokenType.Boolean } u && (bool)u));
+        }
+        return new ReportItem(
+            id!.ToLowerInvariant(),
+            Str(json, "task_id") ?? "",
+            Str(json, "outcome") ?? "",
+            Str(json, "summary") ?? "",
+            Str(json, "body"),
+            Time(json, "created_utc"),
+            Time(json, "updated_utc"),
+            Str(json["source"] as JObject, "target_id"),
+            calls,
+            json["calls_truncated"] is JValue { Type: JTokenType.Boolean } t && (bool)t);
+    }
+
+    private static IEnumerable<string> Files(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory)) return Array.Empty<string>();
+            return Directory.GetFiles(directory, "*.json").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return Array.Empty<string>(); }
+    }
+
+    private static string? Str(JObject? obj, string key) =>
+        obj?[key] is JValue { Type: JTokenType.String } v ? (string?)v : null;
+
+    private static DateTimeOffset? Time(JObject obj, string key) =>
+        Str(obj, key) is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value) ? value : null;
+}

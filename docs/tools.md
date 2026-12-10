@@ -1,6 +1,6 @@
-# MCP Tool Catalog (150 Tools)
+# MCP Tool Catalog (151 Tools)
 
-`ipt-mcp` exposes **150 tools** across **19 toolsets** by default (`--toolsets all`): **144 tools** with `--disable-send-code`, and **39 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
+`ipt-mcp` exposes **151 tools** across **19 toolsets** by default (`--toolsets all`): **145 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
 
 All length inputs use **mm** and angles use **degrees**; the add-in converts to Inventor's internal centimeters and radians at the handler boundary.
 
@@ -11,7 +11,7 @@ All length inputs use **mm** and angles use **degrees**; the add-in converts to 
 - **Dialogs (`silent=true`):** Save, open, close, export, batch document tools, and drawing title-block tools (`new_drawing`, `add_sheet`, `set_title_block`) run under `Application.SilentOperation` by default so Inventor answers prompts with defaults instead of blocking on hidden modal dialogs. Fill prompted title-block entries with `inventor_set_title_block`.
 - **Host busy vs timeout:** While a modal dialog is open or the STA queue is full, every command except health returns `HOST_BUSY` immediately (command not started; safe to retry once free). `TARGET_BUSY` and `TARGET_UNAVAILABLE` also confirm nothing ran. `TIMEOUT` means the command started and did not finish in time; inspect document state before retrying writes. `inventor_health` probes `host_busy`, `busy_reason` (`modal_dialog` or `sta_busy`), and `modal_dialog {open, title}` without touching Inventor's STA thread, and the add-in accepts up to 4 concurrent connections.
 
-## `meta` (3 tools, 2 read-only)
+## `meta` (4 tools, 3 read-only)
 
 Server-side target discovery and binding tools (never round-trip to the add-in except when verifying).
 
@@ -20,6 +20,7 @@ Server-side target discovery and binding tools (never round-trip to the add-in e
 | `inventor_list_available_targets` | Yes | List detected live Inventor add-in targets (year, PID, transport, active document, `selected` flag). |
 | `inventor_get_current_target` | Yes | Report the bound target without selecting one (`bound=false` with live candidates if unbound). |
 | `inventor_switch_target` | No | Pin target by `pid:<n>`, `id:<target_id>`, `auto`, or year (`2022-2027`); `rebind=true` leaves a live target; `verify=true` confirms the active document for writes. Excluded under `--read-only`. |
+| `inventor_get_workflow` | Yes | Read a bundled workflow guide (`change`, `getting_started`, `save`, `typed_tools`) or list them; read-only fallback for clients without MCP Skills. |
 
 ## `query` (12 tools, 12 read-only)
 

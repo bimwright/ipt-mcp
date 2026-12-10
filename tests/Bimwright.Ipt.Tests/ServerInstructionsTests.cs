@@ -41,6 +41,19 @@ public sealed class ServerInstructionsTests
             Assert.Contains(rule, ServerInstructions.SafetyAndPermissions);
     }
 
+    // FB-GW-01 / FB-GW-04: one neutral line points to the human feedback page, placed before the safety block,
+    // and the URL appears nowhere else in the text.
+    [Fact]
+    public void Instructions_contain_the_feedback_line_once_before_the_safety_block_FB_GW_04()
+    {
+        const string line = "Problems or feedback: https://bimwright.dev/feedback";
+        var text = ServerInstructions.Text;
+        Assert.Single(text.Split('\n'), l => l == line);
+        Assert.Single(Regex.Matches(text, Regex.Escape("bimwright.dev")));
+        Assert.True(text.IndexOf(line, StringComparison.Ordinal)
+            < text.IndexOf("Safety & permissions:", StringComparison.Ordinal));
+    }
+
     // INSTR-ORDER: product keywords, then target -> health -> report, then the tool index, then the safety block.
     [Fact]
     public void Instructions_keep_keywords_routing_index_and_safety_in_order_INSTR_ORDER()

@@ -40,7 +40,32 @@ public sealed class PluginClient
 
     private static readonly System.Threading.AsyncLocal<System.Runtime.CompilerServices.StrongBox<bool>?> ForwardedCall = new();
     private static readonly AsyncLocal<string?> ActivityCommand = new();
+    private static readonly AsyncLocal<CallClientScope?> CurrentCallClient = new();
     internal static volatile string? ClientName;
+
+    private sealed class CallClientScope : IDisposable
+    {
+        private readonly CallClientScope? _previous;
+        internal readonly string? Name;
+        internal CallClientScope(string? name, CallClientScope? previous) { Name = name; _previous = previous; }
+        public void Dispose() => CurrentCallClient.Value = _previous;
+    }
+
+    internal static IDisposable BeginClientContext(string? clientName)
+    {
+        var normalized = string.IsNullOrWhiteSpace(clientName) ? null : clientName;
+        var scope = new CallClientScope(normalized, CurrentCallClient.Value);
+        CurrentCallClient.Value = scope;
+        return scope;
+    }
+
+    internal static string? ResolveCurrentClientName()
+    {
+        var scoped = CurrentCallClient.Value;
+        var candidate = scoped is not null ? scoped.Name : ClientName;
+        return string.IsNullOrWhiteSpace(candidate) ? null : candidate;
+    }
+
     internal static System.Runtime.CompilerServices.StrongBox<bool> BeginActivity(string? toolName)
     {
         ActivityCommand.Value = toolName?.StartsWith("inventor_", StringComparison.Ordinal) == true ? toolName.Substring(9) : toolName;
@@ -59,13 +84,13 @@ public sealed class PluginClient
             JToken? data = null;
             try { if (text != null) data = JToken.Parse(text); } catch (JsonReaderException) { }
             if (text?.Length > 10240) data = new JObject { ["summary"] = "Output returned to the MCP client", ["response_bytes"] = Encoding.UTF8.GetByteCount(text) };
-            var clientName = ClientName;
+            var clientName = ResolveCurrentClientName();
             var envelope = new InventorCommandEnvelope {
                 Id = Guid.NewGuid(), Command = "report_tool_activity", AuthToken = target.AuthToken,
                 TimeoutMs = 300, ReadOnly = _config.ReadOnly, EnableSendCode = _config.EnableSendCode,
                 EnableToolBaker = _config.EnableToolBaker, RecordCalls = _config.EnableCallLog,
                 Tool = ToolCatalog.ForCommand(command, _config.TimeoutMs),
-                ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName,
+                ClientName = clientName,
                 Params = new JObject {
                     ["command"] = command, ["ok"] = error == null && result?.IsError != true,
                     ["arguments"] = arguments == null ? null : JToken.FromObject(ServerLogger.MaskParams(arguments)!),
@@ -183,14 +208,18 @@ public sealed class PluginClient
 
     private const int TransportGraceMs = 5000;
 
+    /// <summary>Test seam invoked right before wire write (after connecting), used to exercise pre-dispatch cancel deterministically.</summary>
+    internal Action? BeforeWriteForTests { get; set; }
+
     /// <param name="logParams">What the journal records instead of <paramref name="parameters"/> — send_code
     /// passes its params with module bodies replaced by name+hash, so helper code is not re-logged on every call.</param>
     public async Task<JToken> SendAsync(string command, object parameters, CancellationToken ct, int? timeoutMs = null,
         JObject? logParams = null)
     {
         if (ForwardedCall.Value is { } activity) activity.Value = true;
-        // LogStart before target resolution so NO_TARGET calls still leave a journal entry (spec F1-R1).
-        var requestId = Guid.NewGuid().ToString("N");
+        var taskCtx = InventorTaskContext.Current;
+        // TASK-ON-OPERATION: bind the MCP taskId 1:1 to the wire requestId and journal entry.
+        var requestId = taskCtx?.TaskId ?? Guid.NewGuid().ToString("N");
         var sw = Stopwatch.StartNew();
         var @params = parameters as JObject ?? JObject.FromObject(parameters);
         ServerLogger.LogStart(requestId, command, logParams ?? @params);
@@ -203,12 +232,13 @@ public sealed class PluginClient
         JToken? data = null;
         try
         {
+            ct.ThrowIfCancellationRequested();
             var target = ResolveTarget();
             targetId = target.TargetId;
             var pinned = GateWrite(command, @params, target);
 
             var effectiveTimeoutMs = ResolveEffectiveTimeout(_config.TimeoutMs, timeoutMs);
-            var clientName = ClientName;
+            var clientName = ResolveCurrentClientName();
             var env = new InventorCommandEnvelope
             {
                 Id = new Guid(requestId),
@@ -223,11 +253,11 @@ public sealed class PluginClient
                 SpillRetentionHours = _config.SpillRetentionHours,
                 Tool = ToolCatalog.ForCommand(ActivityCommand.Value ?? command, effectiveTimeoutMs),
                 DocumentTarget = new DocumentTargetEnvelope { ExpectedDocumentId = pinned?.Id },
-                ClientName = string.IsNullOrWhiteSpace(clientName) ? null : clientName,
+                ClientName = clientName,
             };
 
             var line = JsonConvert.SerializeObject(env) + "\n";
-            var response = await SendLineAsync(target, line, ct, effectiveTimeoutMs);
+            var response = await SendLineAsync(target, line, ct, effectiveTimeoutMs, taskCtx, command);
             responseBytes = Encoding.UTF8.GetByteCount(response);
 
             InventorCommandResult result;
@@ -389,18 +419,24 @@ public sealed class PluginClient
         return actualPid == (uint)expectedPid;
     }
 
-    private async Task<string> SendLineAsync(TargetDescriptor target, string line, CancellationToken ct, int timeoutMs)
+    private async Task<string> SendLineAsync(TargetDescriptor target, string line, CancellationToken ct, int timeoutMs,
+        InventorTaskContext? taskCtx = null, string? command = null)
     {
         if (!await _sendSlots.WaitAsync(0, ct))
             throw new InventorGatewayException(InventorErrorCodes.API_ERROR, "Gateway connection capacity reached; this request was not sent.");
         IDisposable? owner = null;
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // Setup/write has a separate finite budget. It must not consume the Inventor execution allowance.
-        budget.CancelAfter(Math.Min(10000, Math.Max(timeoutMs, TransportGraceMs)));
-        using var abort = budget.Token.Register(() => { try { owner?.Dispose(); } catch { } });
+        // Pre-dispatch connects honor caller cancellation (including tasks/cancel before wire write).
+        // Once a task request has been marked dispatched to Inventor, tasks/cancel must NOT close the
+        // stream mid-execution (TASK-CANCEL-HONEST / FC-BUSY-04): Inventor cannot abort its STA thread,
+        // so we switch to an unlinked post-dispatch timeout budget to receive the true final outcome.
+        using var connectBudget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectBudget.CancelAfter(Math.Min(10000, Math.Max(timeoutMs, TransportGraceMs)));
+        CancellationTokenSource? responseBudget = null;
+        CancellationTokenRegistration? abort = null;
         var stage = "connect";
         try
         {
+            abort = connectBudget.Token.Register(() => { try { owner?.Dispose(); } catch { } });
             Stream stream;
             if (IsPipe(target))
             {
@@ -410,7 +446,7 @@ public sealed class PluginClient
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
                     System.Security.Principal.TokenImpersonationLevel.Identification);
                 owner = pipe;
-                await pipe.ConnectAsync(budget.Token);
+                await pipe.ConnectAsync(connectBudget.Token);
                 if (target.ProcessId > 0 && (VerifyPipeServerPidOverride != null || !_hasCustomProcessProbe))
                 {
                     var (pidOk, actualPid) = VerifyPipeServerPidOverride is { } verifyOverride
@@ -428,13 +464,33 @@ public sealed class PluginClient
             {
                 var client = new TcpClient();
                 owner = client;
-                await client.ConnectAsync("127.0.0.1", target.Port, budget.Token);
+                await client.ConnectAsync("127.0.0.1", target.Port, connectBudget.Token);
                 stream = client.GetStream();
             }
+
+            BeforeWriteForTests?.Invoke();
+            if (taskCtx is not null)
+            {
+                if (!taskCtx.TryMarkDispatched(command ?? "", ct))
+                    throw new OperationCanceledException("Task cancelled before dispatch to Inventor.", ct);
+            }
+            else
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            // Dispatched: for MCP tasks, detach from task cancellation so Inventor's real reply arrives.
+            abort.Value.Dispose();
+            responseBudget = taskCtx is not null
+                ? new CancellationTokenSource(timeoutMs + TransportGraceMs)
+                : CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (taskCtx is null)
+                responseBudget.CancelAfter(timeoutMs + TransportGraceMs);
+            abort = responseBudget.Token.Register(() => { try { owner?.Dispose(); } catch { } });
+
             stage = "write";
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(line), budget.Token);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(line), responseBudget.Token);
             stage = "response";
-            budget.CancelAfter(timeoutMs + TransportGraceMs);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             // Cancellation closes this call's stream, which wakes the bounded NDJSON reader too.
             var read = await NdjsonLineReader.ReadLineBoundedAsync(reader, _config.MaxResponseBytes);
@@ -442,17 +498,17 @@ public sealed class PluginClient
                 throw new InventorGatewayException(InventorErrorCodes.RESPONSE_TOO_LARGE, $"add-in response exceeded {_config.MaxResponseBytes} bytes");
             if (read.Line != null) return read.Line;
             // A cancelled call closes its own stream: report cancellation/TIMEOUT, not a host fault.
-            budget.Token.ThrowIfCancellationRequested();
-            throw await ClassifyClosedConnectionAsync(target, _binding.Probe, CrashProbeMs, budget.Token);
+            responseBudget.Token.ThrowIfCancellationRequested();
+            throw await ClassifyClosedConnectionAsync(target, _binding.Probe, CrashProbeMs, responseBudget.Token);
         }
-        catch (Exception) when (ct.IsCancellationRequested) { ct.ThrowIfCancellationRequested(); throw; }
-        catch (Exception) when (budget.IsCancellationRequested && stage == "connect" && IsPipe(target) && !PipeExists(target.PipeName))
+        catch (Exception) when (ct.IsCancellationRequested && taskCtx?.DispatchedToHost != true) { ct.ThrowIfCancellationRequested(); throw; }
+        catch (Exception) when (connectBudget.IsCancellationRequested && stage == "connect" && IsPipe(target) && !PipeExists(target.PipeName))
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
                 $"The add-in pipe of {target.TargetId} does not exist (the add-in is not listening). Nothing was sent, so the command did not run. " +
                 "Call inventor_health or inventor_list_available_targets before retrying.");
         }
-        catch (Exception) when (budget.IsCancellationRequested && stage == "connect")
+        catch (Exception) when (connectBudget.IsCancellationRequested && stage == "connect")
         {
             // Nothing was written: the add-in is alive but did not accept a connection (an older add-in
             // serves one call at a time, so a long call holds the only connection).
@@ -461,7 +517,7 @@ public sealed class PluginClient
                 "The add-in may still be serving a long call (an add-in older than this gateway serves one call at a time). " +
                 "Wait for that call to finish or ask the user, then retry; check inventor_health first.");
         }
-        catch (Exception) when (budget.IsCancellationRequested)
+        catch (Exception) when ((responseBudget?.IsCancellationRequested == true) || connectBudget.IsCancellationRequested)
         {
             throw new InventorGatewayException(InventorErrorCodes.TIMEOUT,
                 $"Target {target.TargetId} {stage} timed out. A transmitted operation may still complete; inspect its outcome before retrying mutations.");
@@ -483,6 +539,11 @@ public sealed class PluginClient
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
                 $"Cannot reach target {target.TargetId}: {ex.Message}. A transmitted operation may still complete; do not automatically resend mutations.");
         }
-        finally { try { owner?.Dispose(); } finally { _sendSlots.Release(); } }
+        finally
+        {
+            abort?.Dispose();
+            responseBudget?.Dispose();
+            try { owner?.Dispose(); } finally { _sendSlots.Release(); }
+        }
     }
 }

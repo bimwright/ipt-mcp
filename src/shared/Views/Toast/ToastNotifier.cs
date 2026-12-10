@@ -1,5 +1,7 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Bimwright.Ipt.Shared.Localization;
 
 namespace Bimwright.Ipt.Shared.Views.Toast;
@@ -12,12 +14,17 @@ internal sealed class ToastNotifier : IDisposable
 {
     private const int ConnectionSeconds = 6;
     private const int ToggleSeconds = 3;
+    private const int PreviewSeconds = 4;
 
     private readonly object _gate = new();
     private readonly ActivityAggregator _activity;
     private volatile int _idleSeconds;
     private readonly string _identity;
-    private readonly Action _openHistory;
+    private readonly Action<string> _openReport;
+    private readonly object _positionSaveGate = new();
+    private int _positionSaveGeneration;
+    private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+    private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
     private readonly string? _configPath;
     private volatile string? _agentName;
     private ToastHost? _host;
@@ -37,17 +44,91 @@ internal sealed class ToastNotifier : IDisposable
         Position = value;
         return SavePosition?.Invoke(value) ?? false;
     }
+
+    /// <summary>
+    /// A drag dropped the card. Saved off the toast thread so the drop never stalls the card's animations;
+    /// only the newest drop is written.
+    /// </summary>
+    private void SetPositionFromCard(ToastPositionOptions value)
+    {
+        Position = value;
+        var save = SavePosition;
+        if (save == null) return;
+        var generation = Interlocked.Increment(ref _positionSaveGeneration);
+        Task.Run(() =>
+        {
+            lock (_positionSaveGate)
+            {
+                if (generation != Volatile.Read(ref _positionSaveGeneration)) return;
+                if (!save(value))
+                    System.Diagnostics.Trace.WriteLine($"[ipt-mcp] Toast position could not be saved to '{_configPath}'.");
+            }
+        });
+    }
+
+    /// <summary>Glass opacity in percent (70-100, step 2).</summary>
+    public int GlassOpacity => _glassOpacity;
+
+    /// <summary>
+    /// Applies the glass opacity now. With <paramref name="showPreview"/> an open card stays open (a status card
+    /// shows the new value) or a short preview card opens, so the user judges it over Inventor. Not saved here.
+    /// </summary>
+    public void SetGlassOpacity(int percent, bool showPreview = false)
+    {
+        _glassOpacity = PreferenceValues.ToastOpacityPercent(percent);
+        _host?.SetGlassOpacity(_glassOpacity);
+        if (showPreview)
+            ShowPreview(() => new ActivityStatusText(L.T("settings.toast.opacity"), _glassOpacity + "%"));
+    }
+
+    /// <summary>"auto" (follow Inventor), "light" or "dark".</summary>
+    public string ToastTheme => _toastTheme;
+
+    /// <summary>Applies the glass theme now; <paramref name="showPreview"/> as for <see cref="SetGlassOpacity"/>.</summary>
+    public void SetToastTheme(string theme, bool showPreview = false)
+    {
+        _toastTheme = PreferenceValues.ToastTheme(theme);
+        _host?.SetToastTheme(_toastTheme);
+        if (showPreview)
+            ShowPreview(() => new ActivityStatusText(L.T("settings.toast.theme"), L.T("settings.toast.theme." + _toastTheme)));
+    }
+
+    /// <summary>Like <see cref="NotifyToggle"/>: allowed while notifications are off, never covers activity.</summary>
+    private void ShowPreview(Func<ActivityStatusText> text)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_disposed || !CanCreate()) return;
+                var host = EnsureHost();
+                var copy = text();
+                if (_activity.IsShowingStatus)
+                {
+                    if (_activity.UpdateVisibleStatus(copy.Title, copy.Body, PreviewSeconds, text)) host.RequestRender();
+                    return;
+                }
+                if (_activity.HasVisibleCard)
+                {
+                    _activity.RearmVisible();
+                    return;
+                }
+                if (_activity.ShowStatus(copy.Title, copy.Body, PreviewSeconds, text)) host.RequestRender();
+            }
+        }
+        catch { }
+    }
     private volatile InventorUiSnapshot _ui = InventorUiSnapshot.Empty;
     private string? _pendingConnection;
 
-    public ToastNotifier(bool enabled, string identity, Action openHistory,
+    public ToastNotifier(bool enabled, string identity, Action<string> openReport,
         int idleSeconds = ToastConfigStore.DefaultIdleSeconds, string? configPath = null)
     {
         _idleSeconds = ToastConfigStore.NormalizeIdleSeconds(idleSeconds);
         _activity = new ActivityAggregator(() => _idleSeconds);
         _enabled = enabled;
         _identity = identity;
-        _openHistory = openHistory;
+        _openReport = openReport;
         _configPath = configPath;
     }
 
@@ -151,7 +232,7 @@ internal sealed class ToastNotifier : IDisposable
                 if (!CanShowStatus()) { _pendingConnection = connectionInfo; return false; }
                 var host = EnsureHost();
                 var summary = L.T("toast.connected.summary") + " · " + connectionInfo;
-                var post = _activity.ShowConnectionStatus(L.T("toast.connected.title"), summary, ConnectionSeconds);
+                var post = _activity.ShowStatus(L.T("toast.connected.title"), summary, ConnectionSeconds);
                 if (post) host.RequestRender();
                 return post;
             }
@@ -209,11 +290,13 @@ internal sealed class ToastNotifier : IDisposable
     private ToastHost EnsureHost()
     {
         if (_host != null) return _host;
-        _host = new ToastHost(_ui, _activity, _identity, _openHistory, _showBranding,
+        _host = new ToastHost(_ui, _activity, _identity, _openReport, _showBranding,
             agentName: _agentName,
             isPaused: _configPath == null ? null : () => ToastSnooze.IsActive(_configPath),
             setPaused: _configPath == null ? null : SetPausedFromCard);
-        _host.SetPosition(_position, value => SetPosition(value));
+        _host.SetPosition(_position, SetPositionFromCard);
+        _host.SetGlassOpacity(_glassOpacity);
+        _host.SetToastTheme(_toastTheme);
         _host.RequestRender(); // drains a Reset that claimed the render slot before the host existed
         return _host;
     }

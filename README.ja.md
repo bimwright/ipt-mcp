@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP 150 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP 151 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | ホストアプリ | Autodesk Inventor 2022-2027 (Windows) |
 | アーキテクチャ | .NET 10 MCP stdio サーバー + 年次インプロセス Inventor アドイン（STA マーシャリング） |
 | ローカル通信 | Loopback TCP (2022-2024) / Named Pipe (2025-2027)、セッショントークン認証 |
-| ツール構成 | 19 ツールセット計 150 型付きツール（`--disable-send-code` 時は 144）、C# と ToolBaker 対応 |
-| 安全制御 | `--read-only` モード（39 読み取り専用ツール）、明示的 PID/ドキュメント固定、出力予算、チェックポイント |
+| ツール構成 | 19 ツールセット計 151 型付きツール（`--disable-send-code` 時は 145）、C# と ToolBaker 対応 |
+| 安全制御 | `--read-only` モード（40 読み取り専用ツール）、明示的 PID/ドキュメント固定、出力予算、チェックポイント |
 | MCP プロトコル | MCP stdio（Tools、Prompts、明示的な権限アノテーション、応答サイズ予算） |
 | ライセンス | Apache-2.0 |
 
@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または Inventor Interop 搭載環境でバンドルを作成して `install.ps1` を実行します：
+3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または Inventor Interop 搭載環境でバンドルを作成し（`-Years` にその環境にインストール済みの Inventor の年を指定）、`install.ps1` を実行します：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
@@ -131,7 +131,7 @@ Autodesk Inventor .NET API (2022-2027)
 
 | ツールセット | 標準 | 読取専用 | 総数 | 例 |
 |---|---:|---:|---:|---|
-| `meta` | はい | 2 | 3 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target` |
+| `meta` | はい | 3 | 4 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target`, `inventor_get_workflow` |
 | `query` | はい | 12 | 12 | `inventor_health`, `inventor_get_document_state`, `inventor_list_bodies`, `inventor_probe_brep` |
 | `document` | はい | 0 | 12 | `inventor_new_part`, `inventor_open_document`, `inventor_save_document`, `inventor_save_checkpoint` |
 | `parameters` | はい | 3 | 7 | `inventor_list_parameters`, `inventor_set_parameter`, `inventor_link_excel_table`, `inventor_reload_excel_table` |
@@ -151,16 +151,16 @@ Autodesk Inventor .NET API (2022-2027)
 | `toolbaker` | はい | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | はい | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-標準起動（`--toolsets all`）で **150 ツール** を公開します（`--disable-send-code` 時は **144**、`--read-only` 時は **39**）。`--toolsets <csv>` で絞り込めます。
-全 150 ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
+標準起動（`--toolsets all`）で **151 ツール** を公開します（`--disable-send-code` 時は **145**、`--read-only` 時は **40**）。`--toolsets <csv>` で絞り込めます。
+全 151 ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
 
 ## 安全性と権限
 
 - セッションごとのランダムトークンで認証されるローカルループバック通信（meta ツールはトークンを返しません）。
 - 書き込み前に明示的な PID とアクティブドキュメント確認が必要です（`inventor_switch_target(target="pid:<n>", verify=true)`）。
-- `--read-only` は登録時に全書き込みおよびコード実行ツールを除外し、39 個の読み取り専用ツールのみを残します。
+- `--read-only` は登録時に全書き込みおよびコード実行ツールを除外し、40 個の読み取り専用ツールのみを残します。
 - `inventor_send_code` と iLogic ソース編集は `--disable-send-code` およびホスト側スイッチ `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1` で無効化できます。
-- 広範なワイルドカード `mcp__ipt-mcp__*` は承認せず、[docs/safety.md](docs/safety.md) のテスト検証済み 39 ツール読み取り専用許可リストを使用してください。
+- 広範なワイルドカード `mcp__ipt-mcp__*` は承認せず、[docs/safety.md](docs/safety.md) のテスト検証済み 40 ツール読み取り専用許可リストを使用してください。
 - セキュリティ詳細、自動モード、ToolBaker、出力予算、オプトインログ：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md) | [docs/toolbaker.md](docs/toolbaker.md)。
 
 ## ドキュメント
@@ -171,14 +171,16 @@ Autodesk Inventor .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI エージェント向け導入、更新検証、運用ルール |
 | [docs/install.md](docs/install.md) | Setup ZIP、チェックサム、更新、アンインストール、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 全 150 MCP ツールカタログ、ドキュメント指定、セレクタ、ダイアログ動作 |
+| [docs/tools.md](docs/tools.md) | 全 151 MCP ツールカタログ、ドキュメント指定、セレクタ、ダイアログ動作 |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、出力予算、スピルファイル、呼び出しログ |
-| [docs/safety.md](docs/safety.md) | ターゲット固定、39 ツール読み取り専用許可リスト、権限、C#/iLogic ポリシー、ヘルス |
+| [docs/safety.md](docs/safety.md) | ターゲット固定、40 ツール読み取り専用許可リスト、権限、C#/iLogic ポリシー、ヘルス |
 | [docs/host-ui.md](docs/host-ui.md) | スマート WPF アクティビティ通知、タスクレポート、リボントグル、コマンド履歴 |
 | [docs/workflows.md](docs/workflows.md) | パーツ、Excel 表、iPart、アセンブリ、図面、板金ワークフローとスモークチェック |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker ライフサイクル、ディスパッチ制限、コードモジュール |
 | [docs/benchmarks/README.md](docs/benchmarks/README.md) | 公開ベンチマーク記録と検証範囲 |
 | [CHANGELOG.md](CHANGELOG.md) | バージョン履歴とリリースノート |
+
+問題・フィードバック：<https://bimwright.dev/feedback>
 
 ## bimwright ファミリー
 

@@ -318,4 +318,18 @@ public sealed class ToastContentBuilderTests : IDisposable
     [Fact]
     public void Empty_command_is_named_unknown()
         => Assert.Equal("unknown", Ok("", null).Command);
+
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcdef")]
+    [InlineData("../reports/x", null)]
+    [InlineData("", null)]
+    public void Task_report_carries_only_a_well_formed_saved_report_id(string id, string? expected)
+    {
+        var m = Ok("report_task_result",
+            new JObject { ["task_id"] = "job-1", ["outcome"] = "completed", ["summary"] = "Done", ["report_id"] = id });
+        Assert.Equal(expected, m.ReportId);
+        Assert.Null(Ok("report_task_result",
+            new JObject { ["task_id"] = "job-1", ["outcome"] = "completed", ["summary"] = "Done" }).ReportId);
+    }
 }

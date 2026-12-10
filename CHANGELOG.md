@@ -4,11 +4,49 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.6.0] - Unreleased
+
+First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.
+
+### Toast and agent reports (rvt-mcp parity)
+
+- The activity card takes the rvt-mcp optical glass look: a rounded "island" card with a rim light coloured by the latest result, in a light or dark theme. **Status ▸ Appearance** chooses Auto (follows Inventor's active theme), Light or Dark; **Status ▸ Glass opacity** sets 70-100 % (default 80 %) and previews on the card while the slider moves. Saved as `toastTheme` and `toastOpacity` in `iptmcp.config.json`. A `toastTheme` left in the file by an older version (`auto` / `light` / `dark`) applies again; `BIMWRIGHT_INVENTOR_TOAST_THEME` stays ignored.
+- An agent report (`inventor_report_task_result`) becomes a row of the activity card, titled by its outcome and counted under Success and a new violet **Report** counter; a card that holds a report stays 30 s longer. Clicking a report row opens that report in the new Reports window and leaves the card open. Clicking a counter on the expanded card shows only those calls.
+- The **Bimwright ▸ MCP** ribbon panel is laid out like rvt-mcp's: small buttons with drawn icons (transparent, readable on the light and dark ribbon) in two stacks, Toasts / History / Toast Brand and Reports / Status, instead of five large coloured letter squares.
+- New **Reports** window (ribbon **Bimwright ▸ MCP ▸ Reports**, or a report row on the card), the same window as dwg-mcp and rvt-mcp: reports grouped by day with outcome, time, document and task over the Markdown body and the write calls recorded for each; an **Open document** / **All documents** filter, Wide and Compact views, text size, Copy text and Delete (confirmed). A report saved while it is open appears without a click; its view, size and text size are kept in `iptmcp.config.json` (`reportsWindow`).
+- The server saves the report before it shows the card and passes the saved `report_id` to the add-in. The tool's response is unchanged. An older add-in ignores the id; a report from an older server shows as a plain success row.
+- **Behavior change:** clicking the card body no longer opens History (use the ribbon **History** button); before, a report replaced the card for 8 s and did not count. Dragging the card by its title row is now on by default (`toastDragEnabled: false` turns it off).
+
+### Installer (BW-INSTALL-001)
+
+- The Setup ZIP installer follows the family installer contract, like dwg-mcp and nwd-mcp. New `-Inspect` (report the machine state and the install plan, change nothing) and `-ResultPath <file>` (JSON result, schema `bimwright.install/v1`) with fixed exit codes: 0 ok, 1 error, 2 invalid arguments, 10 Inventor running, 11 blocked, 20 package invalid, 30 no compatible Inventor year, 40 partial, 50 failed and rolled back, 60 needs repair. `-ResultPath` inside the Setup folder is refused with exit 2.
+- New `-Years`: the add-in is installed for each detected Inventor year the package ships (Inventor <year> is found through `HKLM\SOFTWARE\Autodesk\Inventor\RegistryVersion<NN>.0` and counts only when `Inventor.exe` exists). When no Inventor year can be detected every packed year is installed, as before, with a `HOST_YEARS_UNKNOWN` warning. A year already installed is updated with it; a year the package no longer ships is removed (`MANAGED_YEAR_DROPPED`). `PackageContents.xml` lists only the installed years. `install.ps1 -Uninstall -Years <years>` removes only those years.
+- New `-Client <names>` / `-Client all` configures MCP clients (Claude Code, Codex, Grok, Cursor, VS Code and others) with a `.bak` backup and rollback; an entry that starts an older server copy is repointed. Without `-Client` no client config changes, as before. A client named in `-Client` that cannot be configured stops with exit 2 before any change. `-Client claude-desktop` is refused (use the `.mcpb` extension).
+- **Behavior change:** `uninstall.ps1` / `uninstall-all.ps1` never prompt: without `-Yes` they list the plan in the result and exit 2 (before, they asked with `Read-Host`). With `-Yes` they also remove the `ipt-mcp` entry from every MCP client that has one; an entry that cannot be removed gives exit 40 with `UNCONFIGURE_CLIENT`. Inventor running stops them with exit 10. `uninstall.ps1` in the repo now runs `uninstall-all.ps1` like the one in the Setup ZIP (it used to run `install.ps1 -Uninstall`).
+- The package check also rejects files the manifest does not list (exit 20). A failed first install removes the folders it created. A plug-in file that cannot be removed on `-Uninstall` gives exit 40. `-PruneOldServers` keeps a server copy that a client still starts or that is running. The install writes a receipt (`server\current\manifest.json`) so the next run reports the installed version. The Setup ZIP ships `install-contract.ps1`; `manifest.json` adds `packedYears`/`supportedYears`.
+- New `tests/installer/InstallerContract.Tests.ps1` (shared with the other gateways) runs the installer as a real process in an isolated profile on Windows PowerShell 5.1 and PowerShell 7.
+
+### Fixed
 
 - Fix `inventor_send_code` failing on Inventor 2022-2024 (.NET Framework 4.8) with "The type initializer for 'PerTypeValues`1' threw an exception", including with `compile_only`. The add-in ships `System.Runtime.CompilerServices.Unsafe` 6.0.0.0 while `System.Memory` asks for 4.0.4.1, and Inventor applies no binding redirect for it, so the first Roslyn parse failed unless Inventor itself provides 4.0.4.1. The .NET Framework add-ins now load their own copy of Roslyn's dependencies when such a bind fails, if it is the same assembly at the requested version or newer. A failure while loading the script engine now names the assembly that could not be loaded. Inventor 2025-2027 were not affected. Same cause as bimwright/dwg-mcp#37; found while cross-checking it. The v2.5.2 Setup ZIP does not ship the 2022-2024 add-ins (#22), so released users were not exposed yet.
+- `scripts/package-client-setup.ps1` no longer leaves out an Inventor year without failing ([#22](https://github.com/bimwright/ipt-mcp/issues/22)). It used to skip a year with only a warning when that year's interop was missing or its add-in did not build, which is how the v2.5.2 Setup ZIP shipped without the 2022-2024 add-ins. It now checks every requested year's interop before building anything and stops, naming the missing years, instead of writing an incomplete ZIP; a failed add-in build also stops it. The new `-Years` parameter (default 2022-2027) packages only the listed years, for a local build on a machine with fewer Inventor versions. The build-from-source steps in the README and `docs/install.md` now pass `-Years`. `tests/installer/package-setup.Tests.ps1` covers this on Windows PowerShell 5.1 and PowerShell 7.
+- History rows loaded from past sessions keep the journal timestamp exactly: sub-second time and a stored UTC offset were lost when the line was parsed (rvt-mcp parity).
+- MCP Tasks: `tasks/get` waits up to 500 ms for a running task to end, so a quick task returns its result on the first poll instead of after the 10 s poll interval (rvt-mcp parity).
+- `ipt-mcp.log` merges the capabilities a session advertises instead of logging a contradictory line when a later request leaves an extension out (rvt-mcp parity).
+- Fix the upgrade failing (exit 50, rolled back) while an MCP client runs the server from `server\current`: Claude Desktop and other launchers start `ipt-mcp.exe` with that folder as the working directory, and Windows does not let such a folder be renamed. The installer now keeps the folder and swaps its content (a running exe can be renamed), and a rollback swaps it back. The old copy is still reported under "In use" and swept at the next install (IC-HST-03, same fix as nwd-mcp and dwg-mcp).
 
-## [2.5.3] - 2026-12-06
+### Added
+
+- Opt-in MCP Tasks (SEP-2663) for long-running Inventor tools (`inventor_check_interference`, `inventor_export_bodies_sat`, `inventor_export_drawing`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_stl`, `inventor_derive_envelope`, `inventor_generate_ipart_members`). Non-opt-in and `2025-11-25` clients remain synchronous; post-dispatch `tasks/cancel` keeps the task `Working` with an honest warning instead of claiming `Cancelled` while Inventor's STA thread is still executing, and completed results stay available for at least 1 hour (`pollIntervalMs=10000`).
+- Bundled MCP Skills (SEP-2640) and read-only `inventor_get_workflow` fallback tool backed by a single `WorkflowCatalog` source shared with `InventorPrompts` (`change`, `getting_started`, `save`, `typed_tools`).
+- Passive server-side MCP feature logging (`ipt-mcp.log` in the gateway data root): deduplicated session protocol/client/capability handshakes, `prompts/get`, `skills/list` + `skills/get` + `skills/read`, `inventor_get_workflow`, and MCP Tasks opt-in/lifecycle events (with redaction and test isolation).
+
+### Changed
+
+- Update `ModelContextProtocol` from `1.4.2` to `2.4.1` (with `ModelContextProtocol.Extensions.Tasks` and `.Skills` 2.4.1) and `Microsoft.Extensions.Hosting` from `10.0.15` to `10.0.16`, the same versions as rvt-mcp. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+- Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
+
+## 2.5.3 - not published (shipped in 2.6.0)
 
 Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, bounded script result serialization, and typed parameter/document unit inspection.
 
@@ -356,7 +394,7 @@ First public surface of `bimwright/ipt-mcp` — a local MCP gateway that lets Cl
   output and the FLAG comments in `scripts/package-bundle.ps1`).
 - Autodesk Inventor binaries / SDK / interop assemblies are **not** redistributed with this repo.
 
-[2.5.3]: https://github.com/bimwright/ipt-mcp/compare/v2.5.2...v2.5.3
+[2.6.0]: https://github.com/bimwright/ipt-mcp/compare/v2.5.2...v2.6.0
 [2.5.2]: https://github.com/bimwright/ipt-mcp/compare/v2.5.1...v2.5.2
 [2.5.1]: https://github.com/bimwright/ipt-mcp/compare/v0.2.1...v2.5.1
 [0.2.1]: https://github.com/bimwright/ipt-mcp/compare/v0.1.0...v0.2.1

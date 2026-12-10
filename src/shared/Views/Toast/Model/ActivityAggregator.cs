@@ -11,13 +11,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         public ActivitySnapshot(long cardId, bool isStatus, int succeeded, int failed, int images,
             string title, string body, bool latestSuccess, bool hasFailure,
             Func<ActivityStatusText> statusTextProvider = null, string imagePath = null,
-            IReadOnlyList<ToastActivityEntry> recentEntries = null)
+            IReadOnlyList<ToastActivityEntry> recentEntries = null, int reports = 0)
         {
             CardId = cardId;
             IsStatus = isStatus;
             Succeeded = succeeded;
             Failed = failed;
             Images = images;
+            Reports = reports;
             Title = title;
             Body = body;
             LatestSuccess = latestSuccess;
@@ -34,6 +35,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         public int Succeeded { get; }
         public int Failed { get; }
         public int Images { get; }
+        /// <summary>Saved agent reports on this card; each is also counted in <see cref="Succeeded"/>.</summary>
+        public int Reports { get; }
         /// <summary>Activity card: the latest tool. Status card: the status title.</summary>
         public string Title { get; }
         /// <summary>Activity card: the latest result's body. Status card: the status line.</summary>
@@ -95,6 +98,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
     {
         public const int DefaultIdleSeconds = 20;
         public const int ThumbnailHoldSeconds = 5;
+        /// <summary>A card that holds an agent report stays this much longer than the idle setting, so it is seen.</summary>
+        public const int ReportExtraSeconds = 30;
 
         // Pending: counted while the Inventor frame was unusable, shown by FlushIfUsable.
         private enum Phase { None, Pending, Visible, Closing }
@@ -113,6 +118,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private int _succeeded;
         private int _failed;
         private int _images;
+        private int _reports;
         private string _title;
         private string _body;
         private string _imagePath;
@@ -149,10 +155,24 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             get { lock (_gate) return _phase == Phase.Pending; }
         }
 
-        public bool RecordResult(string title, string body, bool success, string imagePath, bool frameUsable,
-            long? durationMs = null)
+        /// <summary>True while any card (activity or status) is currently visible.</summary>
+        public bool HasVisibleCard
         {
-            var entry = new ToastActivityEntry(title, body, success, durationMs, _wallClock());
+            get { lock (_gate) return _phase == Phase.Visible; }
+        }
+
+        /// <summary>True while a status card is currently visible.</summary>
+        public bool IsShowingStatus
+        {
+            get { lock (_gate) return _phase == Phase.Visible && _isStatus; }
+        }
+
+        /// <param name="reportId">The saved agent report this result created (its row opens it); keeps the card open longer.</param>
+        public bool RecordResult(string title, string body, bool success, string imagePath, bool frameUsable,
+            long? durationMs = null, string reportId = null)
+        {
+            var entry = new ToastActivityEntry(title, body, success, durationMs, _wallClock(),
+                isCapture: !string.IsNullOrEmpty(imagePath), reportId: reportId);
             lock (_gate)
             {
                 var activityOpen = !_isStatus && (_phase == Phase.Visible || _phase == Phase.Pending);
@@ -166,6 +186,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                     _succeeded++;
                     if (!string.IsNullOrEmpty(imagePath))
                         _images++;
+                    if (entry.IsReport)
+                        _reports++;
                 }
                 else
                 {
@@ -207,6 +229,35 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 _latestSuccess = true;
                 Rearm();
                 return RequestRender();
+            }
+        }
+
+        /// <summary>Updates an already-visible status card in place (same CardId) and re-arms its timer.</summary>
+        public bool UpdateVisibleStatus(string title, string body, int seconds,
+            Func<ActivityStatusText> statusTextProvider = null)
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible || !_isStatus)
+                    return false;
+                _statusSeconds = seconds > 0 ? seconds : DefaultIdleSeconds;
+                _title = title;
+                _body = body;
+                _statusTextProvider = statusTextProvider;
+                _latestSuccess = true;
+                Rearm();
+                return RequestRender();
+            }
+        }
+
+        /// <summary>Keeps an already-visible card open while the user adjusts live visual settings.</summary>
+        public void RearmVisible()
+        {
+            lock (_gate)
+            {
+                if (_phase != Phase.Visible)
+                    return;
+                Rearm();
             }
         }
 
@@ -361,6 +412,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             _succeeded = 0;
             _failed = 0;
             _images = 0;
+            _reports = 0;
             _recentEntries.Clear();
             _title = null;
             _body = null;
@@ -392,6 +444,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 seconds = _idleSeconds();
                 if (seconds <= 0)
                     seconds = DefaultIdleSeconds;
+                if (_reports > 0)
+                    seconds += ReportExtraSeconds;
             }
             _deadline = _now() + TimeSpan.FromSeconds(seconds);
         }
@@ -432,6 +486,6 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
         private ActivitySnapshot Snapshot() => new ActivitySnapshot(
             _cardId, _isStatus, _succeeded, _failed, _images, _title, _body, _latestSuccess, _hasFailure,
-            _statusTextProvider, _imagePath, _recentEntries.Snapshot());
+            _statusTextProvider, _imagePath, _recentEntries.Snapshot(), _reports);
     }
 }

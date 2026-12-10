@@ -9,9 +9,10 @@ using InvApi = global::Inventor;
 namespace Bimwright.Ipt.Shared.Plugin;
 
 /// <summary>
-/// "Bimwright ▸ MCP" ribbon panel in ZeroDoc/Part/Assembly/Drawing (spike 1a verified these four):
-/// a <b>Toasts</b> toggle (ButtonDefinition.Pressed, no idle polling), a <b>Status</b> dialog,
-/// and a <b>History</b> button showing the session call count (rvt-mcp parity).
+/// "Bimwright ▸ MCP" ribbon panel in ZeroDoc/Part/Assembly/Drawing (spike 1a verified these four), laid out
+/// like rvt-mcp's: small buttons with drawn icons in two stacks, <b>Toasts</b> (ButtonDefinition.Pressed, no idle
+/// polling) / <b>History</b> (the session call count) / <b>Toast Brand</b>, then <b>Reports</b> (saved agent
+/// reports) / <b>Status</b>.
 /// Inventor STA only. Rebuilt when the user resets the ribbon.
 /// </summary>
 internal sealed class BimwrightRibbon
@@ -23,6 +24,7 @@ internal sealed class BimwrightRibbon
     private const string StatusId = "Bimwright_Ipt_Status";
     private const string BrandId = "Bimwright_Ipt_ToastBrand";
     private const string HistoryId = "Bimwright_Ipt_History";
+    private const string ReportsId = "Bimwright_Ipt_Reports";
 
     private readonly InvApi.Application _app;
     private readonly string _clientId;
@@ -39,7 +41,10 @@ internal sealed class BimwrightRibbon
     private readonly Func<int, bool>? _saveIdleSeconds;
     private readonly Func<bool>? _isPaused;
     private readonly Func<bool, bool>? _setPaused;
+    private readonly Action? _onReports;
+    private readonly ToastAppearanceControls? _appearance;
     private InvApi.ButtonDefinition? _brand;
+    private InvApi.ButtonDefinition? _reports;
     private InvApi.ButtonDefinition? _toggle;
     private InvApi.ButtonDefinition? _status;
     private InvApi.ButtonDefinition? _history;
@@ -53,7 +58,8 @@ internal sealed class BimwrightRibbon
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions>? position = null,
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? savePosition = null,
         Func<int>? idleSeconds = null, Func<int, bool>? saveIdleSeconds = null,
-        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null)
+        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null,
+        Action? onReports = null, ToastAppearanceControls? appearance = null)
     {
         _app = app;
         _clientId = clientId;
@@ -70,6 +76,8 @@ internal sealed class BimwrightRibbon
         _saveIdleSeconds = saveIdleSeconds;
         _isPaused = isPaused;
         _setPaused = setPaused;
+        _onReports = onReports;
+        _appearance = appearance;
     }
 
     /// <summary>Idempotent: also used after a ribbon reset.</summary>
@@ -81,8 +89,8 @@ internal sealed class BimwrightRibbon
             _toggle = Existing(defs, ToggleId) ?? defs.AddButtonDefinition(
                 "Toasts", ToggleId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
                 "Show or hide Bimwright MCP activity toasts",
-                "One activity card counts Success, Failed and Capture results. Click it to open History.",
-                RibbonIcons.Letter('T', 16, Color.SteelBlue), RibbonIcons.Letter('T', 32, Color.SteelBlue),
+                "One activity card counts Success, Failed, Capture and Report results. A report row opens that report.",
+                RibbonIcons.Picture(RibbonIconArt.Toasts, 16), RibbonIcons.Picture(RibbonIconArt.Toasts, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _toggle.OnExecute += OnToggle;
         }
@@ -92,7 +100,7 @@ internal sealed class BimwrightRibbon
                 "Toast Brand", BrandId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
                 "Show the toast wordmark on hover",
                 "Off by default; the choice is remembered after Inventor restarts. Disabled while toasts are off. A real hover reveals the BIMwright wordmark; the card title (ipt-mcp, the Inventor year, and the latest agent; PID on hover) stays visible either way.",
-                RibbonIcons.Letter('B', 16, Color.SeaGreen), RibbonIcons.Letter('B', 32, Color.SeaGreen),
+                RibbonIcons.Picture(RibbonIconArt.Brand, 16), RibbonIcons.Picture(RibbonIconArt.Brand, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _brand.OnExecute += OnBrand;
         }
@@ -104,9 +112,19 @@ internal sealed class BimwrightRibbon
                 "Status", StatusId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
                 "Bimwright MCP status",
                 "Target, transport, send_code / read-only gates, toast settings and privacy notes.",
-                RibbonIcons.Letter('S', 16, Color.SeaGreen), RibbonIcons.Letter('S', 32, Color.SeaGreen),
+                RibbonIcons.Picture(RibbonIconArt.Status, 16), RibbonIcons.Picture(RibbonIconArt.Status, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _status.OnExecute += OnStatus;
+        }
+        if (_reports == null && _onReports != null)
+        {
+            _reports = Existing(defs, ReportsId) ?? defs.AddButtonDefinition(
+                "Reports", ReportsId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                "Saved agent reports",
+                "The reports agents saved with inventor_report_task_result, newest first: outcome, summary, detail and the writes recorded for each.",
+                RibbonIcons.Picture(RibbonIconArt.Reports, 16), RibbonIcons.Picture(RibbonIconArt.Reports, 32),
+                InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
+            _reports.OnExecute += OnReports;
         }
         // History caption carries the live count ("History (N)"). Inventor DisplayName is
         // creation-time only, so the definition is (re)made with the current count baked in.
@@ -125,10 +143,12 @@ internal sealed class BimwrightRibbon
                 var panel = FindPanel(tab.RibbonPanels, PanelId + "_" + name) ?? tab.RibbonPanels.Add("MCP", PanelId + "_" + name, _clientId, "", false);
                 if (panel.CommandControls.Count == 0)
                 {
-                    panel.CommandControls.AddButton(_toggle, true, true, "", false);
-                    panel.CommandControls.AddButton(_status, true, true, "", false);
+                    // Small buttons stack three to a column: Toasts / History / Toast Brand, then Reports / Status.
+                    panel.CommandControls.AddButton(_toggle, false, true, "", false);
+                    _historyControls.Add(panel.CommandControls.AddButton(_history, false, true, "", false));
                     panel.CommandControls.AddButton(_brand, false, true, "", false);
-                    _historyControls.Add(panel.CommandControls.AddButton(_history, true, true, "", false));
+                    if (_reports != null) panel.CommandControls.AddButton(_reports, false, true, "", false);
+                    panel.CommandControls.AddButton(_status, false, true, "", false);
                 }
             }
             catch
@@ -155,7 +175,9 @@ internal sealed class BimwrightRibbon
         try { if (_status != null) { _status.OnExecute -= OnStatus; _status.Delete(); } } catch { }
         try { if (_history != null) { _history.OnExecute -= OnHistory; _history.Delete(); } } catch { }
         try { if (_brand != null) { _brand.OnExecute -= OnBrand; _brand.Delete(); } } catch { }
+        try { if (_reports != null) { _reports.OnExecute -= OnReports; _reports.Delete(); } } catch { }
         _brand = null;
+        _reports = null;
         _toggle = null;
         _status = null;
         _history = null;
@@ -199,7 +221,7 @@ internal sealed class BimwrightRibbon
         try
         {
             using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
-                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused);
+                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance);
             dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
         }
         catch { }
@@ -224,13 +246,19 @@ internal sealed class BimwrightRibbon
                 {
                     var tab = FindTab(_app.UserInterfaceManager.Ribbons[name].RibbonTabs, TabId + "_" + name);
                     var panel = tab == null ? null : FindPanel(tab.RibbonPanels, PanelId + "_" + name);
-                    if (panel != null)
-                        _historyControls.Add(panel.CommandControls.AddButton(_history, true, true, "", false));
+                    if (panel != null) _historyControls.Add(AddHistoryAfterToasts(panel));
                 }
                 catch { }
             }
         }
         catch { }
+    }
+
+    /// <summary>The recreated History button goes back to its place in the stack, right after Toasts.</summary>
+    private InvApi.CommandControl AddHistoryAfterToasts(InvApi.RibbonPanel panel)
+    {
+        try { return panel.CommandControls.AddButton(_history, false, true, ToggleId, false); }
+        catch { return panel.CommandControls.AddButton(_history, false, true, "", false); }
     }
 
     private static string HistoryCaption(int count) => count > 0 ? $"History ({count})" : "History";
@@ -248,7 +276,7 @@ internal sealed class BimwrightRibbon
             caption, HistoryId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
             "MCP command history",
             "Every MCP command run in this Inventor session — tool, parameters, result, status, duration.",
-            RibbonIcons.Letter('H', 16, Color.MediumPurple), RibbonIcons.Letter('H', 32, Color.MediumPurple),
+            RibbonIcons.Picture(RibbonIconArt.History, 16), RibbonIcons.Picture(RibbonIconArt.History, 32),
             InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
         _history.OnExecute += OnHistory;
     }
@@ -256,6 +284,11 @@ internal sealed class BimwrightRibbon
     private void OnHistory(InvApi.NameValueMap context)
     {
         try { _onHistory(); } catch { }
+    }
+
+    private void OnReports(InvApi.NameValueMap context)
+    {
+        try { _onReports?.Invoke(); } catch { }
     }
 
     private void OnResetRibbonInterface(InvApi.NameValueMap context)
@@ -291,7 +324,7 @@ internal sealed class BimwrightRibbon
 
 /// <summary>
 /// Ribbon icons as OLE IPictureDisp via OleCreatePictureIndirect (spike 1a: the same code renders on
-/// net48 / net8 / net10, with no WinForms helper subclass).
+/// net48 / net8 / net10, with no WinForms helper subclass). An icon picture keeps the artwork's transparency.
 /// </summary>
 internal static class RibbonIcons
 {
@@ -300,8 +333,8 @@ internal static class RibbonIcons
     {
         public int cbSizeOfStruct;
         public int picType;
-        public IntPtr hbitmap;
-        public IntPtr hpal;
+        public IntPtr handle;                 // PICTYPE_ICON: the HICON
+        public IntPtr unused;
     }
 
     [DllImport("oleaut32.dll", PreserveSig = false)]
@@ -310,23 +343,14 @@ internal static class RibbonIcons
 
     private static Guid _iidPictureDisp = new("7BF80981-BF32-101A-8BBB-00AA00300CAB");
 
-    public static object Letter(char letter, int size, Color background)
+    public static object Picture(Func<int, Bitmap> art, int size)
     {
-        using var bmp = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(bmp))
-        using (var fill = new SolidBrush(background))
-        using (var font = new Font("Segoe UI", size * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        {
-            g.FillRectangle(fill, 0, 0, size, size);
-            g.DrawString(letter.ToString(), font, Brushes.White, new RectangleF(0, 0, size, size), format);
-        }
+        using var bitmap = art(size);
         var desc = new PICTDESC
         {
             cbSizeOfStruct = Marshal.SizeOf(typeof(PICTDESC)),
-            picType = 1,                      // PICTYPE_BITMAP
-            hbitmap = bmp.GetHbitmap(),       // a copy: the picture owns it (fOwn = true)
-            hpal = IntPtr.Zero,
+            picType = 3,                      // PICTYPE_ICON
+            handle = bitmap.GetHicon(),       // the picture owns it (fOwn = true)
         };
         OleCreatePictureIndirect(ref desc, ref _iidPictureDisp, true, out var pic);
         return pic;

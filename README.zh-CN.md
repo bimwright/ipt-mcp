@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持的版本"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#工具"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP 150 tools" /></a>
+  <a href="#工具"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP 151 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | 宿主应用 | Autodesk Inventor 2022-2027 (Windows) |
 | 架构 | .NET 10 MCP stdio 服务器 + 按年份编译的进程内 Inventor 插件（STA 线程调度） |
 | 本地传输 | Loopback TCP (2022-2024) 与 Named Pipe (2025-2027)，会话令牌认证 |
-| 工具范围 | 19 个工具集共 150 个类型化工具（`--disable-send-code` 下 144 个），含 C# 脚本与 ToolBaker |
-| 安全控制 | `--read-only` 模式（39 个只读工具）、显式 PID 与文档锁定、输出预算与检查点 |
+| 工具范围 | 19 个工具集共 151 个类型化工具（`--disable-send-code` 下 145 个），含 C# 脚本与 ToolBaker |
+| 安全控制 | `--read-only` 模式（40 个只读工具）、显式 PID 与文档锁定、输出预算与检查点 |
 | MCP 协议 | MCP stdio（Tools、Prompts、显式权限注解、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或在装有 Inventor Interop 的机器上打包插件并运行 `install.ps1`：
+3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或在装有 Inventor Interop 的机器上打包插件（用 `-Years` 指定该机器已安装的 Inventor 年份）并运行 `install.ps1`：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
@@ -131,7 +131,7 @@ Autodesk Inventor .NET API (2022-2027)
 
 | 工具集 | 默认启用 | 只读数 | 总数 | 示例 |
 |---|---:|---:|---:|---|
-| `meta` | 是 | 2 | 3 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target` |
+| `meta` | 是 | 3 | 4 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target`, `inventor_get_workflow` |
 | `query` | 是 | 12 | 12 | `inventor_health`, `inventor_get_document_state`, `inventor_list_bodies`, `inventor_probe_brep` |
 | `document` | 是 | 0 | 12 | `inventor_new_part`, `inventor_open_document`, `inventor_save_document`, `inventor_save_checkpoint` |
 | `parameters` | 是 | 3 | 7 | `inventor_list_parameters`, `inventor_set_parameter`, `inventor_link_excel_table`, `inventor_reload_excel_table` |
@@ -151,16 +151,16 @@ Autodesk Inventor .NET API (2022-2027)
 | `toolbaker` | 是 | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | 是 | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-默认启动（`--toolsets all`）暴露 **150 个工具**（`--disable-send-code` 下 **144 个**；`--read-only` 下 **39 个**）。可使用 `--toolsets <csv>` 按需裁剪。
-完整 150 工具目录：[docs/tools.md](docs/tools.md)。基准测试：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
+默认启动（`--toolsets all`）暴露 **151 个工具**（`--disable-send-code` 下 **145 个**；`--read-only` 下 **40 个**）。可使用 `--toolsets <csv>` 按需裁剪。
+完整 151 工具目录：[docs/tools.md](docs/tools.md)。基准测试：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
 
 ## 安全与权限
 
 - 仅限本地回环通信，使用每会话随机令牌认证（MCP meta 工具永不返回令牌）。
 - 写入前必须显式确认 PID 与当前活动文档（`inventor_switch_target(target="pid:<n>", verify=true)`）。
-- `--read-only` 在注册阶段即移除所有写入和代码执行工具，仅保留 39 个只读工具。
+- `--read-only` 在注册阶段即移除所有写入和代码执行工具，仅保留 40 个只读工具。
 - `inventor_send_code` 与 iLogic 源码编写受 `--disable-send-code` 及宿主开关 `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1` 控制。
-- 切勿批准宽泛的 `mcp__ipt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经过测试验证的 39 工具只读白名单。
+- 切勿批准宽泛的 `mcp__ipt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经过测试验证的 40 工具只读白名单。
 - 详细安全策略、自动模式、ToolBaker、响应预算与可选日志：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md) | [docs/toolbaker.md](docs/toolbaker.md)。
 
 ## 文档
@@ -171,14 +171,16 @@ Autodesk Inventor .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI Agent 安装、更新验证与运行规则 |
 | [docs/install.md](docs/install.md) | Setup ZIP、校验和、升级、卸载与源码构建 |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 配置 |
-| [docs/tools.md](docs/tools.md) | 全部 150 个 MCP 工具目录、文档定位、选择器与对话框策略 |
+| [docs/tools.md](docs/tools.md) | 全部 151 个 MCP 工具目录、文档定位、选择器与对话框策略 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、输出预算、溢出文件与调用日志 |
-| [docs/safety.md](docs/safety.md) | 目标锁定、39 工具只读白名单、权限、C#/iLogic 策略与健康检查 |
+| [docs/safety.md](docs/safety.md) | 目标锁定、40 工具只读白名单、权限、C#/iLogic 策略与健康检查 |
 | [docs/host-ui.md](docs/host-ui.md) | 智能 WPF 活动卡片、任务报告、Ribbon 开关与命令历史 |
 | [docs/workflows.md](docs/workflows.md) | 零件、Excel 表、iPart、装配体、工程图、钣金工作流与冒烟清单 |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker 生命周期、调度策略与代码模块 |
 | [docs/benchmarks/README.md](docs/benchmarks/README.md) | 公开基准测试记录与验证范围 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史与发布说明 |
+
+问题或反馈：<https://bimwright.dev/feedback>
 
 ## bimwright 家族
 

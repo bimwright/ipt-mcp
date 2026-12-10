@@ -91,8 +91,19 @@ public static class ToastVisibility
         => ShouldCreate(appVisible, mainHwnd) && live.Exists && live.Visible;
 }
 
-/// <summary>What the toast thread knows about Inventor. Read on the Inventor STA after each command.</summary>
-public sealed record InventorUiSnapshot(bool AppVisible, long MainHwnd, long ViewHwnd)
+/// <summary>
+/// What the toast thread knows about Inventor. Read on the Inventor STA after each command, so the toast thread
+/// never calls Inventor COM. <paramref name="IsDarkTheme"/> is Inventor's UI theme, for the "auto" glass.
+/// </summary>
+public sealed record InventorUiSnapshot(bool AppVisible, long MainHwnd, long ViewHwnd, bool IsDarkTheme = false)
 {
     public static readonly InventorUiSnapshot Empty = new(false, 0, 0);
+}
+
+/// <summary>Host-free reading of Inventor's <c>ThemeManager.ActiveTheme.Name</c>.</summary>
+public static class InventorThemeName
+{
+    /// <summary>True for Inventor's dark theme ("DarkTheme"); light, unknown or missing names are light.</summary>
+    public static bool IsDark(string? name)
+        => name != null && name.IndexOf("dark", System.StringComparison.OrdinalIgnoreCase) >= 0;
 }

@@ -18,7 +18,7 @@ internal sealed class ToastHost
     private readonly Dispatcher _dispatcher;
     private readonly ActivityAggregator _activity;
     private readonly string _identity;
-    private readonly Action _openHistory;
+    private readonly Action<string> _openReport;
     private readonly Func<InventorUiSnapshot, bool> _usable;
     private readonly Func<bool>? _motion;
     private readonly Func<bool>? _isPaused;
@@ -27,20 +27,22 @@ internal sealed class ToastHost
     private DispatcherTimer? _track;
     private volatile bool _showBranding;
     private volatile string? _agentName;
+    private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
+    private volatile string _toastTheme = PreferenceValues.DefaultToastTheme;
     private volatile ToastPositionOptions _position = new();
     private Action<ToastPositionOptions>? _positionChanged;
     private volatile InventorUiSnapshot _ui;
     private int _stopped;
 
     public ToastHost(InventorUiSnapshot ui, ActivityAggregator activity, string identity,
-        Action openHistory, bool showBranding = false, Func<InventorUiSnapshot, bool>? usable = null,
+        Action<string> openReport, bool showBranding = false, Func<InventorUiSnapshot, bool>? usable = null,
         Func<bool>? motion = null, string? agentName = null,
         Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null)
     {
         _ui = ui;
         _activity = activity;
         _identity = identity;
-        _openHistory = openHistory;
+        _openReport = openReport;
         _showBranding = showBranding;
         _usable = usable ?? FrameUsable;
         _motion = motion;
@@ -58,14 +60,16 @@ internal sealed class ToastHost
                 dispatcher.UnhandledException += (_, e) => e.Handled = true;
                 _manager = new McpToastManager(dispatcher, _activity,
                     isFrameUsable: () => _usable(_ui),
-                    onClick: OnClick,
+                    onOpenReport: OnOpenReport,
                     showBranding: () => _showBranding,
                     instanceIdentity: IdentityTitle,
                     motionEnabled: _motion,
                     positionOptions: () => _position,
                     positionChanged: value => { _position = value; _positionChanged?.Invoke(value); },
                     isPaused: _isPaused,
-                    setPaused: _setPaused);
+                    setPaused: _setPaused,
+                    glassOpacity: () => _glassOpacity,
+                    darkTheme: IsDarkGlass);
                 _track = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
                     { Interval = TimeSpan.FromMilliseconds(100) };
                 _track.Tick += (_, _) => Track();
@@ -105,6 +109,27 @@ internal sealed class ToastHost
         Post(() => _manager?.ApplyPosition());
     }
     public void RequestRender() => Post(Render);
+
+    /// <summary>Glass opacity in percent (70-100, step 2).</summary>
+    public int GlassOpacity => _glassOpacity;
+
+    public void SetGlassOpacity(int percent)
+    {
+        _glassOpacity = PreferenceValues.ToastOpacityPercent(percent);
+        Post(() => _manager?.ApplyGlassOpacity());
+    }
+
+    /// <summary>"auto" (follows the Inventor theme in the latest snapshot), "light" or "dark".</summary>
+    public string ToastTheme => _toastTheme;
+
+    public void SetToastTheme(string theme)
+    {
+        _toastTheme = PreferenceValues.ToastTheme(theme);
+        Post(() => _manager?.ApplyDarkTheme());
+    }
+
+    // The Inventor theme comes from the STA snapshot; this thread never calls Inventor COM.
+    private bool IsDarkGlass() => PreferenceValues.ResolveToastDark(_toastTheme, _ui.IsDarkTheme);
     public void SetShowBranding(bool show)
     {
         _showBranding = show;
@@ -176,9 +201,10 @@ internal sealed class ToastHost
         else _track?.Stop();
     }
 
-    private void OnClick(long id)
+    /// <summary>A report row of the expanded card was clicked; the card body itself opens nothing.</summary>
+    private void OnOpenReport(string reportId)
     {
-        try { _openHistory(); } catch { }
+        try { _openReport(reportId); } catch { }
     }
 
     private void CloseWindow()

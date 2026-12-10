@@ -7,16 +7,28 @@ using Bimwright.Ipt.Shared.Views.Toast;
 
 namespace Bimwright.Ipt.Shared.Plugin;
 
-/// <summary>Status and toast preferences. Position and pause apply immediately; duration needs Apply.</summary>
+/// <summary>
+/// Glass appearance for the Status dialog (rvt-mcp #129 parity): the theme is applied and saved on change; the
+/// opacity previews live while the slider moves and is saved on release.
+/// </summary>
+internal sealed record ToastAppearanceControls(
+    Func<string> ReadTheme,
+    Func<string, bool> SaveTheme,
+    Func<int> ReadOpacity,
+    Action<int> PreviewOpacity,
+    Func<int, bool> SaveOpacity);
+
+/// <summary>Status and toast preferences. Position, appearance and pause apply immediately; duration needs Apply.</summary>
 internal sealed class ToastPositionForm : Form
 {
     public ToastPositionForm(string status, Func<ToastPositionOptions>? read,
         Func<ToastPositionOptions, bool>? save, Func<int>? readIdleSeconds = null,
         Func<int, bool>? saveIdleSeconds = null, Func<bool>? readToastEnabled = null,
-        Func<bool>? readPaused = null, Func<bool, bool>? setPaused = null)
+        Func<bool>? readPaused = null, Func<bool, bool>? setPaused = null,
+        ToastAppearanceControls? appearance = null)
     {
         Text = "Bimwright Inventor MCP";
-        Size = new Size(540, 500);
+        Size = new Size(540, 620);
         MinimumSize = new Size(420, 340);
         StartPosition = FormStartPosition.CenterParent;
         var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
@@ -49,6 +61,8 @@ internal sealed class ToastPositionForm : Form
         panel.Controls.Add(drag);
         panel.Controls.Add(reset);
         panel.Controls.Add(feedback);
+
+        if (appearance != null) AddAppearance(panel, appearance);
 
         var savedIdle = ToastConfigStore.NormalizeIdleSeconds(readIdleSeconds?.Invoke() ?? ToastConfigStore.DefaultIdleSeconds);
         var idle = new ComboBox { Name = "ToastIdleSeconds", DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
@@ -137,10 +151,63 @@ internal sealed class ToastPositionForm : Form
 
         FormClosing += (_, e) =>
         {
+            _commitOpacity?.Invoke();
             if ((int)idle.SelectedItem != savedIdle)
                 e.Cancel = MessageBox.Show(this, "Discard the unapplied toast duration change?", Text,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
         };
+    }
+
+    private Action? _commitOpacity;
+
+    private static readonly string[] Themes =
+    {
+        PreferenceValues.ToastThemeAuto, PreferenceValues.ToastThemeLight, PreferenceValues.ToastThemeDark,
+    };
+
+    private void AddAppearance(FlowLayoutPanel panel, ToastAppearanceControls appearance)
+    {
+        var error = new Label { Name = "ToastAppearanceError", AutoSize = true, MaximumSize = new Size(475, 0), ForeColor = Color.Firebrick };
+        var theme = new ComboBox { Name = "ToastTheme", DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        foreach (var value in Themes) theme.Items.Add(L.T("settings.toast.theme." + value));
+        theme.SelectedIndex = Math.Max(0, Array.IndexOf(Themes, PreferenceValues.ToastTheme(appearance.ReadTheme())));
+        theme.SelectedIndexChanged += (_, _) =>
+            error.Text = appearance.SaveTheme(Themes[theme.SelectedIndex]) ? "" : L.T("toast.status.saveFailed");
+
+        // 35..50 ticks x 2 = 70..100 % in the 2 % step the card uses.
+        var saved = PreferenceValues.ToastOpacityPercent(appearance.ReadOpacity());
+        var opacity = new TrackBar
+        {
+            Name = "ToastOpacity", Minimum = PreferenceValues.MinToastOpacityPercent / 2, Maximum = PreferenceValues.MaxToastOpacityPercent / 2,
+            SmallChange = 1, LargeChange = 5, TickFrequency = 5, Width = 260, Value = saved / 2,
+        };
+        var opacityValue = new Label { Name = "ToastOpacityValue", AutoSize = true, Text = saved + "%", Margin = new Padding(3, 14, 3, 3) };
+        opacity.ValueChanged += (_, _) =>
+        {
+            opacityValue.Text = opacity.Value * 2 + "%";
+            appearance.PreviewOpacity(opacity.Value * 2);
+        };
+        _commitOpacity = () =>
+        {
+            var percent = opacity.Value * 2;
+            if (percent == saved) return;
+            if (appearance.SaveOpacity(percent)) { saved = percent; error.Text = ""; }
+            else error.Text = L.T("toast.status.saveFailed");
+        };
+        opacity.MouseUp += (_, _) => _commitOpacity();
+        opacity.KeyUp += (_, _) => _commitOpacity();
+        opacity.Leave += (_, _) => _commitOpacity();
+
+        panel.Controls.Add(new Label { Text = L.T("settings.toast.theme"), AutoSize = true, Margin = new Padding(3, 16, 3, 4) });
+        panel.Controls.Add(theme);
+        panel.Controls.Add(new Label { Text = L.T("settings.toast.theme.help"), AutoSize = true, MaximumSize = new Size(475, 0) });
+        panel.Controls.Add(new Label { Text = L.T("settings.toast.opacity"), AutoSize = true, Margin = new Padding(3, 12, 3, 0) });
+        var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
+        row.Controls.Add(opacity);
+        row.Controls.Add(opacityValue);
+        panel.Controls.Add(row);
+        panel.Controls.Add(new Label { Text = L.T("settings.toast.opacity.help"), AutoSize = true, MaximumSize = new Size(475, 0) });
+        panel.Controls.Add(error);
     }
 }
 #endif

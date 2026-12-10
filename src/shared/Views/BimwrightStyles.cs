@@ -12,9 +12,14 @@ namespace Bimwright.Ipt.Shared.Views
     internal static class BimwrightStyles
     {
         public const string ToolbarButtonKey = "BimToolbarButton";
+
+        /// <summary>Square icon button (Segoe MDL2 glyph) used by the Reports window.</summary>
+        public const string IconButtonKey = "BimIconButton";
         public const string PrimaryButtonKey = "BimPrimaryButton";
 
-        private static ResourceDictionary? _dictionary;
+        // Styles belong to the UI thread that made them: one cache per thread (the history thread is made again
+        // when the add-in is reloaded in the same Inventor session).
+        [System.ThreadStatic] private static ResourceDictionary? _dictionary;
 
         public static ResourceDictionary Dictionary => _dictionary ??= Parse();
 
@@ -138,6 +143,15 @@ namespace Bimwright.Ipt.Shared.Views
     </Style>
 
     <!-- Toolbar button: compact variant -->
+    <Style x:Key=""BimIconButton"" TargetType=""{x:Type Button}"" BasedOn=""{StaticResource {x:Type Button}}"">
+        <Setter Property=""Width"" Value=""28""/>
+        <Setter Property=""MinWidth"" Value=""28""/>
+        <Setter Property=""Height"" Value=""28""/>
+        <Setter Property=""Padding"" Value=""0""/>
+        <Setter Property=""FontFamily"" Value=""Segoe MDL2 Assets""/>
+        <Setter Property=""FontSize"" Value=""13""/>
+    </Style>
+
     <Style x:Key=""BimToolbarButton"" TargetType=""{x:Type Button}"" BasedOn=""{StaticResource {x:Type Button}}"">
         <Setter Property=""MinWidth"" Value=""0""/>
         <Setter Property=""Padding"" Value=""8,3""/>

@@ -5,16 +5,22 @@ namespace Bimwright.Ipt.Toast.Tests;
 
 /// <summary>
 /// The card state machine as ipt-mcp drives it: rvt-mcp's <see cref="ActivityAggregator"/> plus the ipt-only
-/// <c>Record(ToastModel)</c> / <c>ShowResult</c> additions. Time is injected, so no test waits.
+/// <c>Record(ToastModel)</c> addition. Time is injected, so no test waits.
 /// </summary>
 public sealed class ToastActivityTests
 {
     private static ToastModel Result(bool success = true, string? image = null, string command = "extrude") =>
         new(command, "Extrude", "Feature", "Result", "", image, ToolActivityKind.Write, success, 12);
 
-    private static ToastModel TaskReport(string outcome) => ToastContentBuilder.Build(new ToastEvent(
+    private const string SavedReportId = "0123456789abcdef0123456789abcdef";
+
+    // The server saves first and names the saved report (report_id); an older server sends none.
+    private static ToastModel TaskReport(string outcome, string? reportId = SavedReportId) => ToastContentBuilder.Build(new ToastEvent(
         "report_task_result", true,
-        JObject.FromObject(new { task_id = "job-1", outcome, summary = "Checked result" }), null, null, 0, true));
+        reportId == null
+            ? JObject.FromObject(new { task_id = "job-1", outcome, summary = "Checked result" })
+            : JObject.FromObject(new { task_id = "job-1", outcome, summary = "Checked result", report_id = reportId }),
+        null, null, 0, true));
 
     private sealed class Clock
     {
@@ -92,7 +98,7 @@ public sealed class ToastActivityTests
         var open = Card(activity);
         Assert.False(open.IsStatus);
         Assert.Equal(1, open.Succeeded);
-        Assert.False(activity.ShowConnectionStatus("Agent connected", "Ready", 6));
+        Assert.False(activity.ShowStatus("Agent connected", "Ready", 6));
         Assert.Equal(open.CardId, Card(activity).CardId);
     }
 
@@ -100,9 +106,9 @@ public sealed class ToastActivityTests
     public void Connection_status_may_replace_an_earlier_status_and_a_finished_report()
     {
         var activity = new Clock().Activity();
-        Assert.True(activity.ShowConnectionStatus("Agent connected", "one", 6));
+        Assert.True(activity.ShowStatus("Agent connected", "one", 6));
         var first = Card(activity);
-        Assert.True(activity.ShowConnectionStatus("Agent connected", "two", 6));
+        Assert.True(activity.ShowStatus("Agent connected", "two", 6));
         Assert.NotEqual(first.CardId, Card(activity).CardId);
 
         activity.Record(TaskReport("completed"), true);
@@ -110,7 +116,7 @@ public sealed class ToastActivityTests
         activity.Dismiss(report.CardId);
         activity.TakeRender();
         activity.CardClosed(report.CardId);
-        Assert.True(activity.ShowConnectionStatus("Agent connected", "three", 6));
+        Assert.True(activity.ShowStatus("Agent connected", "three", 6));
         Assert.Equal("three", Card(activity).Body);
     }
 
@@ -237,11 +243,13 @@ public sealed class ToastActivityTests
         Assert.Equal(ActivityCardPhase.Hidden, activity.TakeRender().Phase);
     }
 
+    // rvt-mcp parity (#129): an agent report is a row of the activity card, counted under Success and Report,
+    // and its row opens the saved report. Its title still names the agent's outcome.
     [Theory]
-    [InlineData("completed", true)]
-    [InlineData("failed", false)]
-    [InlineData("cancelled", true)]
-    public void Explicit_task_report_replaces_activity_without_inflating_counts(string outcome, bool success)
+    [InlineData("completed", "Task completed")]
+    [InlineData("failed", "Task failed")]
+    [InlineData("cancelled", "Task cancelled")]
+    public void Task_report_joins_the_card_as_a_report_row_that_opens_the_saved_report(string outcome, string title)
     {
         var activity = new Clock().Activity();
         activity.Record(Result(false), true);
@@ -249,42 +257,38 @@ public sealed class ToastActivityTests
         Assert.Equal(ActivityCardPhase.Hidden, activity.TakeRender().Phase);   // parked until the frame is usable
         Assert.True(activity.FlushIfUsable(true));
         var card = Card(activity);
-        Assert.True(card.IsStatus);
-        Assert.Equal(success, card.LatestSuccess);
-        Assert.Equal(!success, card.HasFailure);
-        Assert.Equal("Agent reported · Checked result · job-1", card.Body);
-        Assert.Equal(0, card.Succeeded);
-        Assert.False(activity.ShowConnectionStatus("Agent connected", "Ready", 6));   // never covers a report
-        activity.Record(Result(), true);
-        Assert.Equal(1, Card(activity).Succeeded);
+        Assert.False(card.IsStatus);
+        Assert.Equal((1, 1, 1), (card.Succeeded, card.Failed, card.Reports));
+        var row = card.RecentEntries[card.RecentEntries.Count - 1];
+        Assert.True(row.IsReport);
+        Assert.Equal(SavedReportId, row.ReportId);
+        Assert.Equal(title, row.Title);
+        Assert.Contains("Checked result", row.Body);
+        Assert.False(activity.ShowStatus("Agent connected", "Ready", 6));   // a status never covers the open card
     }
 
     [Fact]
-    public void Task_report_replaces_an_open_activity_card_even_when_the_frame_is_usable()
+    public void Task_report_from_a_server_that_names_no_report_is_a_plain_success_row()
     {
         var activity = new Clock().Activity();
-        activity.Record(Result(), true);
-        var activityId = Card(activity).CardId;
-        activity.Record(TaskReport("completed"), true);
-        var report = Card(activity);
-        Assert.NotEqual(activityId, report.CardId);
-        Assert.True(report.IsStatus);
-        Assert.Equal("Task completed", report.Title);
+        activity.Record(TaskReport("completed", reportId: null), true);
+        var card = Card(activity);
+        Assert.Equal((1, 0), (card.Succeeded, card.Reports));
+        Assert.False(card.RecentEntries[0].IsReport);
     }
 
     [Fact]
-    public void Task_report_keeps_its_own_eight_second_lifetime_after_a_park()
+    public void A_card_holding_a_report_stays_thirty_seconds_longer_than_the_idle_setting()
     {
         var clock = new Clock();
         var activity = clock.Activity();
-        activity.Record(TaskReport("completed"), false);
+        activity.Record(TaskReport("completed"), true);
         activity.TakeRender();
-        clock.Advance(100);
-        Assert.True(activity.FlushIfUsable(true));
-        activity.TakeRender();
-        clock.Advance(7);
+        clock.Advance(ActivityAggregator.DefaultIdleSeconds + ActivityAggregator.ReportExtraSeconds - 1);
+        Assert.False(activity.Tick(true));
         Assert.Equal(ActivityCardPhase.Visible, activity.TakeRender().Phase);
         clock.Advance(1);
+        Assert.True(activity.Tick(true));
         Assert.Equal(ActivityCardPhase.Closing, activity.TakeRender().Phase);
     }
 

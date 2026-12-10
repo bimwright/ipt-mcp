@@ -37,6 +37,9 @@ public sealed record ToastModel(
 
     /// <summary>The agent-reported outcome (completed, failed, cancelled); null for tool results.</summary>
     public string? Outcome { get; init; }
+
+    /// <summary>The saved report the server named (32 hex digits); its card row opens it. Null when unknown.</summary>
+    public string? ReportId { get; init; }
 }
 
 /// <summary>Turns an Inventor command result into toast copy. Cheap: never serializes large payloads.</summary>
@@ -59,7 +62,7 @@ public static class ToastContentBuilder
             return new ToastModel(command, title, "MCP · Task",
                 Truncate(FirstLine(Str(data, "summary")) ?? "Agent reported a result", SummaryMax),
                 Truncate("Agent reported · " + taskId, DetailMax), null,
-                ToolActivityKind.Read, outcome != "failed", 0) { TaskId = taskId, Outcome = outcome };
+                ToolActivityKind.Read, outcome != "failed", 0) { TaskId = taskId, Outcome = outcome, ReportId = SavedReportId(data) };
         }
         var softError = SoftError(command, data);
         var success = e.Ok && softError == null;
@@ -88,6 +91,10 @@ public static class ToastContentBuilder
             success,
             e.DurationMs);
     }
+
+    /// <summary>A server-saved report id ("N" format GUID, as the report store names files); anything else is null.</summary>
+    private static string? SavedReportId(JObject? data)
+        => Str(data, "report_id") is { } id && id.Length == 32 && Guid.TryParseExact(id, "N", out _) ? id.ToLowerInvariant() : null;
 
     /// <summary>
     /// Envelope ok, payload failed: send_code / run_baked_tool <c>"ok": false</c>, or a rolled-back batch.

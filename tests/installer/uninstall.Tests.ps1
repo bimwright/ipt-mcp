@@ -39,6 +39,29 @@ $script:handled = @()
 $script:skipped = @()
 $script:failed  = @()
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# Stub server (IC-HST-03): with --sleep it keeps running and holds its own exe
+# open like the .NET single-file host of ipt-mcp.exe.
+$stubExe = Join-Path $testRoot 'stub-server.exe'
+$stubSource = Join-Path $testRoot 'stub-server.cs'
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
+if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
+$script:stubs = New-Object System.Collections.Generic.List[object]
+# Runs the stub as ipt-mcp.exe in $Dir with $Dir as its working directory, the
+# way Claude Desktop starts the server.
+function Start-ServerStub([string]$Dir) {
+    $exe = Join-Path $Dir 'ipt-mcp.exe'
+    Copy-Item -LiteralPath $stubExe -Destination $exe -Force
+    $proc = Start-Process -FilePath $exe -ArgumentList '--sleep' -WorkingDirectory $Dir -WindowStyle Hidden -PassThru
+    $script:stubs.Add($proc)
+    Start-Sleep -Milliseconds 500
+    Assert (-not $proc.HasExited) 'Stub server did not keep running'
+    return $proc
+}
+function Stop-ServerStubs {
+    foreach ($proc in $script:stubs) { if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) } }
+    $script:stubs.Clear()
+}
 function Test([string]$Name, [scriptblock]$Body) {
     try { & $Body; $results.Add([pscustomobject]@{name=$Name;passed=$true}); Write-Host "PASS $Name" }
     catch { $results.Add([pscustomobject]@{name=$Name;passed=$false;error=$_.Exception.Message}); Write-Host "FAIL $Name : $_" }
@@ -163,38 +186,35 @@ try {
         Assert (-not (Test-Path -LiteralPath (Join-Path $root 'inventor-2027-42.json'))) 'discovery file not removed'
         Assert (Test-Path -LiteralPath (Join-Path $root 'iptmcp.config.json')) 'iptmcp.config.json not kept'
     }
-    Test 'Uninstall keeps a server copy that is still running and removes the rest' {
+    Test 'IC-HST-03 Uninstall keeps a server copy a client runs from server\current and removes the rest' {
         $root = New-RootFixture
-        Copy-Item -LiteralPath "$env:WINDIR\System32\PING.EXE" -Destination "$root/server/current/ipt-mcp.exe" -Force
-        $proc = Start-Process -FilePath "$root\server\current\ipt-mcp.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru
+        $proc = Start-ServerStub "$root\server\current"
         try {
-            Start-Sleep -Milliseconds 500
             $script:handled=@(); $script:skipped=@(); $script:failed=@()
             Invoke-Step4 -Root $root 3>$null 6>$null
             Assert (Test-Path -LiteralPath "$root/server/current/ipt-mcp.exe") 'Running server copy was deleted'
             Assert ($script:failed -contains 'step4-discovery') 'In-use copy not reported as failure'
             Assert (-not (Test-Path -LiteralPath "$root/spill") -and -not (Test-Path -LiteralPath "$root/inventor-2025-1234.json")) 'Other removables were not removed'
             Assert (Test-Path -LiteralPath "$root/iptmcp.config.json") 'Personal data removed'
-        } finally { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $null = $proc.WaitForExit(5000) }
+        } finally { Stop-ServerStubs }
         Start-Sleep -Milliseconds 300
         $script:handled=@(); $script:skipped=@(); $script:failed=@()
         Invoke-Step4 -Root $root 6>$null
         Assert (-not (Test-Path -LiteralPath "$root/server")) 'Server copy not removed after the client exited'
     }
-    Test 'Uninstall -Purge keeps the root while a server copy is still running' {
+    Test 'IC-HST-03 Uninstall -Purge keeps the root while a client runs the server from server\current' {
         $root = New-RootFixture
-        Copy-Item -LiteralPath "$env:WINDIR\System32\PING.EXE" -Destination "$root/server/current/ipt-mcp.exe" -Force
-        $proc = Start-Process -FilePath "$root\server\current\ipt-mcp.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru
+        $proc = Start-ServerStub "$root\server\current"
         try {
-            Start-Sleep -Milliseconds 500
             $script:handled=@(); $script:skipped=@(); $script:failed=@()
             Invoke-Step4 -Root $root -Purge 3>$null 6>$null
             Assert (Test-Path -LiteralPath "$root/server/current/ipt-mcp.exe") 'Running server copy was deleted'
             Assert (-not (Test-Path -LiteralPath "$root/iptmcp.config.json") -and -not (Test-Path -LiteralPath "$root/logs")) '-Purge did not remove the rest'
             Assert ($script:failed -contains 'step4-discovery') 'In-use copy not reported as failure'
-        } finally { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $null = $proc.WaitForExit(5000) }
+        } finally { Stop-ServerStubs }
     }
 } finally {
+    Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData
     $env:LOCALAPPDATA = $savedLocalAppData
