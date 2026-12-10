@@ -58,6 +58,10 @@ internal sealed class InventorTaskStore : IMcpTaskStore
     internal static readonly TimeSpan RecommendedTimeToLive = TimeSpan.FromHours(1);
     internal const long RecommendedPollIntervalMs = 10_000;
 
+    // Short bounded wait on Working tasks in GetTaskAsync, so a fast task (for example a quick interference
+    // check) ends on the client's first tasks/get instead of after a 10 s poll sleep (rvt-mcp parity).
+    internal static readonly TimeSpan DefaultGetWaitTimeout = TimeSpan.FromMilliseconds(500);
+
     private static readonly long SweepIntervalTicks = TimeSpan.FromSeconds(30).Ticks;
 
     private sealed class TaskRecord
@@ -66,12 +70,14 @@ internal sealed class InventorTaskStore : IMcpTaskStore
         public McpTaskInfo Info = null!;
         public bool DispatchedToHost;
         public bool CancelRequestedAfterDispatch;
+        public readonly TaskCompletionSource<bool> TerminalSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private readonly ConcurrentDictionary<string, TaskRecord> _tasks = new(StringComparer.Ordinal);
     private readonly TimeSpan? _defaultTimeToLive;
     private readonly long _defaultPollIntervalMs;
     private readonly Func<DateTimeOffset> _utcNow;
+    private readonly TimeSpan _getWaitTimeout;
     private long _lastSweepTicks;
 
     public event Action<InputResponseReceivedEventArgs>? InputResponseReceived;
@@ -79,10 +85,15 @@ internal sealed class InventorTaskStore : IMcpTaskStore
     internal InventorTaskStore(
         TimeSpan? timeToLive = null,
         long pollIntervalMs = RecommendedPollIntervalMs,
-        Func<DateTimeOffset>? utcNow = null)
+        Func<DateTimeOffset>? utcNow = null,
+        TimeSpan? getWaitTimeout = null)
     {
         if (pollIntervalMs <= 0)
             throw new ArgumentOutOfRangeException(nameof(pollIntervalMs), "Poll interval must be positive.");
+        var waitTimeout = getWaitTimeout ?? DefaultGetWaitTimeout;
+        if (waitTimeout < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(getWaitTimeout), "Get wait timeout must be non-negative.");
+        _getWaitTimeout = waitTimeout;
         _defaultTimeToLive = timeToLive ?? RecommendedTimeToLive;
         _defaultPollIntervalMs = pollIntervalMs;
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
@@ -140,31 +151,41 @@ internal sealed class InventorTaskStore : IMcpTaskStore
         }
     }
 
-    public Task<McpTaskInfo?> GetTaskAsync(string taskId, CancellationToken cancellationToken = default)
+    public async Task<McpTaskInfo?> GetTaskAsync(string taskId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(taskId))
-            return Task.FromResult<McpTaskInfo?>(null);
+            return null;
 
-        var now = _utcNow();
-        if (_tasks.TryGetValue(taskId, out var record))
+        if (!_tasks.TryGetValue(taskId, out var record))
         {
-            lock (record.Sync)
-            {
-                if (IsExpired(record.Info, now))
-                {
-                    _tasks.TryRemove(taskId, out _);
-                    McpFeatureLogging.LogTaskGet(taskId, "expired", "memory");
-                    return Task.FromResult<McpTaskInfo?>(null);
-                }
-
-                McpFeatureLogging.LogTaskGet(taskId, FormatStatus(record.Info.Status), "memory");
-                return Task.FromResult<McpTaskInfo?>(record.Info);
-            }
+            McpFeatureLogging.LogTaskGet(taskId, "missing", "missing");
+            return null;
         }
 
-        McpFeatureLogging.LogTaskGet(taskId, "missing", "missing");
-        return Task.FromResult<McpTaskInfo?>(null);
+        if (_getWaitTimeout > TimeSpan.Zero && !record.TerminalSignal.Task.IsCompleted)
+        {
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var delayTask = Task.Delay(_getWaitTimeout, delayCts.Token);
+            var winner = await Task.WhenAny(record.TerminalSignal.Task, delayTask).ConfigureAwait(false);
+            delayCts.Cancel();
+            if (winner == delayTask)
+                cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        var now = _utcNow();
+        lock (record.Sync)
+        {
+            if (IsExpired(record.Info, now))
+            {
+                _tasks.TryRemove(taskId, out _);
+                McpFeatureLogging.LogTaskGet(taskId, "expired", "memory");
+                return null;
+            }
+
+            McpFeatureLogging.LogTaskGet(taskId, FormatStatus(record.Info.Status), "memory");
+            return record.Info;
+        }
     }
 
     public Task SetCompletedAsync(string taskId, JsonElement result, CancellationToken cancellationToken = default)
@@ -203,6 +224,8 @@ internal sealed class InventorTaskStore : IMcpTaskStore
             McpFeatureLogging.LogTaskComplete(taskId, isError, afterCancel);
         }
 
+        record.TerminalSignal.TrySetResult(true);
+
         return Task.CompletedTask;
     }
 
@@ -230,6 +253,8 @@ internal sealed class InventorTaskStore : IMcpTaskStore
             };
             McpFeatureLogging.LogTaskFail(taskId, afterCancel);
         }
+
+        record.TerminalSignal.TrySetResult(true);
 
         return Task.CompletedTask;
     }
@@ -274,8 +299,10 @@ internal sealed class InventorTaskStore : IMcpTaskStore
                 LastUpdatedAt = _utcNow(),
             };
             McpFeatureLogging.LogTaskCancel(taskId, "pre_dispatch");
-            return Task.FromResult(true);
         }
+
+        record.TerminalSignal.TrySetResult(true);
+        return Task.FromResult(true);
     }
 
     public Task ResolveInputRequestsAsync(

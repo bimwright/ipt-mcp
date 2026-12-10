@@ -449,4 +449,71 @@ public sealed class McpTasksProtocolTests : IDisposable
             _cts.Dispose();
         }
     }
+
+    // TASK-TIMING (rvt-mcp 632e7f07 parity): a fast task that ends within the bounded tasks/get wait
+    // returns its terminal state on the first tasks/get instead of after the 10 s poll interval.
+    [Fact]
+    public async Task Fast_task_ends_on_first_get_without_waiting_for_the_poll_interval()
+    {
+        var store = new InventorTaskStore(getWaitTimeout: TimeSpan.FromSeconds(5));
+
+        var completed = await store.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        Assert.Equal(InventorTaskStore.RecommendedPollIntervalMs, completed.PollIntervalMs);
+        var state = await GetWhileEndingAsync(store, completed.TaskId, () => store.SetCompletedAsync(
+            completed.TaskId,
+            System.Text.Json.JsonSerializer.SerializeToElement(
+                new CallToolResult { Content = new List<ContentBlock> { new TextContentBlock { Text = "{\"ok\":true}" } } },
+                ModelContextProtocol.McpJsonUtilities.DefaultOptions)));
+        Assert.Equal(McpTaskStatus.Completed, state.Status);
+
+        var failed = await store.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        state = await GetWhileEndingAsync(store, failed.TaskId, () => store.SetFailedAsync(
+            failed.TaskId, System.Text.Json.JsonSerializer.SerializeToElement(new { code = -32603, message = "boom" })));
+        Assert.Equal(McpTaskStatus.Failed, state.Status);
+
+        var cancelled = await store.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        state = await GetWhileEndingAsync(store, cancelled.TaskId, () => store.SetCancelledAsync(cancelled.TaskId));
+        Assert.Equal(McpTaskStatus.Cancelled, state.Status);
+    }
+
+    // TASK-TIMING: a Working task comes back Working after the bounded wait; zero wait answers at once,
+    // a negative wait is refused, and the caller's cancellation ends the wait.
+    [Fact]
+    public async Task Working_task_returns_after_the_bounded_wait_and_honors_cancellation()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new InventorTaskStore(getWaitTimeout: TimeSpan.FromMilliseconds(-1)));
+
+        var immediate = new InventorTaskStore(getWaitTimeout: TimeSpan.Zero);
+        var immediateTask = await immediate.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        Assert.Equal(McpTaskStatus.Working, (await immediate.GetTaskAsync(immediateTask.TaskId))!.Status);
+
+        var store = new InventorTaskStore(getWaitTimeout: TimeSpan.FromMilliseconds(120));
+        var created = await store.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        var working = await store.GetTaskAsync(created.TaskId);
+        Assert.Equal(McpTaskStatus.Working, working!.Status);
+        Assert.Equal(InventorTaskStore.RecommendedPollIntervalMs, working.PollIntervalMs);
+
+        var waiting = new InventorTaskStore(getWaitTimeout: TimeSpan.FromSeconds(30));
+        var waitingTask = await waiting.CreateTaskAsync(CancellationToken.None);
+        InventorTaskContext.Current = null;
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(30));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.GetTaskAsync(waitingTask.TaskId, cts.Token));
+    }
+
+    private static async Task<McpTaskInfo> GetWhileEndingAsync(InventorTaskStore store, string taskId, Func<Task> end)
+    {
+        var ending = Task.Run(async () => { await Task.Delay(60); await end(); });
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var state = await store.GetTaskAsync(taskId);
+        sw.Stop();
+        await ending;
+        Assert.NotNull(state);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"tasks/get should wake when the task ends, took {sw.Elapsed}.");
+        return state!;
+    }
 }
