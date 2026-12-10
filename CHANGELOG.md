@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.6.0] - Unreleased
+
+First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.
+
+### Toast and agent reports (rvt-mcp parity)
+
+- The activity card takes the rvt-mcp optical glass look: a rounded "island" card with a rim light coloured by the latest result, in a light or dark theme. **Status ▸ Appearance** chooses Auto (follows Inventor's active theme), Light or Dark; **Status ▸ Glass opacity** sets 70-100 % (default 80 %) and previews on the card while the slider moves. Saved as `toastTheme` and `toastOpacity` in `iptmcp.config.json`. A `toastTheme` left in the file by an older version (`auto` / `light` / `dark`) applies again; `BIMWRIGHT_INVENTOR_TOAST_THEME` stays ignored.
+- An agent report (`inventor_report_task_result`) becomes a row of the activity card, titled by its outcome and counted under Success and a new violet **Report** counter; a card that holds a report stays 30 s longer. Clicking a report row opens that report in the new Reports window and leaves the card open. Clicking a counter on the expanded card shows only those calls.
+- New **Reports** window (ribbon **Bimwright ▸ MCP ▸ Reports**, or a report row on the card): the saved reports newest first with outcome, summary, task, target, the Markdown body and the write calls recorded for each; Refresh, Open folder and Copy; a report saved while it is open appears without a click. It only reads the saved files.
+- The server saves the report before it shows the card and passes the saved `report_id` to the add-in. The tool's response is unchanged. An older add-in ignores the id; a report from an older server shows as a plain success row.
+- **Behavior change:** clicking the card body no longer opens History (use the ribbon **History** button); before, a report replaced the card for 8 s and did not count. Dragging the card by its title row is now on by default (`toastDragEnabled: false` turns it off).
 
 ### Installer (BW-INSTALL-001)
 
@@ -35,7 +45,7 @@ All notable changes to this project are documented here. The format is based on
 - Update `ModelContextProtocol` from `1.4.2` to `2.4.1` (with `ModelContextProtocol.Extensions.Tasks` and `.Skills` 2.4.1) and `Microsoft.Extensions.Hosting` from `10.0.15` to `10.0.16`, the same versions as rvt-mcp. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
 - Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
 
-## [2.5.3] - 2026-12-06
+## 2.5.3 - not published (shipped in 2.6.0)
 
 Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, bounded script result serialization, and typed parameter/document unit inspection.
 
@@ -383,7 +393,7 @@ First public surface of `bimwright/ipt-mcp` — a local MCP gateway that lets Cl
   output and the FLAG comments in `scripts/package-bundle.ps1`).
 - Autodesk Inventor binaries / SDK / interop assemblies are **not** redistributed with this repo.
 
-[2.5.3]: https://github.com/bimwright/ipt-mcp/compare/v2.5.2...v2.5.3
+[2.6.0]: https://github.com/bimwright/ipt-mcp/compare/v2.5.2...v2.6.0
 [2.5.2]: https://github.com/bimwright/ipt-mcp/compare/v2.5.1...v2.5.2
 [2.5.1]: https://github.com/bimwright/ipt-mcp/compare/v0.2.1...v2.5.1
 [0.2.1]: https://github.com/bimwright/ipt-mcp/compare/v0.1.0...v0.2.1
