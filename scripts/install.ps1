@@ -306,14 +306,25 @@ function Set-InstallPath([string]$Source, [string]$Destination, [string]$Mode = 
     $full = [IO.Path]::GetFullPath($Destination)
     if ($full.TrimEnd('\') -eq [IO.Path]::GetPathRoot($full).TrimEnd('\')) { throw 'Cannot install into a drive root.' }
     New-InstallParent (Split-Path -Parent $full)
+    $inPlace = $false
     if (Test-Path -LiteralPath $full) {
         $backup = $full + '.iptmcp-rollback-' + [guid]::NewGuid().ToString('N')
         if ($Mode -eq 'rename') {
             # Record before moving: a recursive move can stop halfway on a
             # locked child and must still be restorable from the backup.
-            $change = [pscustomobject]@{Path=$full;Backup=$backup;Mode='rename';MovedOld=$false}
+            $change = [pscustomobject]@{Path=$full;Backup=$backup;Mode='rename';MovedOld=$false;InPlace=$false}
             $script:installChanges.Add($change)
-            Move-Item -LiteralPath $full -Destination $backup
+            try { Move-Item -LiteralPath $full -Destination $backup -ErrorAction Stop }
+            catch {
+                # A client that starts the server with server\current as its working
+                # directory (Claude Desktop) holds that folder: it cannot be renamed or
+                # deleted while the server runs, but the files in it can move
+                # (IC-HST-03). Keep the folder and swap its content instead.
+                if (-not [IO.Directory]::Exists($full) -or (Test-Path -LiteralPath $backup)) { throw }
+                Move-DirectoryContents $full $backup
+                $change.InPlace = $true
+                $inPlace = $true
+            }
             $change.MovedOld = $true
         } else {
             # A failed copy leaves the destination untouched, so nothing is
@@ -326,7 +337,37 @@ function Set-InstallPath([string]$Source, [string]$Destination, [string]$Mode = 
     } else {
         $script:installChanges.Add([pscustomobject]@{Path=$full;Backup=$null;Mode=$Mode;MovedOld=$false})
     }
-    Move-Item -LiteralPath $Source -Destination $full
+    if ($inPlace) {
+        Move-DirectoryContents $Source $full
+        [IO.Directory]::Delete($Source)
+    } else {
+        Move-Item -LiteralPath $Source -Destination $full
+    }
+}
+
+# Moves every entry of $From into $To one by one; a running server exe can be
+# renamed even when its folder cannot. On failure the entries already moved go
+# back, a $To created here is removed again, and the error is rethrown.
+function Move-DirectoryContents([string]$From, [string]$To) {
+    Assert-SetupPlainPath $From
+    Assert-SetupPlainPath $To
+    $created = -not (Test-Path -LiteralPath $To)
+    New-Item -ItemType Directory -Path $To -Force | Out-Null
+    $moved = @()
+    try {
+        foreach ($entry in @([IO.Directory]::GetFileSystemEntries($From))) {
+            Assert-SetupPlainPath $entry
+            $target = Join-Path $To ([IO.Path]::GetFileName($entry))
+            Move-Item -LiteralPath $entry -Destination $target -ErrorAction Stop
+            $moved += ,@($entry, $target)
+        }
+    } catch {
+        for ($i = $moved.Count - 1; $i -ge 0; $i--) {
+            try { Move-Item -LiteralPath $moved[$i][1] -Destination $moved[$i][0] -ErrorAction Stop } catch { Write-Warning "Could not move $($moved[$i][1]) back: $_" }
+        }
+        if ($created -and -not @([IO.Directory]::GetFileSystemEntries($To)).Count) { [IO.Directory]::Delete($To) }
+        throw
+    }
 }
 
 # Create a missing parent chain and record each directory it creates: a failed
@@ -420,7 +461,15 @@ function Undo-InstallChanges {
             } elseif (-not $change.Backup) {
                 Remove-InstallPath $change.Path
             } elseif (Test-Path -LiteralPath $change.Backup) {
-                if ($change.Mode -eq 'rename' -and -not $change.MovedOld -and (Test-Path -LiteralPath $change.Path)) {
+                if ($change.PSObject.Properties['InPlace'] -and $change.InPlace) {
+                    # The folder stays (a client may run the server from it): swap the content back.
+                    foreach ($entry in @([IO.Directory]::GetFileSystemEntries($change.Path))) {
+                        Assert-SetupPlainPath $entry
+                        Remove-Item -LiteralPath $entry -Recurse -Force
+                    }
+                    Move-DirectoryContents $change.Backup $change.Path
+                    [IO.Directory]::Delete($change.Backup)
+                } elseif ($change.Mode -eq 'rename' -and -not $change.MovedOld -and (Test-Path -LiteralPath $change.Path)) {
                     # The first move stopped halfway: moved children sit in the
                     # backup, the rest are still at the target. Copy the backup
                     # back over the target to reassemble the old state.
@@ -554,7 +603,9 @@ function Install-IptMcpServer {
     $plannedExe = Join-Path $InstallRoot (Split-Path -Leaf $sourceExe)
     if ($PSCmdlet.ShouldProcess($InstallRoot, 'Install self-contained ipt-mcp server')) {
         # Rename so a server exe an MCP client still runs does not block the
-        # swap; the kept copy is reported under 'In use' and swept once free.
+        # swap; when a client holds server\current as its working directory,
+        # the content is swapped instead (IC-HST-03). The kept copy is reported
+        # under 'In use' and swept once free.
         Set-InstallPath -Source $ServerDir -Destination $InstallRoot -Mode rename
         Write-Host ("[server] installed -> {0}" -f $plannedExe)
     } else {

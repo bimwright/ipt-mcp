@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format is based on
 - History rows loaded from past sessions keep the journal timestamp exactly: sub-second time and a stored UTC offset were lost when the line was parsed (rvt-mcp parity).
 - MCP Tasks: `tasks/get` waits up to 500 ms for a running task to end, so a quick task returns its result on the first poll instead of after the 10 s poll interval (rvt-mcp parity).
 - `ipt-mcp.log` merges the capabilities a session advertises instead of logging a contradictory line when a later request leaves an extension out (rvt-mcp parity).
+- Fix the upgrade failing (exit 50, rolled back) while an MCP client runs the server from `server\current`: Claude Desktop and other launchers start `ipt-mcp.exe` with that folder as the working directory, and Windows does not let such a folder be renamed. The installer now keeps the folder and swaps its content (a running exe can be renamed), and a rollback swaps it back. The old copy is still reported under "In use" and swept at the next install (IC-HST-03, same fix as nwd-mcp and dwg-mcp).
 
 ### Added
 

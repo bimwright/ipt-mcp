@@ -36,6 +36,31 @@ foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.La
 function Complete-BwInstall([string]$Outcome, [string]$ResultPath) { $script:lastOutcome = $Outcome }
 $results = New-Object System.Collections.Generic.List[object]
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# Stub server (IC-HST-03): with --sleep it keeps running and holds its own exe
+# open (read, share read+delete) like the .NET single-file host of ipt-mcp.exe.
+$stubExe = Join-Path $testRoot 'stub-server.exe'
+$stubSource = Join-Path $testRoot 'stub-server.cs'
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
+if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
+$script:stubs = New-Object System.Collections.Generic.List[object]
+# Runs the stub as ipt-mcp.exe in $Dir with $Dir as its working directory, the
+# way Claude Desktop starts the server: that folder then cannot be renamed.
+function Start-ServerStub([string]$Dir) {
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    $exe = Join-Path $Dir 'ipt-mcp.exe'
+    Copy-Item -LiteralPath $stubExe -Destination $exe -Force
+    $proc = Start-Process -FilePath $exe -ArgumentList '--sleep' -WorkingDirectory $Dir -WindowStyle Hidden -PassThru
+    $script:stubs.Add($proc)
+    Start-Sleep -Milliseconds 500
+    Assert (-not $proc.HasExited) 'Stub server did not keep running'
+    return $proc
+}
+# Only the stub processes this script started.
+function Stop-ServerStubs {
+    foreach ($proc in $script:stubs) { if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) } }
+    $script:stubs.Clear()
+}
 function Test([string]$Name, [scriptblock]$Body) {
     try { & $Body; $results.Add([pscustomobject]@{name=$Name;passed=$true}); Write-Host "PASS $Name" }
     catch { $results.Add([pscustomobject]@{name=$Name;passed=$false;error=$_.Exception.Message}); Write-Host "FAIL $Name : $_" }
@@ -152,21 +177,36 @@ try {
         Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/dev/ipt-mcp.exe" -Raw).Trim() -eq 'dev-build') 'Non-version server dir was cleaned'
         Assert (@(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Filter '*.iptmcp-rollback-*').Count -eq 0) 'Transaction backups leaked after success'
     }
-    Test 'Server copy still running is kept whole and swept once free' {
+    Test 'IC-HST-03 Server copy a client runs from server\current is kept whole and swept once free' {
         $fixture = New-SetupFixture
-        Copy-Item -LiteralPath "$env:WINDIR\System32\PING.EXE" -Destination "$($fixture.Root)/server/current/ipt-mcp.exe" -Force
-        $proc = Start-Process -FilePath "$($fixture.Root)\server\current\ipt-mcp.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
         try {
-            Start-Sleep -Milliseconds 500
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash
             $output = Invoke-FixtureSetup $fixture 3>&1 6>&1 | Out-String -Width 4096
             Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Raw).Trim() -eq 'new-server') 'Server not upgraded'
             $kept = @(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.iptmcp-rollback-*')
             Assert ($kept.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $kept[0].FullName 'ipt-mcp.exe'))) 'Running copy was not kept whole'
+            Assert ((Get-FileHash -LiteralPath (Join-Path $kept[0].FullName 'ipt-mcp.exe') -Algorithm SHA256).Hash -eq $oldHash) 'Kept copy is not the running server'
             Assert ($output -match 'In use\s*:') 'In-use copy not reported'
-        } finally { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $null = $proc.WaitForExit(5000) }
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
         Start-Sleep -Milliseconds 300
         Invoke-FixtureSetup $fixture | Out-Null
         Assert (@(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.iptmcp-rollback-*').Count -eq 0) 'Leftover not swept after the process exited'
+    }
+    Test 'IC-HST-03 A failed upgrade while the old server runs from server\current puts it back in place' {
+        $fixture = New-SetupFixture; $fixture.SmokeFails = $true
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
+        try {
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash
+            $before = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert-Throws { Invoke-FixtureSetup $fixture } 'could not start'
+            $after = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert (($after -join '|') -eq ($before -join '|')) "Rollback did not restore the tree: $(Compare-Object $before $after | Out-String)"
+            Assert ((Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash -eq $oldHash) 'Old server not back in server\current'
+            Assert (@(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Filter '*.iptmcp-rollback-*').Count -eq 0) 'Rollback left backups behind'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
     }
     Test 'Leftover sweep only touches exact rollback names' {
         $fixture = New-SetupFixture
@@ -387,6 +427,7 @@ try {
         Assert (($years -join ',') -eq '2026') "Detected $($years -join ',')"
     }
 } finally {
+    Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData
     $env:LOCALAPPDATA = $savedLocalAppData
