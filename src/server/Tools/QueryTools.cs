@@ -68,11 +68,7 @@ public sealed class QueryTools
         var invalid = Bimwright.Ipt.Shared.Contracts.ReportLimits.Validate(task_id, outcome, summary, body);
         if (invalid != null) return ToolResponse.Error(Bimwright.Ipt.Shared.Contracts.InventorErrorCodes.INVALID_ARGUMENT, invalid);
 
-        JObject? card = null;
-        InventorGatewayException? cardError = null;
-        try { card = await _client.SendAsync("report_task_result", new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary }, ct) as JObject; }
-        catch (InventorGatewayException ex) { cardError = ex; }
-
+        // Save first, so the card can name the saved report and its row opens it in Inventor's Reports window.
         var (calls, truncated) = _client.Reports.TakeCalls();
         var report = new JObject
         {
@@ -86,6 +82,13 @@ public sealed class QueryTools
         (string Id, bool Replaced, string Path) saved = default;
         try { saved = _client.ReportStore.Save(report); }
         catch (System.Exception ex) when (ex is System.IO.IOException || ex is System.UnauthorizedAccessException) { saveError = ex.Message; }
+
+        JObject? card = null;
+        InventorGatewayException? cardError = null;
+        var cardParams = new JObject { ["task_id"] = task_id, ["outcome"] = outcome, ["summary"] = summary };
+        if (saveError == null) cardParams["report_id"] = saved.Id;
+        try { card = await _client.SendAsync("report_task_result", cardParams, ct) as JObject; }
+        catch (InventorGatewayException ex) { cardError = ex; }
 
         if (saveError != null && cardError != null)
             return ToolResponse.Error(cardError.Code, cardError.Message + " The report was not saved either: " + saveError);
