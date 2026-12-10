@@ -190,4 +190,54 @@ public sealed class McpFeatureLoggingTests : IDisposable
             await host.StopAsync(CancellationToken.None);
         }
     }
+
+    // rvt-mcp 632e7f07 parity: capabilities merge per session, so a request that omits an extension
+    // the session advertised earlier does not log a contradictory downgrade line.
+    [Fact]
+    public void Session_observer_merges_capabilities_without_a_downgrade_line()
+    {
+        var observer = new McpSessionObserver("stdio");
+
+        static JsonObject Extensions(bool withTasks, bool withSkills)
+        {
+            var extensions = new JsonObject();
+            if (withTasks) extensions[McpFeatureLogging.TasksExtensionId] = new JsonObject();
+            if (withSkills) extensions[McpFeatureLogging.SkillsExtensionId] = new JsonObject();
+            return extensions;
+        }
+
+        static JsonRpcRequest MakeRequest(string method, bool withTasks, bool withSkills) => new()
+        {
+            Method = method,
+            Context = new JsonRpcMessageContext
+            {
+                ProtocolVersion = "2026-07-28",
+                ClientInfo = new Implementation { Name = "claude-code", Version = "2.1.332" },
+            },
+            Params = new JsonObject
+            {
+                ["_meta"] = new JsonObject
+                {
+                    ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject
+                    {
+                        ["extensions"] = Extensions(withTasks, withSkills),
+                        ["elicitation"] = new JsonObject(),
+                    },
+                },
+            },
+        };
+
+        // 1. tasks + elicitation; 2. skills added but tasks omitted -> one merged upgrade line, no
+        // tasks=0 downgrade; 3. back to the first set -> nothing new, no line.
+        observer.Observe(null, MakeRequest("tools/call", withTasks: true, withSkills: false));
+        observer.Observe(null, MakeRequest("tools/list", withTasks: false, withSkills: true));
+        observer.Observe(null, MakeRequest("tools/call", withTasks: true, withSkills: false));
+
+        var sessionLines = File.ReadAllLines(McpFeatureLogging.LogPath)
+            .Where(l => l.Contains("[McpSession]", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(2, sessionLines.Length);
+        Assert.Contains("protocol=2026-07-28 client=claude-code tasks=1 skills=0 elicitation=1", sessionLines[0]);
+        Assert.Contains("protocol=2026-07-28 client=claude-code tasks=1 skills=1 elicitation=1", sessionLines[1]);
+    }
 }
