@@ -58,6 +58,10 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         if (_server != null) throw new InvalidOperationException("The previous Inventor MCP lifetime has not been deactivated.");
         try
         {
+#if !NET
+        // Before the first Roslyn use (send_code): Inventor has no binding redirects for its dependencies.
+        PrivateDependencyResolver.Register(Path.GetDirectoryName(typeof(InventorAddInServerBase).Assembly.Location));
+#endif
         var runtimeLayout = Bimwright.Setup.RuntimeLayout.StartForCurrentUser("ipt-mcp");
         _app = site.Application;                    // stable API entry point (spec)
         _sta = new InventorStaDispatcher();         // created on the STA thread

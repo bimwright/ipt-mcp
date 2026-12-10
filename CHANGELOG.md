@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Fix `inventor_send_code` failing on Inventor 2022-2024 (.NET Framework 4.8) with "The type initializer for 'PerTypeValues`1' threw an exception", including with `compile_only`. The add-in ships `System.Runtime.CompilerServices.Unsafe` 6.0.0.0 while `System.Memory` asks for 4.0.4.1, and Inventor applies no binding redirect for it, so the first Roslyn parse failed unless Inventor itself provides 4.0.4.1. The .NET Framework add-ins now load their own copy of Roslyn's dependencies when such a bind fails, if it is the same assembly at the requested version or newer. A failure while loading the script engine now names the assembly that could not be loaded. Inventor 2025-2027 were not affected. Same cause as bimwright/dwg-mcp#37; found while cross-checking it. The v2.5.2 Setup ZIP does not ship the 2022-2024 add-ins (#22), so released users were not exposed yet.
+
 ## [2.5.3] - 2026-12-06
 
 Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, bounded script result serialization, and typed parameter/document unit inspection.

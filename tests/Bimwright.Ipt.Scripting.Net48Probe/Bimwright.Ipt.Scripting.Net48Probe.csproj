@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Inventor 2022-2024 load path without Inventor: the Roslyn payload sits in engine\ and is loaded
+       with LoadFrom, in a process whose base folder holds none of its dependencies and which has no
+       binding redirects. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>false</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/shared/Plugin/PrivateDependencyResolver.cs" Link="PrivateDependencyResolver.cs" />
+    <ProjectReference Include="../Bimwright.Ipt.Scripting.Net48Payload/Bimwright.Ipt.Scripting.Net48Payload.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyProbeEngine" AfterTargets="Build">
+    <ItemGroup><EnginePayload Include="../Bimwright.Ipt.Scripting.Net48Payload/bin/$(Configuration)/net48/*.dll" /></ItemGroup>
+    <Copy SourceFiles="@(EnginePayload)" DestinationFolder="$(OutDir)engine" />
+  </Target>
+</Project>
