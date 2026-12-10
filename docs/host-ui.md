@@ -24,7 +24,7 @@ To report the outcome of a finished multi-step job, the agent calls `inventor_re
 
 ## Ribbon Controls and Preferences
 
-From the Inventor ribbon (**Bimwright -> MCP**):
+From the Inventor ribbon (**Bimwright -> MCP**), laid out like `rvt-mcp`'s: small buttons with drawn icons in two stacks, **Toasts / History / Toast Brand** and **Reports / Status**:
 
 - **Toasts:** Enable or disable toasts (clicking **Toasts** while snoozed resumes toasts for today).
 - **Status:** Opens diagnostics, position, **Appearance** (Auto follows Inventor's light or dark theme; Light; Dark), **Glass opacity** (70-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
