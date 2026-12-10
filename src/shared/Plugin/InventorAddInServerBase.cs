@@ -9,6 +9,7 @@ using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Handlers.Core;
 using Bimwright.Ipt.Shared.Infrastructure;
 using Bimwright.Ipt.Shared.Logging;
+using Bimwright.Ipt.Shared.Reports;
 using Bimwright.Ipt.Shared.Transport;
 using Bimwright.Ipt.Shared.Views;
 using Bimwright.Ipt.Shared.Views.Toast;
@@ -103,13 +104,16 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
         _toastSettings = ToastConfigStore.Load(_configPath, Environment.GetEnvironmentVariable);
+        _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
-            $"{BrandAssets.ProductName} {_year}", ShowOrFocusHistoryWindow,
+            $"{BrandAssets.ProductName} {_year}", ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
             _configPath);
         _toasts.ShowBranding = _toastSettings.ShowBranding;
         _toasts.Position = ToastConfigStore.LoadPosition(_configPath);
         _toasts.SavePosition = value => ToastConfigStore.SavePosition(_configPath, value);
+        _toasts.SetGlassOpacity(ToastConfigStore.LoadOpacity(_configPath));
+        _toasts.SetToastTheme(ToastConfigStore.LoadTheme(_configPath));
 
         // Start the transport and read back its bound endpoint into the descriptor.
         var setupIdentity = SetupRuntimeIdentity.Capture(runtimeLayout, GetType().Assembly, "plugin", _year);
@@ -148,6 +152,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     }
 
     private string? _updateDataRoot;
+    private string? _reportsDir;
     private CancellationToken _updateLifetime;
     private int _updateNoticeShown;
     private int _updateCheckInFlight;
@@ -222,7 +227,14 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 () => _toasts?.IdleSeconds ?? ToastConfigStore.DefaultIdleSeconds,
                 SetToastIdleSeconds,
                 () => _toasts?.IsPaused ?? ToastSnooze.IsActive(_configPath),
-                SetToastPaused);
+                SetToastPaused,
+                () => ShowOrFocusReportsWindow(null),
+                new ToastAppearanceControls(
+                    () => _toasts?.ToastTheme ?? PreferenceValues.DefaultToastTheme,
+                    SetToastTheme,
+                    () => _toasts?.GlassOpacity ?? PreferenceValues.DefaultToastOpacityPercent,
+                    percent => _toasts?.SetGlassOpacity(percent, showPreview: true),
+                    percent => ToastConfigStore.SaveOpacity(_configPath, percent)));
             _ribbon.Build();
         }
         catch
@@ -264,6 +276,13 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         var persisted = ToastConfigStore.SaveEnableToast(_configPath, on);
         if (on && !ToastSnooze.ResumeIfPaused(_configPath)) persisted = false;
         _toasts?.NotifyToggle(persisted);
+    }
+
+    /// <summary>Status dialog (STA): the glass theme applies now, with a short preview card, and persists.</summary>
+    private bool SetToastTheme(string theme)
+    {
+        _toasts?.SetToastTheme(theme, showPreview: true);
+        return ToastConfigStore.SaveTheme(_configPath, theme);
     }
 
     private bool SetToastPaused(bool paused) =>
@@ -610,6 +629,20 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         var dispatcher = _dispatcher;
         if (host == null || log == null || dispatcher == null) return;
         host.ShowOrFocus(() => new HistoryWindow(log, dispatcher, ReRunCommandAsync));
+    }
+
+    /// <summary>
+    /// Ribbon (any report) or a toast report row (that report): show-or-focus the Reports window on the history
+    /// dispatcher. Reads only the report files the server saved; no COM access.
+    /// </summary>
+    private void ShowOrFocusReportsWindow(string? reportId)
+    {
+        var host = _historyHost;
+        var directory = _reportsDir;
+        if (host == null || string.IsNullOrEmpty(directory)) return;
+        var dark = _toasts?.IsDarkGlass ?? false;
+        host.ShowOrFocus("reports", () => new ReportsWindow(directory!, dark, reportId),
+            window => (window as ReportsWindow)?.Select(reportId));
     }
 
     /// <summary>

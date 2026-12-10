@@ -18,7 +18,7 @@ public sealed class ToastHostTests
     [Fact]
     public void Notifier_uses_configured_idle_on_the_next_deadline_without_resetting_the_current_card()
     {
-        using var notifier = new ToastNotifier(true, "ipt-mcp 2027", () => { }, 10);
+        using var notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { }, 10);
         var activity = Field<ActivityAggregator>(notifier, "_activity");
         var now = Field<Func<TimeSpan>>(activity, "_now");
         activity.Record(Result(1), true);
@@ -62,7 +62,7 @@ public sealed class ToastHostTests
                 frame.Show();
                 var activity = new ActivityAggregator(now: () => TimeSpan.Zero);
                 var usable = false;
-                host = new ToastHost(Frame(frame), activity, "ipt-mcp 2022", () => { },
+                host = new ToastHost(Frame(frame), activity, "ipt-mcp 2022", _ => { },
                     usable: _ => Volatile.Read(ref usable));
                 if (activity.Record(Result(1), false)) host.RequestRender();
                 Thread.Sleep(300); // main STA deliberately not pumped
@@ -97,7 +97,7 @@ public sealed class ToastHostTests
                 frame.Show();
                 var activity = new ActivityAggregator(now: () => TimeSpan.Zero);
                 var usable = true;
-                host = new ToastHost(Frame(frame), activity, "ipt-mcp 2027", () => { },
+                host = new ToastHost(Frame(frame), activity, "ipt-mcp 2027", _ => { },
                     usable: _ => Volatile.Read(ref usable), motion: () => true);
                 activity.Record(Result(1), true);
                 host.RequestRender();
@@ -130,7 +130,7 @@ public sealed class ToastHostTests
                 var ui = Frame(frame);
                 var main = new IntPtr(ui.MainHwnd);
                 var activity = new ActivityAggregator(now: () => TimeSpan.Zero);
-                host = new ToastHost(ui, activity, "ipt-mcp 2027", () => { }, usable: _ => true);
+                host = new ToastHost(ui, activity, "ipt-mcp 2027", _ => { }, usable: _ => true);
                 activity.Record(Result(1), true);
                 host.RequestRender();
                 Assert.True(Wait(() => ToastWindows().Count == 1));
@@ -157,7 +157,7 @@ public sealed class ToastHostTests
             try
             {
                 frame.Show();
-                notifier = new ToastNotifier(false, "ipt-mcp 2027", () => { });
+                notifier = new ToastNotifier(false, "ipt-mcp 2027", _ => { });
                 notifier.Enabled = true; // Reset claims render before any ToastHost exists
                 notifier.UpdateSnapshot(Frame(frame));
                 var report = new ToastEvent("report_task_result", true,
@@ -181,7 +181,7 @@ public sealed class ToastHostTests
         => Sta.Run(() =>
         {
             var frame = new Window { Left = 80, Top = 80, Width = 900, Height = 600 };
-            using var notifier = new ToastNotifier(true, "ipt-mcp 2027", () => { });
+            using var notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { });
             try
             {
                 Assert.False(notifier.NotifyConnection("TCP:1234"));
@@ -210,7 +210,7 @@ public sealed class ToastHostTests
                 ToastSnooze.Now = () => new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Local);
                 ToastConfigStore.SaveEnableToast(configPath, true);
                 frame.Show();
-                notifier = new ToastNotifier(true, "ipt-mcp 2027", () => { }, configPath: configPath);
+                notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { }, configPath: configPath);
                 notifier.UpdateSnapshot(Frame(frame));
 
                 Assert.True(notifier.Notify(new ToastEvent("extrude", true, new JObject { ["ok"] = true }, null, null, 10, false)));
@@ -254,7 +254,7 @@ public sealed class ToastHostTests
             try
             {
                 frame.Show();
-                notifier = new ToastNotifier(true, "ipt-mcp 2027", () => { });
+                notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { });
                 notifier.UpdateSnapshot(Frame(frame));
                 notifier.SetAgent("claude-code");
 
@@ -335,4 +335,37 @@ public sealed class ToastHostTests
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    // rvt-mcp #129 parity: changing the glass previews on a short status card, even while toasts are off,
+    // and an open activity card is kept rather than covered.
+    [Fact]
+    public void Glass_changes_preview_on_a_status_card_and_never_cover_open_activity()
+        => Sta.Run(() =>
+        {
+            var frame = new Window { Left = 80, Top = 80, Width = 900, Height = 600 };
+            ToastNotifier? notifier = null;
+            try
+            {
+                frame.Show();
+                notifier = new ToastNotifier(false, "ipt-mcp 2027", _ => { });
+                notifier.UpdateSnapshot(Frame(frame));
+                notifier.SetGlassOpacity(87, showPreview: true);
+                Assert.Equal(88, notifier.GlassOpacity);
+                Assert.True(Wait(() => ToastWindows().Count == 1));
+                notifier.SetToastTheme("DARK", showPreview: true);
+                Assert.Equal("dark", notifier.ToastTheme);
+                Assert.Single(ToastWindows());
+
+                notifier.Enabled = true;
+                Assert.True(Wait(() => ToastWindows().Count == 0));
+                Assert.True(notifier.Notify(new ToastEvent("extrude", true, new JObject { ["ok"] = true }, null, null, 10, false)));
+                Assert.True(Wait(() => ToastWindows().Count == 1));
+                var card = ToastWindows().Single();
+                notifier.SetGlassOpacity(70, showPreview: true);
+                Thread.Sleep(80);
+                Assert.Equal(card, ToastWindows().Single());   // same window: the preview did not replace the card
+                Assert.Equal(70, notifier.GlassOpacity);
+            }
+            finally { notifier?.Dispose(); frame.Close(); }
+        });
 }

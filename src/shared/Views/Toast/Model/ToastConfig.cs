@@ -11,9 +11,9 @@ public sealed record ToastSettings(bool EnableToast, string EnableSource, bool S
 /// <summary>
 /// Add-in-side toast config: <c>%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json</c> (keys
 /// <c>enableToast</c>, overridden by env <c>BIMWRIGHT_INVENTOR_ENABLE_TOAST</c>, and <c>showBranding</c>).
-/// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20.
-/// Never throws: anything unreadable means defaults. Other keys in the file, such as the retired <c>toastTheme</c>,
-/// are ignored and kept.
+/// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20. <c>toastOpacity</c> is the glass
+/// opacity (70-100 %, step 2, default 80) and <c>toastTheme</c> is <c>auto</c> (follow Inventor), <c>light</c> or
+/// <c>dark</c>; both use the rvt-mcp keys. Never throws: anything unreadable means defaults. Other keys are kept.
 /// </summary>
 public static class ToastConfigStore
 {
@@ -83,6 +83,25 @@ public static class ToastConfigStore
     public static bool SaveIdleSeconds(string path, int seconds)
         => Update(path, root => root["toastIdleSeconds"] = NormalizeIdleSeconds(seconds));
 
+    public static int LoadOpacity(string path)
+    {
+        var value = TryRead(path, out _)?["toastOpacity"];
+        return value?.Type == JTokenType.Integer && int.TryParse(value.ToString(), out var percent)
+            ? PreferenceValues.ToastOpacityPercent(percent) : PreferenceValues.DefaultToastOpacityPercent;
+    }
+
+    public static bool SaveOpacity(string path, int percent)
+        => Update(path, root => root["toastOpacity"] = PreferenceValues.ToastOpacityPercent(percent));
+
+    public static string LoadTheme(string path)
+    {
+        var value = TryRead(path, out _)?["toastTheme"];
+        return PreferenceValues.ToastTheme(value?.Type == JTokenType.String ? (string?)value : null);
+    }
+
+    public static bool SaveTheme(string path, string theme)
+        => Update(path, root => root["toastTheme"] = PreferenceValues.ToastTheme(theme));
+
     public static ToastPositionOptions LoadPosition(string path)
     {
         var root = TryRead(path, out _);
@@ -92,7 +111,8 @@ public static class ToastConfigStore
         return new ToastPositionOptions(
             root?["toastHorizontalAlign"]?.Type == JTokenType.String && (string?)root["toastHorizontalAlign"] == "right",
             root?["toastVerticalAlign"]?.Type == JTokenType.String && (string?)root["toastVerticalAlign"] == "bottom",
-            root?["toastDragEnabled"] is JValue { Type: JTokenType.Boolean } drag && (bool)drag,
+            // Drag is on unless the file turns it off (rvt-mcp parity).
+            !(root?["toastDragEnabled"] is JValue { Type: JTokenType.Boolean } drag) || (bool)drag,
             Number(offset?["x"]), Number(offset?["y"]));
     }
 

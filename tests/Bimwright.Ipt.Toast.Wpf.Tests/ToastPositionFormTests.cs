@@ -30,7 +30,7 @@ public sealed class ToastPositionFormTests
             {
                 var path = Path.Combine(directory, "settings.json");
                 Assert.True(ToastConfigStore.SaveIdleSeconds(path, 30));
-                using var notifier = new ToastNotifier(true, "ipt-mcp 2027", () => { }, ToastConfigStore.LoadIdleSeconds(path));
+                using var notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { }, ToastConfigStore.LoadIdleSeconds(path));
                 bool Save(int seconds)
                 {
                     if (!ToastConfigStore.SaveIdleSeconds(path, seconds)) return false;
@@ -65,7 +65,7 @@ public sealed class ToastPositionFormTests
                     Assert.Empty(feedback.Text);
                     Assert.False(apply.Enabled);
                 }
-                using var restarted = new ToastNotifier(true, "ipt-mcp 2027", () => { }, ToastConfigStore.LoadIdleSeconds(path));
+                using var restarted = new ToastNotifier(true, "ipt-mcp 2027", _ => { }, ToastConfigStore.LoadIdleSeconds(path));
                 using var reopened = new ToastPositionForm("Target: fixture", () => new ToastPositionOptions(), _ => true,
                     () => restarted.IdleSeconds, Save);
                 Assert.Equal(60, ((Forms.ComboBox)((Forms.FlowLayoutPanel)reopened.Controls[0]).Controls["ToastIdleSeconds"]!).SelectedItem);
@@ -207,5 +207,35 @@ public sealed class ToastPositionFormTests
                 ToastSnooze.Now = savedNow;
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
             }
+        });
+
+    // rvt-mcp #129 parity: the theme saves on change; the opacity previews while it moves and saves once released.
+    [Fact]
+    public void Appearance_saves_the_theme_on_change_and_the_opacity_once_released()
+        => Sta.Run(() =>
+        {
+            var theme = "auto";
+            var previews = new List<int>();
+            var savedOpacity = new List<int>();
+            var appearance = new ToastAppearanceControls(
+                () => theme, value => { theme = value; return true; },
+                () => 80, previews.Add, percent => { savedOpacity.Add(percent); return true; });
+            using var form = new ToastPositionForm("Target: fixture", () => new ToastPositionOptions(), _ => true, appearance: appearance);
+            form.Show();
+            var combo = (Forms.ComboBox)form.Controls.Find("ToastTheme", true).Single();
+            var slider = (Forms.TrackBar)form.Controls.Find("ToastOpacity", true).Single();
+            Assert.Equal(0, combo.SelectedIndex);
+            Assert.Equal((35, 50, 40), (slider.Minimum, slider.Maximum, slider.Value));
+
+            combo.SelectedIndex = 2;
+            Assert.Equal("dark", theme);
+
+            slider.Value = 43;
+            slider.Value = 46;
+            Assert.Equal(new[] { 86, 92 }, previews);
+            Assert.Empty(savedOpacity);                       // nothing saved while the slider moves
+            Assert.Equal("92%", form.Controls.Find("ToastOpacityValue", true).Single().Text);
+            form.Close();                                     // closing commits the last value once
+            Assert.Equal(new[] { 92 }, savedOpacity);
         });
 }

@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
-    <!-- The toast window, host and BrandAssets are guarded by the per-year plugin symbols.
+    <!-- The toast window, host, Reports window and BrandAssets are guarded by the per-year plugin symbols.
          The toast code never touches the Inventor API (ToastSourcePolicyTests), so any
          year symbol compiles it; the window is instantiated on a plain STA thread. -->
     <DefineConstants>$(DefineConstants);INVENTOR2025</DefineConstants>
@@ -36,6 +36,9 @@
     <Compile Include="..\..\src\shared\Plugin\ToastPositionForm.cs" Link="Shared\Plugin\ToastPositionForm.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\*.cs" LinkBase="Shared\Views\Toast" />
     <Compile Include="..\..\src\shared\Views\Toast\Model\*.cs" LinkBase="Shared\Views\Toast\Model" />
+    <Compile Include="..\..\src\shared\Views\ReportsWindow.cs" Link="Shared\Views\ReportsWindow.cs" />
+    <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Shared\Views\ScrollBarFadeBehavior.cs" />
+    <Compile Include="..\..\src\shared\Reports\*.cs" LinkBase="Shared\Reports" />
   </ItemGroup>
 
 </Project>

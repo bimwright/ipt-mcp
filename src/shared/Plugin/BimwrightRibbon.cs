@@ -11,7 +11,8 @@ namespace Bimwright.Ipt.Shared.Plugin;
 /// <summary>
 /// "Bimwright ▸ MCP" ribbon panel in ZeroDoc/Part/Assembly/Drawing (spike 1a verified these four):
 /// a <b>Toasts</b> toggle (ButtonDefinition.Pressed, no idle polling), a <b>Status</b> dialog,
-/// and a <b>History</b> button showing the session call count (rvt-mcp parity).
+/// a <b>History</b> button showing the session call count and a <b>Reports</b> button for saved
+/// agent reports (rvt-mcp parity).
 /// Inventor STA only. Rebuilt when the user resets the ribbon.
 /// </summary>
 internal sealed class BimwrightRibbon
@@ -23,6 +24,7 @@ internal sealed class BimwrightRibbon
     private const string StatusId = "Bimwright_Ipt_Status";
     private const string BrandId = "Bimwright_Ipt_ToastBrand";
     private const string HistoryId = "Bimwright_Ipt_History";
+    private const string ReportsId = "Bimwright_Ipt_Reports";
 
     private readonly InvApi.Application _app;
     private readonly string _clientId;
@@ -39,7 +41,10 @@ internal sealed class BimwrightRibbon
     private readonly Func<int, bool>? _saveIdleSeconds;
     private readonly Func<bool>? _isPaused;
     private readonly Func<bool, bool>? _setPaused;
+    private readonly Action? _onReports;
+    private readonly ToastAppearanceControls? _appearance;
     private InvApi.ButtonDefinition? _brand;
+    private InvApi.ButtonDefinition? _reports;
     private InvApi.ButtonDefinition? _toggle;
     private InvApi.ButtonDefinition? _status;
     private InvApi.ButtonDefinition? _history;
@@ -53,7 +58,8 @@ internal sealed class BimwrightRibbon
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions>? position = null,
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? savePosition = null,
         Func<int>? idleSeconds = null, Func<int, bool>? saveIdleSeconds = null,
-        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null)
+        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null,
+        Action? onReports = null, ToastAppearanceControls? appearance = null)
     {
         _app = app;
         _clientId = clientId;
@@ -70,6 +76,8 @@ internal sealed class BimwrightRibbon
         _saveIdleSeconds = saveIdleSeconds;
         _isPaused = isPaused;
         _setPaused = setPaused;
+        _onReports = onReports;
+        _appearance = appearance;
     }
 
     /// <summary>Idempotent: also used after a ribbon reset.</summary>
@@ -81,7 +89,7 @@ internal sealed class BimwrightRibbon
             _toggle = Existing(defs, ToggleId) ?? defs.AddButtonDefinition(
                 "Toasts", ToggleId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
                 "Show or hide Bimwright MCP activity toasts",
-                "One activity card counts Success, Failed and Capture results. Click it to open History.",
+                "One activity card counts Success, Failed, Capture and Report results. A report row opens that report.",
                 RibbonIcons.Letter('T', 16, Color.SteelBlue), RibbonIcons.Letter('T', 32, Color.SteelBlue),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _toggle.OnExecute += OnToggle;
@@ -108,6 +116,16 @@ internal sealed class BimwrightRibbon
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _status.OnExecute += OnStatus;
         }
+        if (_reports == null && _onReports != null)
+        {
+            _reports = Existing(defs, ReportsId) ?? defs.AddButtonDefinition(
+                "Reports", ReportsId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                "Saved agent reports",
+                "The reports agents saved with inventor_report_task_result, newest first: outcome, summary, detail and the writes recorded for each.",
+                RibbonIcons.Letter('R', 16, Color.SlateBlue), RibbonIcons.Letter('R', 32, Color.SlateBlue),
+                InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
+            _reports.OnExecute += OnReports;
+        }
         // History caption carries the live count ("History (N)"). Inventor DisplayName is
         // creation-time only, so the definition is (re)made with the current count baked in.
         _historyControls.Clear();
@@ -129,6 +147,7 @@ internal sealed class BimwrightRibbon
                     panel.CommandControls.AddButton(_status, true, true, "", false);
                     panel.CommandControls.AddButton(_brand, false, true, "", false);
                     _historyControls.Add(panel.CommandControls.AddButton(_history, true, true, "", false));
+                    if (_reports != null) panel.CommandControls.AddButton(_reports, true, true, "", false);
                 }
             }
             catch
@@ -155,7 +174,9 @@ internal sealed class BimwrightRibbon
         try { if (_status != null) { _status.OnExecute -= OnStatus; _status.Delete(); } } catch { }
         try { if (_history != null) { _history.OnExecute -= OnHistory; _history.Delete(); } } catch { }
         try { if (_brand != null) { _brand.OnExecute -= OnBrand; _brand.Delete(); } } catch { }
+        try { if (_reports != null) { _reports.OnExecute -= OnReports; _reports.Delete(); } } catch { }
         _brand = null;
+        _reports = null;
         _toggle = null;
         _status = null;
         _history = null;
@@ -199,7 +220,7 @@ internal sealed class BimwrightRibbon
         try
         {
             using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
-                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused);
+                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance);
             dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
         }
         catch { }
@@ -256,6 +277,11 @@ internal sealed class BimwrightRibbon
     private void OnHistory(InvApi.NameValueMap context)
     {
         try { _onHistory(); } catch { }
+    }
+
+    private void OnReports(InvApi.NameValueMap context)
+    {
+        try { _onReports?.Invoke(); } catch { }
     }
 
     private void OnResetRibbonInterface(InvApi.NameValueMap context)

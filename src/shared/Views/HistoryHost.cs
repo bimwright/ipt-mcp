@@ -1,5 +1,6 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -18,7 +19,7 @@ namespace Bimwright.Ipt.Shared.Views
     {
         private readonly Thread _thread;
         private readonly Dispatcher _dispatcher;
-        private Window? _window;
+        private readonly Dictionary<string, Window> _windows = new Dictionary<string, Window>(StringComparer.Ordinal);
 
         public HistoryHost()
         {
@@ -56,30 +57,35 @@ namespace Bimwright.Ipt.Shared.Views
         }
 
         /// <summary>
-        /// Show-or-focus singleton: creates the window via <paramref name="factory"/> on first
+        /// Show-or-focus the History window: creates it via <paramref name="factory"/> on first
         /// call (the factory runs on the history thread), re-shows it after a hide, otherwise
         /// brings it forward. Safe to call from any thread.
         /// </summary>
-        public void ShowOrFocus(Func<Window> factory)
+        public void ShowOrFocus(Func<Window> factory) => ShowOrFocus("history", factory, null);
+
+        /// <summary>
+        /// One window per <paramref name="key"/> (History, Reports) on this thread. An open window is shown and
+        /// brought forward after <paramref name="reuse"/> runs on it; otherwise <paramref name="factory"/> makes it.
+        /// </summary>
+        public void ShowOrFocus(string key, Func<Window> factory, Action<Window>? reuse)
         {
             Post(() =>
             {
                 try
                 {
-                    if (_window == null || !_window.IsLoaded)
+                    if (!_windows.TryGetValue(key, out var window) || !window.IsLoaded)
                     {
-                        _window = factory();
-                        _window.Closed += (_, _) => _window = null;
-                        _window.Show();
+                        window = factory();
+                        _windows[key] = window;
+                        var created = window;
+                        window.Closed += (_, _) => { if (_windows.TryGetValue(key, out var w) && ReferenceEquals(w, created)) _windows.Remove(key); };
+                        window.Show();
+                        return;
                     }
-                    else if (!_window.IsVisible)
-                    {
-                        _window.Show();
-                    }
-                    else
-                    {
-                        _window.Activate();
-                    }
+                    reuse?.Invoke(window);
+                    if (!window.IsVisible) window.Show();
+                    if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                    window.Activate();
                 }
                 catch { }
             });
@@ -92,8 +98,9 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 _dispatcher.Invoke(() =>
                 {
-                    try { _window?.Close(); } catch { }
-                    _window = null;
+                    foreach (var window in new List<Window>(_windows.Values))
+                        try { window.Close(); } catch { }
+                    _windows.Clear();
                 }, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(3));
             }
             catch { }

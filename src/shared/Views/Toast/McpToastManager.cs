@@ -20,8 +20,10 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private readonly Dispatcher _dispatcher;
         private readonly ActivityAggregator _aggregator;
         private readonly Func<bool> _isFrameUsable;
-        private readonly Action<long> _onClick;
+        private readonly Action<string> _onOpenReport;
         private readonly Func<bool> _showBranding;
+        private readonly Func<int> _glassOpacity;
+        private readonly Func<bool> _darkTheme;
         private readonly Func<string> _instanceIdentity;
         private readonly Func<bool> _motionEnabled;
         private readonly DispatcherTimer _timer;
@@ -36,6 +38,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private readonly Func<bool, bool> _setPaused;
         private double _compactHeight;
         private bool _growUp;
+        private ToastBounds? _dragWorkArea;
 
         /// <param name="isFrameUsable">
         /// Returns whether the owner frame can display an activity card. The callback is
@@ -54,7 +57,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             Dispatcher dispatcher,
             ActivityAggregator aggregator,
             Func<bool> isFrameUsable = null,
-            Action<long> onClick = null,
+            Action<string> onOpenReport = null,
             Func<bool> showBranding = null,
             Func<string> instanceIdentity = null,
             Func<bool> motionEnabled = null,
@@ -62,13 +65,16 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             Action<ToastPositionOptions> positionChanged = null,
             Func<Tuple<ToastBounds, ToastBounds>> geometry = null,
             Func<Point> cursorPosition = null, Func<Point?> position = null,
-            Func<bool> isPaused = null, Func<bool, bool> setPaused = null)
+            Func<bool> isPaused = null, Func<bool, bool> setPaused = null,
+            Func<int> glassOpacity = null, Func<bool> darkTheme = null)
         {
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             _aggregator = aggregator ?? throw new ArgumentNullException(nameof(aggregator));
             _isFrameUsable = isFrameUsable ?? (() => true);
-            _onClick = onClick;
+            _onOpenReport = onOpenReport;
             _showBranding = showBranding ?? (() => true);
+            _glassOpacity = glassOpacity ?? (() => PreferenceValues.DefaultToastOpacityPercent);
+            _darkTheme = darkTheme ?? (() => false);
             _instanceIdentity = instanceIdentity ?? (() => null);
             _motionEnabled = motionEnabled;
             _positionOptions = positionOptions ?? (() => new ToastPositionOptions());
@@ -111,6 +117,20 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         {
             EnsureDispatcher();
             _window?.SetIdentityTitle(_instanceIdentity());
+        }
+
+        /// <summary>Apply the current glass background opacity to the open card, if any.</summary>
+        public void ApplyGlassOpacity()
+        {
+            EnsureDispatcher();
+            _window?.SetGlassOpacity(_glassOpacity());
+        }
+
+        /// <summary>Apply the resolved dark/light glass appearance to the open card, if any.</summary>
+        public void ApplyDarkTheme()
+        {
+            EnsureDispatcher();
+            _window?.SetDarkTheme(_darkTheme());
         }
 
         /// <summary>Re-anchor the open card after the corner, drag or offset preference changed.</summary>
@@ -163,6 +183,9 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
             if (_aggregator.Tick(frameUsable))
                 Render();
+            // Follow live Inventor theme changes when toastTheme is "auto".
+            if (_window != null)
+                _window.SetDarkTheme(_darkTheme());
             // Follow the owner when it moves or resizes, except while the user is dragging.
             if (_window != null && !_window.IsDragging && !_window.IsPositionAnimating)
                 PositionWindow(_window);
@@ -177,6 +200,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             EnsureDispatcher();
 
             _timer.Stop();
+            _dragWorkArea = null;
             var window = _window;
             _window = null; // Ignore the close callback from this forced close.
 
@@ -259,7 +283,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 card,
                 OnWindowClosed,
                 OnDismissRequested,
-                OnCardClicked,
+                OnReportClicked,
                 OnPointerEntered,
                 OnPointerLeft,
                 motionEnabled: _motionEnabled,
@@ -270,11 +294,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
             _window = window;
             window.SetShowBranding(_showBranding());
+            window.SetDarkTheme(_darkTheme());
+            window.SetGlassOpacity(_glassOpacity());
             var surface = (FrameworkElement)window.Content;
             surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             _compactHeight = surface.DesiredSize.Height;
             _growUp = _positionOptions().Bottom;
             window.PrepareExpansion = extra => PrepareExpansion(window, extra);
+            window.DragStarted = () => _dragWorkArea = GetGeometry().Item2;
             window.ConstrainDrag = point => ConstrainDrag(window, point);
             window.DragCompleted = point => SaveDrag(window, point);
             window.SizeChanged += OnWindowSizeChanged;
@@ -334,6 +361,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 return;
 
             window.SizeChanged -= OnWindowSizeChanged;
+            _dragWorkArea = null;
             _window = null;
             _aggregator.CardClosed(cardId);
             StopTimerIfNoWindow();
@@ -370,25 +398,21 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 return;
 
             _window = null;
+            _dragWorkArea = null;
             window.SizeChanged -= OnWindowSizeChanged;
             try { window.CloseImmediate(); }
             catch { }
             StopTimerIfNoWindow();
         }
 
-        private void OnCardClicked(long cardId)
+        /// <summary>A report row of the expanded card was clicked. The host opens that report; the card stays open.</summary>
+        private void OnReportClicked(string reportId)
         {
             EnsureDispatcher();
-            if (_window == null || _window.CardId != cardId)
+            if (_window == null || string.IsNullOrEmpty(reportId))
                 return;
-
-            // Opening History is intentionally supplied by the host, because App.Instance
-            // lives in each Inventor-year shell and is absent from the WPF harness.
-            try { _onClick?.Invoke(cardId); }
+            try { _onOpenReport?.Invoke(reportId); }
             catch { }
-
-            if (_aggregator.Dismiss(cardId))
-                Render();
         }
 
         private void EnsureTimer()
@@ -485,12 +509,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
         private Point ConstrainDrag(McpToastWindow window, Point point)
         {
-            var bounds = ToastPlacement.Clamp(new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)), GetGeometry().Item2);
+            var work = _dragWorkArea ?? GetGeometry().Item2;
+            var bounds = ToastPlacement.Clamp(new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)), work);
             return new Point(bounds.Left, bounds.Top);
         }
 
         private void SaveDrag(McpToastWindow window, Point point)
         {
+            _dragWorkArea = null;
             if (!ReferenceEquals(window, _window))
                 return;
             var options = _positionOptions();

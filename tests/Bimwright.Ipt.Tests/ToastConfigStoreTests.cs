@@ -63,13 +63,15 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal("config", s.EnableSource);
     }
 
+    // toastTheme is the glass theme again (v2.6.0, rvt-mcp parity); the retired env stays without effect.
     [Fact]
-    public void The_retired_theme_key_and_env_have_no_effect()
+    public void The_theme_key_sets_only_the_glass_and_the_retired_theme_env_has_no_effect()
     {
         File.WriteAllText(Cfg, """{ "enableToast": false, "toastTheme": "dark" }""");
         var s = ToastConfigStore.Load(Cfg, name => name == "BIMWRIGHT_INVENTOR_TOAST_THEME" ? "light" : null);
         Assert.False(s.EnableToast);
         Assert.Equal("config", s.EnableSource);
+        Assert.Equal("dark", ToastConfigStore.LoadTheme(Cfg));
     }
 
     [Theory]
@@ -92,7 +94,7 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
         var json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Cfg));
         Assert.Equal(1, (int)json["foo"]!);
-        Assert.Equal("light", (string?)json["toastTheme"]);   // retired, but never deleted from the user's file
+        Assert.Equal("light", (string?)json["toastTheme"]);   // another preference is never touched
         Assert.False((bool)json["enableToast"]!);
     }
 

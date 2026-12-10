@@ -18,7 +18,14 @@ internal static class InventorUiSnapshotReader
         try { visible = app.Visible; } catch { }
         try { main = app.MainFrameHWND; } catch { }
         try { view = app.ActiveView?.HWND ?? 0; } catch { }
-        return new InventorUiSnapshot(visible, main, view);
+        return new InventorUiSnapshot(visible, main, view, IsDarkTheme(app));
+    }
+
+    /// <summary>Inventor's UI theme ("DarkTheme" or "LightTheme"); a failed read means light.</summary>
+    private static bool IsDarkTheme(InvApi.Application app)
+    {
+        try { return InventorThemeName.IsDark(app.ThemeManager?.ActiveTheme?.Name); }
+        catch { return false; }
     }
 }
 #endif
