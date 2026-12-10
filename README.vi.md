@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **Hoặc biên dịch từ mã nguồn:** clone kho mã, build server (không cần cài Inventor) hoặc đóng gói bộ add-in trên máy có Inventor interop rồi chạy `install.ps1`:
+3. **Hoặc biên dịch từ mã nguồn:** clone kho mã, build server (không cần cài Inventor) hoặc đóng gói bộ add-in trên máy có Inventor interop (đặt `-Years` theo các năm Inventor đã cài trên máy) rồi chạy `install.ps1`:
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
