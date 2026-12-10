@@ -39,6 +39,9 @@
     <Compile Include="..\..\src\shared\Transport\*.cs" LinkBase="Shared\Transport" />
     <Compile Include="..\..\src\shared\Handlers\Export\CaptureImagePolicy.cs" LinkBase="Shared\Handlers\Export" />
     <Compile Include="..\..\src\shared\Handlers\Export\CameraParams.cs" LinkBase="Shared\Handlers\Export" />
+    <Compile Include="..\..\src\shared\Handlers\Export\StlMesh.cs" LinkBase="Shared\Handlers\Export" />
+    <Compile Include="..\..\src\shared\Handlers\Export\StlFile.cs" LinkBase="Shared\Handlers\Export" />
+    <Compile Include="..\..\src\shared\Handlers\Export\StlCheck.cs" LinkBase="Shared\Handlers\Export" />
     <Compile Include="..\..\src\shared\Handlers\Feature\ExtrudeParams.cs" LinkBase="Shared\Handlers\Feature" />
     <Compile Include="..\..\src\shared\Handlers\Feature\RevolveParams.cs" LinkBase="Shared\Handlers\Feature" />
     <Compile Include="..\..\src\shared\Handlers\Sketch\SketchDimensionParams.cs" LinkBase="Shared\Handlers\Sketch" />

@@ -15,8 +15,8 @@
 
 Every tool except `inventor_send_code` declares explicit `ReadOnly`, `Destructive`, `Idempotent`, and `OpenWorld` annotations.
 
-- Default / `--toolsets all`: **151 tools**.
-- `--disable-send-code`: **145 tools** (hides `code`, including iLogic source authoring).
+- Default / `--toolsets all`: **152 tools**.
+- `--disable-send-code`: **146 tools** (hides `code`, including iLogic source authoring).
 - `--read-only`: **40 read-only tools** listed below (verified against `docs/testing/readonly-tools.json` and live stdio `tools/list` by `tests/stdio/release-contract.py`).
 
 Replace `ipt-mcp` with your exact client server ID. **Never approve `mcp__ipt-mcp__*` or other server-wide wildcards**, because they also allow document writes, file exports, and arbitrary local C# / iLogic execution. `inventor_send_code` intentionally carries no permission annotations and no forced-interaction metadata; any allow rule for it must be an explicit user choice. Actual client permission persistence must be verified in that client.

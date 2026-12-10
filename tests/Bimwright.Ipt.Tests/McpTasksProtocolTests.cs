@@ -43,12 +43,13 @@ public sealed class McpTasksProtocolTests : IDisposable
         try { if (Directory.Exists(_root)) Directory.Delete(_root, true); } catch { }
     }
 
-    // TASK-OPT-IN, TASK-ON-OPERATION: All 8 designated long-run tools execute as MCP Tasks when a 2026-07-28
+    // TASK-OPT-IN, TASK-ON-OPERATION: All 9 designated long-run tools execute as MCP Tasks when a 2026-07-28
     // client opts in via io.modelcontextprotocol/tasks (with envelope.id == taskId), and execute synchronously
     // when the caller omits task opt-in or negotiates legacy 2025-11-25.
     [Theory]
     [InlineData("inventor_check_interference", "check_interference")]
     [InlineData("inventor_export_bodies_sat", "export_bodies_sat")]
+    [InlineData("inventor_export_bodies_stl", "export_bodies_stl")]
     [InlineData("inventor_export_drawing", "export_drawing")]
     [InlineData("inventor_export_step", "export_step")]
     [InlineData("inventor_export_sat", "export_sat")]
@@ -105,7 +106,7 @@ public sealed class McpTasksProtocolTests : IDisposable
         });
     }
 
-    // TASK-OPT-IN: Tools outside the 8 designated tools remain strictly synchronous even with CallToolAsTaskAsync.
+    // TASK-OPT-IN: Tools outside the 9 designated tools remain strictly synchronous even with CallToolAsTaskAsync.
     [Fact]
     public async Task Non_task_tools_stay_synchronous_even_with_task_opt_in()
     {
@@ -284,6 +285,11 @@ public sealed class McpTasksProtocolTests : IDisposable
         "inventor_export_bodies_sat" => new Dictionary<string, object?>
         {
             ["items"] = new[] { new Dictionary<string, object?> { ["key"] = "part" } },
+            ["out_dir"] = _root,
+        },
+        "inventor_export_bodies_stl" => new Dictionary<string, object?>
+        {
+            ["items"] = new[] { new Dictionary<string, object?> { ["key"] = "part", ["names"] = new Dictionary<string, object?> { ["body:1"] = "fluid" } } },
             ["out_dir"] = _root,
         },
         "inventor_export_drawing" => new Dictionary<string, object?>

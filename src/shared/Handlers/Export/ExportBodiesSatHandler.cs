@@ -210,7 +210,7 @@ public sealed class ExportBodiesSatHandler : HandlerBase, IInventorCommand
     };
 
     /// <summary>1-based index for the body refs <see cref="EntityResolver.ResolveBody"/> accepts ("N", "body:N" or name).</summary>
-    private static int BodyIndex(PartComponentDefinition def, string bodyRef)
+    internal static int BodyIndex(PartComponentDefinition def, string bodyRef)
     {
         var bodies = def.SurfaceBodies;
         var s = bodyRef.Trim();

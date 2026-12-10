@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#対応バージョン"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP 151 tools" /></a>
+  <a href="#ツール"><img src="https://img.shields.io/badge/MCP-152%20tools-6C47FF" alt="MCP 152 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | ホストアプリ | Autodesk Inventor 2022-2027 (Windows) |
 | アーキテクチャ | .NET 10 MCP stdio サーバー + 年次インプロセス Inventor アドイン（STA マーシャリング） |
 | ローカル通信 | Loopback TCP (2022-2024) / Named Pipe (2025-2027)、セッショントークン認証 |
-| ツール構成 | 19 ツールセット計 151 型付きツール（`--disable-send-code` 時は 145）、C# と ToolBaker 対応 |
+| ツール構成 | 19 ツールセット計 152 型付きツール（`--disable-send-code` 時は 146）、C# と ToolBaker 対応 |
 | 安全制御 | `--read-only` モード（40 読み取り専用ツール）、明示的 PID/ドキュメント固定、出力予算、チェックポイント |
 | MCP プロトコル | MCP stdio（Tools、Prompts、明示的な権限アノテーション、応答サイズ予算） |
 | ライセンス | Apache-2.0 |
@@ -46,7 +46,7 @@
 | アセンブリと数値検証 | 単体/一括コンポーネント配置、iMate 作成、拘束追加、デザインビューと外観設定。BOM、自由度（DOF）、拘束健全性、干渉、最小クリアランス距離の検証。 |
 | ネイティブ図面 | `.idw`/`.dwg` シート、ベース/投影/断面/詳細ビュー、関連寸法、バルーン、注記、記号、カスタムテーブル、ビュースケッチ、ローカルスタイル、PNG キャプチャ、PDF/DWG/DXF 出力。 |
 | シートメタルと iLogic | 板金パーツ、フェイス、フランジ、カット、板厚上書き、試行展開、フラットパターン作成。既存内部/外部 iLogic ルール実行、コマンド実行、アンドゥ。 |
-| エクスポートと視覚確認 | カメラ・表示状態制御、多角度 PNG キャプチャ、軽量エンベロープ派生、STEP、STL、ACIS SAT（Revit 連携）、DXF エクスポート。 |
+| エクスポートと視覚確認 | カメラ・表示状態制御、多角度 PNG キャプチャ、軽量エンベロープ派生、STEP、STL（ドキュメント全体、または OpenFOAM などの CFD 向けにボディごとの名前付きソリッド）、ACIS SAT（Revit 連携）、DXF エクスポート。 |
 | C# スクリプト、ToolBaker、ホスト UI | 同期 Roslyn C#（`inventor_send_code`）と再利用コードモジュール、ToolBaker による反復ワークフロー化、WPF アクティビティ通知、コマンド履歴、タスクレポート保存。 |
 
 ## ショーケース
@@ -138,7 +138,7 @@ Autodesk Inventor .NET API (2022-2027)
 | `properties` | はい | 3 | 4 | `inventor_get_iproperty`, `inventor_set_iproperty`, `inventor_list_iproperty_sets`, `inventor_get_mass_properties` |
 | `sketch` | はい | 0 | 11 | `inventor_create_sketch`, `inventor_draw_rectangle`, `inventor_add_sketch_point_dimension`, `inventor_close_sketch` |
 | `feature` | はい | 0 | 17 | `inventor_extrude`, `inventor_fillet`, `inventor_hole`, `inventor_create_part`, `inventor_build_solids`, `inventor_batch_execute` |
-| `export` | はい | 1 | 11 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
+| `export` | はい | 1 | 12 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
 | `assembly` | はい | 0 | 9 | `inventor_place_occurrence`, `inventor_place_occurrences`, `inventor_add_constraint`, `inventor_create_design_view` |
 | `assembly_query` | はい | 6 | 6 | `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
 | `drawing_query` | はい | 2 | 2 | `inventor_get_drawing_info`, `inventor_find_view_geometry` |
@@ -151,8 +151,8 @@ Autodesk Inventor .NET API (2022-2027)
 | `toolbaker` | はい | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | はい | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-標準起動（`--toolsets all`）で **151 ツール** を公開します（`--disable-send-code` 時は **145**、`--read-only` 時は **40**）。`--toolsets <csv>` で絞り込めます。
-全 151 ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
+標準起動（`--toolsets all`）で **152 ツール** を公開します（`--disable-send-code` 時は **146**、`--read-only` 時は **40**）。`--toolsets <csv>` で絞り込めます。
+全 152 ツール一覧：[docs/tools.md](docs/tools.md)。ベンチマーク：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
 
 ## 安全性と権限
 
@@ -171,7 +171,7 @@ Autodesk Inventor .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI エージェント向け導入、更新検証、運用ルール |
 | [docs/install.md](docs/install.md) | Setup ZIP、チェックサム、更新、アンインストール、ソースビルド |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 設定 |
-| [docs/tools.md](docs/tools.md) | 全 151 MCP ツールカタログ、ドキュメント指定、セレクタ、ダイアログ動作 |
+| [docs/tools.md](docs/tools.md) | 全 152 MCP ツールカタログ、ドキュメント指定、セレクタ、ダイアログ動作 |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、出力予算、スピルファイル、呼び出しログ |
 | [docs/safety.md](docs/safety.md) | ターゲット固定、40 ツール読み取り専用許可リスト、権限、C#/iLogic ポリシー、ヘルス |
 | [docs/host-ui.md](docs/host-ui.md) | スマート WPF アクティビティ通知、タスクレポート、リボントグル、コマンド履歴 |

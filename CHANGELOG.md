@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Export
+
+- New `inventor_export_bodies_stl` (export toolset): solid bodies of open parts to STL with a name per body, for CFD meshers such as OpenFOAM's snappyHexMesh. `layout=combined` (default) writes one ASCII file with a named `solid` per body; `layout=per_body` writes `<solid>.stl` per body, ASCII or binary. `units=m` (default) or `mm`, `tolerance_mm` (default 0.1) for the facet gap, `names` per body (default `<key>_<body name>`, accents dropped). Facets come from `SurfaceBody.CalculateFacets`; the copies of shared edge points are merged and the triangles turned outward. Documents, bodies, names and paths are checked before the first write; `verify=true` (default) reads every file back and checks that the surface is closed, faces outward and matches the body's volume and bounding box within the tolerance. Coordinates are each part's own (assembly positions are not applied). `send_code` scripts that facet bodies and write a file get a routing hint to the tool. Tool surface: 152 all-enabled, 146 code-off, 40 read-only.
+
 ## [2.6.0] - Unreleased
 
 First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.

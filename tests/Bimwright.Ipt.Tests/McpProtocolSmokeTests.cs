@@ -41,7 +41,7 @@ public sealed class McpProtocolSmokeTests
     }
 
     [Theory]
-    [InlineData(false, 151)]
+    [InlineData(false, 152)]
     [InlineData(true, 40)]
     public async Task Combined_excel_and_point_dimension_catalog_preserves_both_surfaces(bool readOnly, int count)
     {
@@ -279,7 +279,7 @@ public sealed class McpProtocolSmokeTests
     // without calling initialize and still receive instructions, capabilities (including tasks & skills),
     // registration-ordered tools/list, prompts/list and tool results.
     [Theory]
-    [InlineData(false, 151)]
+    [InlineData(false, 152)]
     [InlineData(true, 40)]
     public async Task Modern_2026_07_28_server_discover_and_stateless_requests_work_over_stdio(bool readOnly, int expectedToolCount)
     {
