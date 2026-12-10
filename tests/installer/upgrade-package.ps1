@@ -36,6 +36,9 @@ if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 foreach ($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+# Contract helpers; the main body ends with Complete-BwInstall, which exits.
+. (Join-Path $NewPackage 'install-contract.ps1')
+function Complete-BwInstall([string]$Outcome,[string]$ResultPath) { $script:lastOutcome=$Outcome; if ($Outcome -ne 'ok') { throw "Install outcome $Outcome" } }
 $start=$ast.EndBlock.Statements | Where-Object { $_.Extent.Text.StartsWith('$agentsGuide =') } | Select-Object -First 1
 $main=[scriptblock]::Create((Get-Content $installer -Raw).Substring($start.Extent.StartOffset))
 
@@ -46,6 +49,7 @@ function Get-UserBundleRoot { $bundleTarget }
 function Get-UserScanRoots { @(Join-Path $Sandbox 'plugins-user') | Where-Object { Test-Path -LiteralPath $_ -PathType Container } }
 function Get-MachineScanRoots { @(Join-Path $Sandbox 'machine') | Where-Object { Test-Path -LiteralPath $_ -PathType Container } }
 function Get-Process { param($Name,$ErrorAction) } # Isolated host has no Inventor process.
+function Get-InstalledInventorYears { @() } # Every packed year is installed, as before.
 try {
 $oldManifest=Get-Content (Join-Path $OldPackage 'manifest.json') -Raw | ConvertFrom-Json
 Assert-SetupManifest -Root $OldPackage -Manifest $oldManifest
@@ -60,7 +64,7 @@ $SourceDir=$NewPackage; $bundleSourceDir=Join-Path $NewPackage 'bundle'; $server
 $manifest=Get-Content (Join-Path $NewPackage 'manifest.json') -Raw | ConvertFrom-Json
 $setupVersion=[string]$manifest.version
 $ServerInstallRoot=Join-Path $Sandbox 'server\current'
-$Uninstall=$false; $PruneOldServers=$false
+$Uninstall=$false; $PruneOldServers=$false; $Years=@(); $Client=@()
 & $main
 
 # Every installed bundle file must match the new package byte for byte.
