@@ -24,6 +24,8 @@ if (layout is not null) cfg.BindRuntimeLayout(layout);
 ServerLogger.Configure(cfg.EnableCallLog,
     cfg.LocalAppDataRoot is null ? null : layout?.GatewayLogPath ?? ServerLayout.Fallback(cfg.LocalAppDataRoot).GatewayLogPath);
 ServerLogger.RunMaintenance();
+McpFeatureLogging.Configure(System.IO.Path.Combine(cfg.DataDirectory, McpFeatureLogging.LogFileName));
+McpFeatureLogging.RunMaintenance();
 // stderr is the server's diagnostic channel; stdout carries the MCP stream.
 if (Bimwright.Ipt.Shared.Logging.LogRetentionPolicy.KeepAll)
     Console.Error.WriteLine("ipt-mcp: BIMWRIGHT_KEEP_ALL_LOGS is on; logs, journals and reports are never deleted automatically.");
@@ -39,22 +41,9 @@ builder.Services.AddSingleton(pluginClient);
 builder.Services.AddSingleton(_ => new CodeModuleStore(System.IO.Path.Combine(cfg.DataDirectory, "modules")));
 
 var mcp = builder.Services
-    .AddMcpServer(o =>
-    {
-        o.ServerInstructions = ServerInstructions.Text;
-        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
-        {
-            Name = "ipt-mcp",
-            Title = "Inventor MCP",
-            Version = Program.ServerInformationalVersion,
-            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
-            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
-        };
-    })
+    .AddMcpServer(Program.ConfigureMcpServerOptions)
     .WithStdioServerTransport();
-mcp = Program.RegisterCallToolFilter(mcp, cfg);
-mcp = Program.RegisterToolsets(mcp, Program.ResolveToolTypesForRegistration(cfg), cfg.ReadOnly, pluginClient.GatewayIdentity);
-mcp.WithPrompts<Bimwright.Ipt.Server.Prompts.InventorPrompts>();
+mcp = Program.RegisterMcpSurface(mcp, cfg, pluginClient.GatewayIdentity);
 
 await builder.Build().RunAsync();
 
@@ -67,18 +56,46 @@ internal static partial class Program
             ?.InformationalVersion ?? "0.0.0");
     internal static readonly string ServerVersion = ServerInformationalVersion.Split('+')[0];
 
+    internal static void ConfigureMcpServerOptions(McpServerOptions o)
+    {
+        o.ServerInstructions = ServerInstructions.Text;
+        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
+        {
+            Name = "ipt-mcp",
+            Title = "Inventor MCP",
+            Version = ServerInformationalVersion,
+            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
+            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
+        };
+    }
+
+    internal static IMcpServerBuilder RegisterMcpSurface(
+        IMcpServerBuilder mcp, InventorMcpConfig cfg, Newtonsoft.Json.Linq.JObject? gatewayIdentity = null,
+        InventorTaskStore? taskStore = null)
+    {
+        var sessionObserver = new McpSessionObserver("stdio");
+        mcp = McpFeatureLogging.Register(mcp, sessionObserver);
+        mcp = RegisterCallToolFilter(mcp, cfg);
+        mcp = InventorTaskSupport.Register(mcp, taskStore);
+        mcp = RegisterToolsets(mcp, ResolveToolTypesForRegistration(cfg), cfg.ReadOnly, gatewayIdentity);
+        mcp.WithPrompts<Bimwright.Ipt.Server.Prompts.InventorPrompts>();
+        mcp = InventorSkills.Register(mcp, cfg, sessionObserver);
+        return mcp;
+    }
+
     internal static IMcpServerBuilder RegisterCallToolFilter(IMcpServerBuilder mcp, InventorMcpConfig cfg)
         => mcp.WithRequestFilters(f => f.AddCallToolFilter(next => async (ctx, ct) =>
         {
-            // Stamp clientInfo.name for every call so the toast title follows the latest caller;
+            // SDK-CLIENT-NAME / FC-TST-03: SDK 2.4.0 updates ctx.Server.ClientInfo from per-request
+            // _meta[io.modelcontextprotocol/clientInfo] on 2026-07-28 as well as from initialize on legacy clients.
+            // Track per-request via AsyncLocal and stamp PluginClient.ClientName so each call carries its own caller;
             // journal v3 stamps its session metadata once.
-            if (ctx.Server.ClientInfo is { } ci)
-            {
-                if (!string.IsNullOrWhiteSpace(ci.Name))
-                    PluginClient.ClientName = ci.Name;
-                if (ServerLogger.ClientName is null)
-                    ServerLogger.SetClient(ci.Name, ci.Version);
-            }
+            var clientInfo = ctx.Server.ClientInfo;
+            var normalizedClient = string.IsNullOrWhiteSpace(clientInfo?.Name) ? null : clientInfo!.Name;
+            PluginClient.ClientName = normalizedClient;
+            if (clientInfo is not null && ServerLogger.ClientName is null)
+                ServerLogger.SetClient(clientInfo.Name, clientInfo.Version);
+            using var clientScope = PluginClient.BeginClientContext(normalizedClient);
             var journaled = ServerLogger.BeginCall();
             var forwarded = PluginClient.BeginActivity(ctx.Params?.Name);
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -98,6 +115,7 @@ internal static partial class Program
             }
             finally
             {
+                InventorTaskContext.Current = null;
                 var loggedArguments = rejectedArguments ?? ctx.Params?.Arguments;
                 var activityArguments = rejectedArguments is not null
                     ? (object)Newtonsoft.Json.Linq.JObject.Parse(System.Text.Json.JsonSerializer.Serialize(rejectedArguments))

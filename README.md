@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-150%20tools-6C47FF" alt="MCP 150 tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP 151 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | Host application | Autodesk Inventor 2022-2027 (Windows) |
 | Architecture | .NET 10 MCP stdio server + in-process per-year Inventor add-in (STA marshaled) |
 | Local transport | Loopback TCP (2022-2024) and Named Pipe (2025-2027), token-authenticated |
-| Tool surface | 150 typed tools across 19 toolsets (144 with `--disable-send-code`), plus C# scripting and ToolBaker |
-| Safety controls | `--read-only` mode (39 read-only tools), explicit PID/document pinning, output budgets, checkpoints |
+| Tool surface | 151 typed tools across 19 toolsets (145 with `--disable-send-code`), plus C# scripting and ToolBaker |
+| Safety controls | `--read-only` mode (40 read-only tools), explicit PID/document pinning, output budgets, checkpoints |
 | MCP protocol | MCP stdio (Tools, Prompts, explicit permission annotations, response budgets) |
 | License | Apache-2.0 |
 
@@ -131,7 +131,7 @@ Always use 4-digit calendar years (`2022-2027`), never legacy version codes. Che
 
 | Toolset | Default | Read-only | Count | Examples |
 |---|---:|---:|---:|---|
-| `meta` | Yes | 2 | 3 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target` |
+| `meta` | Yes | 3 | 4 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target`, `inventor_get_workflow` |
 | `query` | Yes | 12 | 12 | `inventor_health`, `inventor_get_document_state`, `inventor_list_bodies`, `inventor_probe_brep` |
 | `document` | Yes | 0 | 12 | `inventor_new_part`, `inventor_open_document`, `inventor_save_document`, `inventor_save_checkpoint` |
 | `parameters` | Yes | 3 | 7 | `inventor_list_parameters`, `inventor_set_parameter`, `inventor_link_excel_table`, `inventor_reload_excel_table` |
@@ -151,16 +151,16 @@ Always use 4-digit calendar years (`2022-2027`), never legacy version codes. Che
 | `toolbaker` | Yes | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | Yes | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-Default startup (`--toolsets all`) exposes **150 tools** (**144** with `--disable-send-code`; **39** under `--read-only`). Use `--toolsets <csv>` to narrow exposure.
-Complete 150-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/benchmarks/README.md](docs/benchmarks/README.md).
+Default startup (`--toolsets all`) exposes **151 tools** (**145** with `--disable-send-code`; **40** under `--read-only`). Use `--toolsets <csv>` to narrow exposure.
+Complete 151-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/benchmarks/README.md](docs/benchmarks/README.md).
 
 ## Safety and Permissions
 
 - Local-only loopback transport authenticated by a per-session random token (never exposed by MCP meta tools).
 - Explicit PID and active-document confirmation required before writes (`inventor_switch_target(target="pid:<n>", verify=true)`).
-- `--read-only` removes all write and code-execution tools at registration time, leaving only the 39 read-only tools.
+- `--read-only` removes all write and code-execution tools at registration time, leaving only the 40 read-only tools.
 - `inventor_send_code` and iLogic source authoring are gated by `--disable-send-code` and the host kill switch `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1`.
-- Never approve broad `mcp__ipt-mcp__*` wildcards; use the test-verified 39-tool read-only allowlist in [docs/safety.md](docs/safety.md).
+- Never approve broad `mcp__ipt-mcp__*` wildcards; use the test-verified 40-tool read-only allowlist in [docs/safety.md](docs/safety.md).
 - Detailed security, auto mode, ToolBaker policy, response budgets, and opt-in logging: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md) | [docs/toolbaker.md](docs/toolbaker.md).
 
 ## Documentation
@@ -171,14 +171,16 @@ Complete 150-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/ben
 | [AGENTS.md](AGENTS.md) | Agent installation, update verification, and operating instructions |
 | [docs/install.md](docs/install.md) | Setup ZIP, checksums, upgrades, uninstall, build from source, Not Redistributed |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Configuration for Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Full catalog of all 150 MCP tools, document targeting, selectors, dialogs |
+| [docs/tools.md](docs/tools.md) | Full catalog of all 151 MCP tools, document targeting, selectors, dialogs |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, response budgets, spill files, call logging |
-| [docs/safety.md](docs/safety.md) | Target pinning, verified 39-tool read-only allowlist, permissions, C#/iLogic policy, health |
+| [docs/safety.md](docs/safety.md) | Target pinning, verified 40-tool read-only allowlist, permissions, C#/iLogic policy, health |
 | [docs/host-ui.md](docs/host-ui.md) | Smart WPF activity toasts, task reports, ribbon toggles, command history |
 | [docs/workflows.md](docs/workflows.md) | Parametric parts, Excel tables, iParts, assemblies, drawings, sheet fabrication, smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker self-evolution lifecycle, dispatch policy, and code modules |
 | [docs/benchmarks/README.md](docs/benchmarks/README.md) | Public live benchmark records and verification scope |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
+
+Problems or feedback: <https://bimwright.dev/feedback>
 
 ## The bimwright Family
 

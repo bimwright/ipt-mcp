@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Bimwright.Ipt.Server;
 using Newtonsoft.Json.Linq;
 
@@ -40,8 +41,8 @@ public sealed class McpProtocolSmokeTests
     }
 
     [Theory]
-    [InlineData(false, 150)]
-    [InlineData(true, 39)]
+    [InlineData(false, 151)]
+    [InlineData(true, 40)]
     public async Task Combined_excel_and_point_dimension_catalog_preserves_both_surfaces(bool readOnly, int count)
     {
         var responses = await RunProtocolHandshake(readOnly: readOnly);
@@ -216,6 +217,8 @@ public sealed class McpProtocolSmokeTests
         Assert.Contains("verify=true); include meta in writable mode", instructions);
         Assert.Contains("if available, call inventor_health(check_updates=true)", instructions);
         Assert.Contains("If available, call inventor_report_task_result", instructions);
+        // FB-GW-04: every launch variant serves exactly this feedback line on the wire.
+        Assert.Single(instructions!.Split('\n'), l => l == "Problems or feedback: https://bimwright.dev/feedback");
 
         var tools = (JArray)responses[1]["result"]!["tools"]!;
         foreach (var tool in tools)
@@ -270,6 +273,129 @@ public sealed class McpProtocolSmokeTests
         Assert.Equal((string?)previous[0]["result"]?["serverInfo"]?["version"], (string?)current[0]["result"]?["serverInfo"]?["version"]);
         Assert.False(JToken.DeepEquals(oldHealthTool["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey], expected));
         Assert.True(JToken.DeepEquals(newHealthTool["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey], expected));
+    }
+
+    // SDK-UPGRADE, SDK-OLD-AND-NEW-CLIENT, SDK-TOOLS-SNAPSHOT: MCP 2026-07-28 clients negotiate via server/discover + per-request _meta
+    // without calling initialize and still receive instructions, capabilities (including tasks & skills),
+    // registration-ordered tools/list, prompts/list and tool results.
+    [Theory]
+    [InlineData(false, 151)]
+    [InlineData(true, 40)]
+    public async Task Modern_2026_07_28_server_discover_and_stateless_requests_work_over_stdio(bool readOnly, int expectedToolCount)
+    {
+        using var profile = new Profile();
+        var serverAssembly = typeof(Program).Assembly.Location;
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = Path.GetDirectoryName(serverAssembly)!,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add(serverAssembly);
+        startInfo.ArgumentList.Add("--local-app-data");
+        startInfo.ArgumentList.Add(profile.Root);
+        if (readOnly) startInfo.ArgumentList.Add("--read-only");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start ipt-mcp server.");
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        try
+        {
+            var meta = new JObject
+            {
+                ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+                ["io.modelcontextprotocol/clientInfo"] = new JObject { ["name"] = "modern-smoke", ["version"] = "1.0" },
+                ["io.modelcontextprotocol/clientCapabilities"] = new JObject(),
+            };
+
+            async Task<JObject> SendModernAsync(int id, string method, JObject? extraParams = null)
+            {
+                var @params = extraParams is null ? new JObject() : (JObject)extraParams.DeepClone();
+                @params["_meta"] = meta.DeepClone();
+                await process.StandardInput.WriteLineAsync(new JObject
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = id,
+                    ["method"] = method,
+                    ["params"] = @params,
+                }.ToString(Newtonsoft.Json.Formatting.None));
+                return await ReadJsonResponse(process, method);
+            }
+
+            var discover = await SendModernAsync(1, "server/discover");
+            Assert.Null(discover["error"]);
+            var discoverResult = (JObject)discover["result"]!;
+            Assert.Contains("2026-07-28", discoverResult["supportedVersions"]!.Values<string>());
+            Assert.NotNull(discoverResult["capabilities"]?["tools"]);
+            Assert.NotNull(discoverResult["capabilities"]?["prompts"]);
+            Assert.NotNull(discoverResult["capabilities"]?["extensions"]?["io.modelcontextprotocol/tasks"]);
+            Assert.NotNull(discoverResult["capabilities"]?["extensions"]?["io.modelcontextprotocol/skills"]);
+
+            var instructions = (string?)discoverResult["instructions"];
+            Assert.Equal(ServerInstructions.Text, instructions);
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(instructions!) <= 2048);
+            Assert.EndsWith(ServerInstructions.SafetyAndPermissions, instructions);
+
+            var serverInfo = discoverResult["_meta"]?["io.modelcontextprotocol/serverInfo"] as JObject;
+            Assert.NotNull(serverInfo);
+            Assert.Equal("ipt-mcp", (string?)serverInfo!["name"]);
+            Assert.Equal(Program.ServerInformationalVersion, (string?)serverInfo["version"]);
+
+            var toolsReply = await SendModernAsync(2, "tools/list");
+            Assert.Null(toolsReply["error"]);
+            var tools = (JArray)toolsReply["result"]!["tools"]!;
+            Assert.Equal(expectedToolCount, tools.Count);
+            // SDK-TOOLS-SNAPSHOT: verify wire tools/list preserves exact server registration order on SDK 2.4.0.
+            var expectedOrder = Program.ResolveToolTypesForRegistration(new InventorMcpConfig { ReadOnly = readOnly })
+                .SelectMany(t => t.GetMethods())
+                .Select(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>())
+                .Where(a => a?.Name is not null && (!readOnly || a.ReadOnly))
+                .Select(a => a!.Name!)
+                .ToArray();
+            var actualOrder = tools.Select(t => (string)t["name"]!).ToArray();
+            Assert.Equal(expectedOrder, actualOrder);
+            var healthTool = Assert.Single(tools, t => (string?)t["name"] == "inventor_health");
+            Assert.True(healthTool["_meta"]?["anthropic/alwaysLoad"]?.Value<bool>() == true);
+            Assert.True(healthTool["_meta"]?["antigravity/alwaysLoad"]?.Value<bool>() == true);
+            Assert.NotNull(healthTool["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
+
+            var promptsReply = await SendModernAsync(3, "prompts/list");
+            Assert.Null(promptsReply["error"]);
+            var promptNames = ((JArray)promptsReply["result"]!["prompts"]!)
+                .Select(p => (string?)p["name"])
+                .ToArray();
+            Assert.Equal(new[] { "inventor_getting_started", "inventor_change", "inventor_save" }, promptNames);
+
+            var healthCall = await SendModernAsync(4, "tools/call", new JObject
+            {
+                ["name"] = "inventor_health",
+                ["arguments"] = new JObject { ["check_updates"] = false },
+            });
+            Assert.Null(healthCall["error"]);
+            var healthPayload = JObject.Parse((string)healthCall["result"]!["content"]![0]!["text"]!);
+            Assert.Equal("NO_TARGET", (string?)healthPayload["error"]?["code"]);
+            Assert.Equal((string?)serverInfo["version"], (string?)healthPayload["mcp"]?["server_informational_version"]);
+            Assert.True(JToken.DeepEquals(healthTool["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey],
+                healthPayload["client_verification"]?["expected_runtime"]));
+
+            process.StandardInput.Close();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync(timeout.Token);
+            var stderr = await stderrTask;
+            Assert.True(process.ExitCode == 0, "ipt-mcp server exited with code " + process.ExitCode + ". Stderr: " + stderr);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            await stderrTask;
+        }
     }
 
     private sealed class Profile : IDisposable

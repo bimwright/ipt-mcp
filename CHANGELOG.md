@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format is based on
 
 - Fix `inventor_send_code` failing on Inventor 2022-2024 (.NET Framework 4.8) with "The type initializer for 'PerTypeValues`1' threw an exception", including with `compile_only`. The add-in ships `System.Runtime.CompilerServices.Unsafe` 6.0.0.0 while `System.Memory` asks for 4.0.4.1, and Inventor applies no binding redirect for it, so the first Roslyn parse failed unless Inventor itself provides 4.0.4.1. The .NET Framework add-ins now load their own copy of Roslyn's dependencies when such a bind fails, if it is the same assembly at the requested version or newer. A failure while loading the script engine now names the assembly that could not be loaded. Inventor 2025-2027 were not affected. Same cause as bimwright/dwg-mcp#37; found while cross-checking it. The v2.5.2 Setup ZIP does not ship the 2022-2024 add-ins (#22), so released users were not exposed yet.
 
+### Added
+
+- Opt-in MCP Tasks (SEP-2663) for long-running Inventor tools (`inventor_check_interference`, `inventor_export_bodies_sat`, `inventor_export_drawing`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_stl`, `inventor_derive_envelope`, `inventor_generate_ipart_members`). Non-opt-in and `2025-11-25` clients remain synchronous; post-dispatch `tasks/cancel` keeps the task `Working` with an honest warning instead of claiming `Cancelled` while Inventor's STA thread is still executing, and completed results stay available for at least 1 hour (`pollIntervalMs=10000`).
+- Bundled MCP Skills (SEP-2640) and read-only `inventor_get_workflow` fallback tool backed by a single `WorkflowCatalog` source shared with `InventorPrompts` (`change`, `getting_started`, `save`, `typed_tools`).
+- Passive server-side MCP feature logging (`ipt-mcp.log` in the gateway data root): deduplicated session protocol/client/capability handshakes, `prompts/get`, `skills/list` + `skills/get` + `skills/read`, `inventor_get_workflow`, and MCP Tasks opt-in/lifecycle events (with redaction and test isolation).
+
+### Changed
+
+- Update `ModelContextProtocol` from `1.4.2` to `2.4.1` (with `ModelContextProtocol.Extensions.Tasks` and `.Skills` 2.4.1) and `Microsoft.Extensions.Hosting` from `10.0.15` to `10.0.16`, the same versions as rvt-mcp. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
+- Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
+
 ## [2.5.3] - 2026-12-06
 
 Security, transport, and reliability hardening synced with the `rvt-mcp` v2.5.3 baseline, plus inline MCP image capture, collectible `send_code` assembly unloading, bounded script result serialization, and typed parameter/document unit inspection.

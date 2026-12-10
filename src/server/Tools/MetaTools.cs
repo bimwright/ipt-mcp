@@ -97,6 +97,47 @@ public sealed class MetaTools
             catch (InventorGatewayException ex) { return ToolResponse.Error(ex); }
         });
 
+    [McpServerTool(Name = "inventor_get_workflow", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
+     Description("Read a bundled Inventor workflow guide (or list available guides when name is omitted): change (safe survey-confirm-edit-readback guide), getting_started, save, or typed_tools (choose typed tools before inventor_send_code). Honors --read-only and --disable-send-code. Read-only fallback for clients without MCP Skills. Example: {name: \"change\"} or {}.")]
+    public string GetWorkflow(
+        [Description("Workflow name (change, getting_started, save, typed_tools), or omit to list all workflows.")]
+        string? name = null) =>
+        LoggedMeta("inventor_get_workflow", string.IsNullOrWhiteSpace(name) ? null : new { name }, () =>
+        {
+            var clientName = PluginClient.ResolveCurrentClientName();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                McpFeatureLogging.LogWorkflowTool(name, null, "stdio", clientName);
+                return ToolResponse.Serialize(new
+                {
+                    workflows = Prompts.WorkflowCatalog.All.Select(w => new
+                    {
+                        name = w.Id,
+                        prompt = w.PromptName,
+                        skill = w.SkillUri,
+                        description = w.Description,
+                        available = true,
+                    }).ToArray(),
+                    hint = "Call inventor_get_workflow(name=\"change\") (or any listed workflow name) to load its full procedure.",
+                });
+            }
+
+            if (Prompts.WorkflowCatalog.TryFind(name, out var def))
+            {
+                McpFeatureLogging.LogWorkflowTool(name, def, "stdio", clientName);
+                return Prompts.WorkflowCatalog.RenderBody(def, _client.Config);
+            }
+
+            McpFeatureLogging.LogWorkflowTool(name, null, "stdio", clientName);
+            return ToolResponse.Error(new InventorGatewayException(
+                InventorErrorCodes.INVALID_ARGUMENT,
+                "Unknown workflow name. Call inventor_get_workflow() with no arguments to list available workflows.",
+                new JObject
+                {
+                    ["available_workflows"] = new JArray(Prompts.WorkflowCatalog.All.Select(w => w.Id)),
+                }));
+        });
+
     private void AddDocumentPin(JObject json, TargetDescriptor t)
     {
         var pin = _client.PinnedDocument(t);
