@@ -1,5 +1,3 @@
-#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
-#nullable disable
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -43,5 +41,3 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }
 }
-
-#endif

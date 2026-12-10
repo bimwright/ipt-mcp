@@ -10,6 +10,8 @@ using Bimwright.Ipt.Shared.Handlers.Core;
 using Bimwright.Ipt.Shared.Infrastructure;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Reports;
+using Bimwright.Ipt.Shared.Reports.Host;
+using Bimwright.Ipt.Shared.Reports.Presentation;
 using Bimwright.Ipt.Shared.Transport;
 using Bimwright.Ipt.Shared.Views;
 using Bimwright.Ipt.Shared.Views.Toast;
@@ -105,6 +107,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
         _toastSettings = ToastConfigStore.Load(_configPath, Environment.GetEnvironmentVariable);
         _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);
+        if (_historyHost is { } reportsHost)
+            _reports = new IptReportsModule(reportsHost, _reportsDir, _configPath, () => ModalDialogProbe.MainWindow, ReportsHostStatus);
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
             $"{BrandAssets.ProductName} {_year}", ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
@@ -153,6 +157,9 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
     private string? _updateDataRoot;
     private string? _reportsDir;
+    private IptReportsModule? _reports;
+    private static readonly int OwnPid = CurrentPid();
+    private static int CurrentPid() { using var self = System.Diagnostics.Process.GetCurrentProcess(); return self.Id; }
     private CancellationToken _updateLifetime;
     private int _updateNoticeShown;
     private int _updateCheckInFlight;
@@ -250,6 +257,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         {
             _appEvents = null;
         }
+        PushReportsDocument();
     }
 
     private bool SetToastIdleSeconds(int seconds)
@@ -442,6 +450,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                             pinnedDocumentOpen: string.IsNullOrEmpty(pinned) || DocumentIdTable.Shared.IsOpen(pinned!));
                     }
                     RefreshToastSnapshot();   // still on the STA: cheap HWND/visibility read for toast placement
+                    PushReportsDocument(after);
                     return r;
                 }
                 finally { breadcrumb?.End(); }
@@ -633,16 +642,29 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
     /// <summary>
     /// Ribbon (any report) or a toast report row (that report): show-or-focus the Reports window on the history
-    /// dispatcher. Reads only the report files the server saved; no COM access.
+    /// dispatcher. It reads the report files the server saved and never touches COM.
     /// </summary>
-    private void ShowOrFocusReportsWindow(string? reportId)
+    private void ShowOrFocusReportsWindow(string? reportId) => _reports?.ShowOrFocus(reportId);
+
+    /// <summary>STA: tell the Reports window which document is active, so "Open document" filters by it.</summary>
+    private void PushReportsDocument() => PushReportsDocument(ActiveDocumentStamp.Read(_app));
+
+    private void PushReportsDocument((string Id, string? Title, string? Path) stamp)
     {
-        var host = _historyHost;
-        var directory = _reportsDir;
-        if (host == null || string.IsNullOrEmpty(directory)) return;
-        var dark = _toasts?.IsDarkGlass ?? false;
-        host.ShowOrFocus("reports", () => new ReportsWindow(directory!, dark, reportId),
-            window => (window as ReportsWindow)?.Select(reportId));
+        try { _reports?.SetActiveDocument(stamp.Title, stamp.Path); } catch { }
+    }
+
+    /// <summary>Any thread: process id and listener endpoint for the Reports window caption.</summary>
+    private ReportHostStatus ReportsHostStatus()
+    {
+        var descriptor = _descriptor;
+        var running = _server != null && descriptor != null;
+        string? endpoint = null;
+        if (descriptor != null)
+            endpoint = string.Equals(descriptor.Transport, "pipe", StringComparison.OrdinalIgnoreCase)
+                ? "Pipe:" + descriptor.PipeName
+                : "TCP:127.0.0.1:" + descriptor.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new ReportHostStatus(OwnPid, running, endpoint);
     }
 
     /// <summary>
@@ -714,6 +736,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         InvApi.NameValueMap context, out InvApi.HandlingCodeEnum handling)
     {
         handling = InvApi.HandlingCodeEnum.kEventNotHandled;
+        if (timing == InvApi.EventTimingEnum.kAfter) { PushReportsDocument(); return; }   // e.g. the last document closed
         if (timing != InvApi.EventTimingEnum.kBefore) return;
         try { if (Bimwright.Ipt.Shared.Handlers.Core.ActiveDocumentStamp.KeyOf((InvApi.Document)document) is { } key) DocumentIdTable.Shared.Forget(key); } catch { }
     }
@@ -729,6 +752,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
             RefreshToastSnapshot();
         }
         catch { }
+        PushReportsDocument();
     }
 
     /// <summary>
@@ -787,6 +811,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         }
         catch { }
         try { _toasts?.Dispose(); } catch { }            // 2. close toast windows on their thread, stop it
+        _reports = null;                                // no new Reports window once the history thread stops
         try { _historyHost?.Shutdown(); } catch { }      // 3. close history window on its thread, stop it
         try { _ribbon?.Remove(); } catch { }             // 4. ribbon (STA)
         try { _descriptorWriter?.Dispose(); } catch { }

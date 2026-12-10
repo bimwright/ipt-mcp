@@ -207,4 +207,47 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal("{ malformed", File.ReadAllText(Cfg));
         Assert.False(File.Exists(Cfg + ".tmp"));
     }
+
+    [Fact]
+    public void The_reports_window_state_round_trips_and_keeps_other_keys()
+    {
+        File.WriteAllText(Cfg, """{ "toastTheme": "dark" }""");
+        var state = new Bimwright.Ipt.Shared.Reports.ReportsWindowState(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Compact,
+            new Bimwright.Ipt.Shared.Reports.ReportsWindowBounds(10, 20.5, 900, 600),
+            new Bimwright.Ipt.Shared.Reports.ReportsWindowBounds(-1200, 40, 420, 700), textScale: 125);
+
+        Assert.True(ToastConfigStore.SaveReportsWindow(Cfg, state));
+
+        var read = ToastConfigStore.LoadReportsWindow(Cfg);
+        Assert.Equal(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Compact, read.Mode);
+        Assert.Equal(20.5, read.Wide!.Top);
+        Assert.Equal(-1200, read.Compact!.Left);
+        Assert.Equal(125, read.TextScale);
+        Assert.Equal("dark", ToastConfigStore.LoadTheme(Cfg));
+    }
+
+    [Theory]
+    [InlineData(""" "missing" """, "Wide", false, 100)]
+    [InlineData("""{ "mode": "tall", "textScale": 133 }""", "Wide", false, 100)]
+    [InlineData("""{ "mode": "compact", "wide": { "left": "x", "top": 0, "width": 10, "height": 10 }, "textScale": "125" }""", "Compact", false, 100)]
+    [InlineData("""{ "wide": { "left": 0, "top": 0, "width": 0, "height": 10 }, "textScale": 90 }""", "Wide", false, 90)]
+    [InlineData("""{ "wide": { "left": 5, "top": 6, "width": 700, "height": 500 }, "textScale": 150 }""", "Wide", true, 150)]
+    public void The_reports_window_state_reads_leniently(string box, string mode, bool hasWide, int scale)
+    {
+        File.WriteAllText(Cfg, "{ \"reportsWindow\": " + box + " }");
+        var read = ToastConfigStore.LoadReportsWindow(Cfg);
+        Assert.Equal(mode, read.Mode.ToString());
+        Assert.Equal(hasWide, read.Wide != null);
+        Assert.Null(read.Compact);
+        Assert.Equal(scale, read.TextScale);
+    }
+
+    [Fact]
+    public void A_malformed_file_gives_the_default_reports_window_and_is_never_overwritten()
+    {
+        File.WriteAllText(Cfg, "{ malformed");
+        Assert.Equal(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Wide, ToastConfigStore.LoadReportsWindow(Cfg).Mode);
+        Assert.False(ToastConfigStore.SaveReportsWindow(Cfg, null));
+        Assert.Equal("{ malformed", File.ReadAllText(Cfg));
+    }
 }

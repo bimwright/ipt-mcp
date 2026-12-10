@@ -99,7 +99,13 @@ namespace Bimwright.Ipt.Shared.Views
                 _dispatcher.Invoke(() =>
                 {
                     foreach (var window in new List<Window>(_windows.Values))
-                        try { window.Close(); } catch { }
+                        try
+                        {
+                            // The Reports window only hides on Close; shutdown saves its state and closes it for real.
+                            if (window is Bimwright.Ipt.Shared.Reports.Views.ReportsWindow reports) reports.CloseForShutdown();
+                            else window.Close();
+                        }
+                        catch { }
                     _windows.Clear();
                 }, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(3));
             }

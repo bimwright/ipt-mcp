@@ -26,9 +26,9 @@ public sealed record ReportItem(
     bool CallsTruncated);
 
 /// <summary>
-/// Read-only access to the reports the MCP server saves in <c>&lt;data&gt;\reports\</c>
-/// (<c>yyyyMMddTHHmmssfffZ-&lt;id&gt;.json</c>, newest 500 kept). The add-in never writes or deletes them.
-/// Host-free; never throws for a missing folder or an unreadable file.
+/// The reports the MCP server saves in <c>&lt;data&gt;\reports\</c> (<c>yyyyMMddTHHmmssfffZ-&lt;id&gt;.json</c>,
+/// newest 500 kept). The add-in reads them and deletes one only when the user asks in the Reports window.
+/// Host-free; reading never throws for a missing folder or an unreadable file.
 /// </summary>
 public static class ReportFiles
 {
@@ -57,6 +57,17 @@ public static class ReportFiles
         var path = Files(directory).FirstOrDefault(f =>
             Path.GetFileNameWithoutExtension(f).EndsWith("-" + reportId, StringComparison.OrdinalIgnoreCase));
         return path == null ? null : Read(path);
+    }
+
+    /// <summary>
+    /// Deletes the file of the report with this id (the user's Delete in the Reports window). A malformed id or a
+    /// missing file deletes nothing; a file that cannot be deleted throws, so the window can say so.
+    /// </summary>
+    public static void Delete(string directory, string reportId)
+    {
+        if (!IsReportId(reportId) || !Directory.Exists(directory)) return;
+        foreach (var path in Directory.GetFiles(directory, "*-" + reportId + ".json"))
+            if (Path.GetFileNameWithoutExtension(path).EndsWith("-" + reportId, StringComparison.OrdinalIgnoreCase)) File.Delete(path);
     }
 
     /// <summary>Parses one report file; null when it cannot be read or is not a report.</summary>

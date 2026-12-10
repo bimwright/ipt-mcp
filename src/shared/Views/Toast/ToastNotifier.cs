@@ -84,9 +84,6 @@ internal sealed class ToastNotifier : IDisposable
     /// <summary>"auto" (follow Inventor), "light" or "dark".</summary>
     public string ToastTheme => _toastTheme;
 
-    /// <summary>True when the glass is dark: the pinned theme, or Inventor's theme under "auto".</summary>
-    public bool IsDarkGlass => PreferenceValues.ResolveToastDark(_toastTheme, _ui.IsDarkTheme);
-
     /// <summary>Applies the glass theme now; <paramref name="showPreview"/> as for <see cref="SetGlassOpacity"/>.</summary>
     public void SetToastTheme(string theme, bool showPreview = false)
     {

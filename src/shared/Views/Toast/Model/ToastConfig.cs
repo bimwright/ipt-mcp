@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Bimwright.Ipt.Shared.Reports;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -13,7 +14,8 @@ public sealed record ToastSettings(bool EnableToast, string EnableSource, bool S
 /// <c>enableToast</c>, overridden by env <c>BIMWRIGHT_INVENTOR_ENABLE_TOAST</c>, and <c>showBranding</c>).
 /// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20. <c>toastOpacity</c> is the glass
 /// opacity (70-100 %, step 2, default 80) and <c>toastTheme</c> is <c>auto</c> (follow Inventor), <c>light</c> or
-/// <c>dark</c>; both use the rvt-mcp keys. Never throws: anything unreadable means defaults. Other keys are kept.
+/// <c>dark</c>; both use the rvt-mcp keys. <c>reportsWindow</c> keeps the Reports window's mode, bounds and text size
+/// (dwg-mcp key and shape). Never throws: anything unreadable means defaults. Other keys are kept.
 /// </summary>
 public static class ToastConfigStore
 {
@@ -125,6 +127,48 @@ public static class ToastConfigStore
             root["toastDragOffset"] = new JObject { ["x"] = options.OffsetX, ["y"] = options.OffsetY };
         else root.Remove("toastDragOffset");
     });
+
+    /// <summary>
+    /// reportsWindow, read leniently: a mode other than "compact" means wide, invalid bounds are dropped and a
+    /// textScale that is not one of the steps means 100.
+    /// </summary>
+    public static ReportsWindowState LoadReportsWindow(string path)
+    {
+        var box = TryRead(path, out _)?["reportsWindow"] as JObject;
+        var mode = box?["mode"];
+        var scale = box?["textScale"];
+        return new ReportsWindowState(
+            mode?.Type == JTokenType.String && (string?)mode == "compact" ? ReportsWindowMode.Compact : ReportsWindowMode.Wide,
+            ReadBounds(box?["wide"]), ReadBounds(box?["compact"]),
+            scale?.Type == JTokenType.Integer && (long)scale >= int.MinValue && (long)scale <= int.MaxValue
+                ? (int)(long)scale : ReportsTextScale.Default);
+    }
+
+    /// <summary>Writes only reportsWindow; every other key is kept.</summary>
+    public static bool SaveReportsWindow(string path, ReportsWindowState? state)
+    {
+        state ??= new ReportsWindowState();
+        static JObject Bounds(ReportsWindowBounds b) =>
+            new() { ["left"] = b.Left, ["top"] = b.Top, ["width"] = b.Width, ["height"] = b.Height };
+        return Update(path, root =>
+        {
+            var box = new JObject { ["mode"] = state.Mode == ReportsWindowMode.Compact ? "compact" : "wide" };
+            if (state.Wide != null) box["wide"] = Bounds(state.Wide);
+            if (state.Compact != null) box["compact"] = Bounds(state.Compact);
+            box["textScale"] = state.TextScale;
+            root["reportsWindow"] = box;
+        });
+    }
+
+    private static ReportsWindowBounds? ReadBounds(JToken? token)
+    {
+        var box = token as JObject;
+        double? Number(string key) => box?[key] is JValue { Type: JTokenType.Float or JTokenType.Integer } v ? (double)v : null;
+        if (Number("left") is not { } left || Number("top") is not { } top
+            || Number("width") is not { } width || Number("height") is not { } height) return null;
+        var bounds = new ReportsWindowBounds(left, top, width, height);
+        return bounds.IsValid ? bounds : null;
+    }
 
     /// <summary>
     /// Writes one boolean key and keeps every other key. Returns false, leaving the file untouched,

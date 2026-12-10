@@ -23,6 +23,7 @@
     <Compile Include="../../src/shared/Views/Toast/Model/ActivityAggregator.cs" Link="ActivityAggregator.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/AgentDisplayName.cs" Link="AgentDisplayName.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/ToastConfig.cs" Link="ToastConfig.cs" />
+    <Compile Include="../../src/shared/Reports/ReportsWindowState.cs" Link="ReportsWindowState.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/PreferenceValues.cs" Link="PreferenceValues.cs" />
     <Compile Include="../../src/shared/Views/Toast/ObservableObject.cs" Link="ObservableObject.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastCardViewModel.cs" Link="ToastCardViewModel.cs" />

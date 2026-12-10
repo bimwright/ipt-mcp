@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Tests;
 
-/// <summary>The add-in's read-only view of the reports the server saves (Reports window).</summary>
+/// <summary>The add-in's view of the reports the server saves (Reports window).</summary>
 public sealed class ReportFilesTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("ipt-report-files-").FullName;
@@ -77,5 +77,25 @@ public sealed class ReportFilesTests : IDisposable
         Assert.Null(ReportFiles.Find(_dir, "..\\x"));
         Assert.Empty(ReportFiles.List(Path.Combine(_dir, "missing")));
         Assert.Equal(Path.Combine("C:\\data", "reports"), ReportFiles.DirectoryFor("C:\\data"));
+    }
+
+    [Fact]
+    public void Delete_removes_only_the_named_report_and_ignores_anything_else()
+    {
+        var keep = Write("20261210T080000000Z", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Report("keep"));
+        var gone = Write("20261210T090000000Z", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Report("gone"));
+        var other = Path.Combine(_dir, "notes-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbx.json");
+        File.WriteAllText(other, "{}");
+
+        ReportFiles.Delete(_dir, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");   // ids are not case-sensitive
+
+        Assert.False(File.Exists(gone));
+        Assert.True(File.Exists(keep));
+        Assert.True(File.Exists(other));
+        ReportFiles.Delete(_dir, "*");                                  // not a report id: nothing happens
+        ReportFiles.Delete(_dir, "..\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        ReportFiles.Delete(Path.Combine(_dir, "missing"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        Assert.True(File.Exists(keep));
+        Assert.Equal("keep", Assert.Single(ReportFiles.List(_dir)).TaskId);
     }
 }

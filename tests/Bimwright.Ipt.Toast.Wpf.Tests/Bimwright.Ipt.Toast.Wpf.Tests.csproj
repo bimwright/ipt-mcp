@@ -36,9 +36,12 @@
     <Compile Include="..\..\src\shared\Plugin\ToastPositionForm.cs" Link="Shared\Plugin\ToastPositionForm.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\*.cs" LinkBase="Shared\Views\Toast" />
     <Compile Include="..\..\src\shared\Views\Toast\Model\*.cs" LinkBase="Shared\Views\Toast\Model" />
-    <Compile Include="..\..\src\shared\Views\ReportsWindow.cs" Link="Shared\Views\ReportsWindow.cs" />
     <Compile Include="..\..\src\shared\Views\ScrollBarFadeBehavior.cs" Link="Shared\Views\ScrollBarFadeBehavior.cs" />
-    <Compile Include="..\..\src\shared\Reports\*.cs" LinkBase="Shared\Reports" />
+    <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Shared\Views\ReportAssets.cs" />
+    <Compile Include="..\..\src\shared\Views\HistoryHost.cs" Link="Shared\Views\HistoryHost.cs" />
+    <Compile Include="..\..\src\shared\Views\HistoryChrome.cs" Link="Shared\Views\HistoryChrome.cs" />
+    <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Shared\Views\BimwrightStyles.cs" />
+    <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Shared\Reports" />
   </ItemGroup>
 
 </Project>
