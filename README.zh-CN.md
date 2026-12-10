@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或在装有 Inventor Interop 的机器上打包插件并运行 `install.ps1`：
+3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或在装有 Inventor Interop 的机器上打包插件（用 `-Years` 指定该机器已安装的 Inventor 年份）并运行 `install.ps1`：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 

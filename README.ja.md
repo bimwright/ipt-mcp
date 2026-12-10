@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または Inventor Interop 搭載環境でバンドルを作成して `install.ps1` を実行します：
+3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または Inventor Interop 搭載環境でバンドルを作成し（`-Years` にその環境にインストール済みの Inventor の年を指定）、`install.ps1` を実行します：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 

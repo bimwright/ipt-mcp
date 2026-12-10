@@ -85,8 +85,9 @@ dotnet build src/plugin-inv24 -c Debug /p:InventorInteropDir="C:\Program Files\C
 # Native Inventor 2027 add-in compile (requires .NET 10 SDK and 2027 interop):
 dotnet build src/plugin-inv27 -c Debug
 
-# Package a client setup ZIP for installed Inventor years with real interop:
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+# Package a client setup ZIP. Without -Years it needs the real interop for every year 2022-2027
+# (what a release ships) and stops if one is missing; -Years packages only the years listed:
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 pwsh -NoProfile -File .\scripts\package-bundle.ps1
 ```
 

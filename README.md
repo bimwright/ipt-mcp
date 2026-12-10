@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **Or build and install from source:** clone this repository, build the server (no Inventor required) or package the add-in bundle on a machine with Inventor interop, then run `install.ps1`:
+3. **Or build and install from source:** clone this repository, build the server (no Inventor required) or package the add-in bundle on a machine with Inventor interop (set `-Years` to the Inventor years installed there), then run `install.ps1`:
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
 cd ipt-mcp
 dotnet build src/server -c Release
-pwsh -NoProfile -File .\scripts\package-client-setup.ps1
+pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
