@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 - Fix `inventor_send_code` failing on Inventor 2022-2024 (.NET Framework 4.8) with "The type initializer for 'PerTypeValues`1' threw an exception", including with `compile_only`. The add-in ships `System.Runtime.CompilerServices.Unsafe` 6.0.0.0 while `System.Memory` asks for 4.0.4.1, and Inventor applies no binding redirect for it, so the first Roslyn parse failed unless Inventor itself provides 4.0.4.1. The .NET Framework add-ins now load their own copy of Roslyn's dependencies when such a bind fails, if it is the same assembly at the requested version or newer. A failure while loading the script engine now names the assembly that could not be loaded. Inventor 2025-2027 were not affected. Same cause as bimwright/dwg-mcp#37; found while cross-checking it. The v2.5.2 Setup ZIP does not ship the 2022-2024 add-ins (#22), so released users were not exposed yet.
+- A toast card that slides to another corner now always stops in its place. When the last frames of the slide were not drawn (for example while Inventor was busy), the card stayed where the last drawn frame left it until the next update moved it. Same fix as bimwright/rvt-mcp#136.
 
 ## [2.5.3] - 2026-12-06
 
