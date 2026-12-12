@@ -167,4 +167,63 @@ public sealed class CheckpointStoreTests : IDisposable
     [InlineData(0, 0, true)]
     public void Space_keeps_ten_percent_headroom(long source, long free, bool enough)
         => Assert.Equal(enough, CheckpointSpace.HasEnough(source, free));
+
+    [Fact]
+    public void Index_update_retries_when_index_is_briefly_held_open()
+    {
+        var entry = Take("v1", DateTimeOffset.Now);
+        var indexPath = CheckpointPaths.Index(_part);
+
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            CheckpointIndex.Update(indexPath, "Bracket.ipt",
+                d => d.Checkpoints.Single(c => c.Id == entry.Id).Label = "v2");
+        }
+        finally
+        {
+            holder.Join();
+        }
+
+        Assert.Null(holderError);
+        Assert.Equal("v2", CheckpointIndex.Load(indexPath, "Bracket.ipt").Checkpoints.Single().Label);
+        Assert.Empty(Directory.GetFiles(CheckpointPaths.Directory(_part), "*.tmp"));
+    }
+
+    [Fact]
+    public void Index_update_throws_and_preserves_index_when_index_stays_held_open()
+    {
+        var entry = Take("v1", DateTimeOffset.Now);
+        var indexPath = CheckpointPaths.Index(_part);
+        var original = File.ReadAllText(indexPath);
+
+        using (new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Throws<IOException>(() => CheckpointIndex.Update(indexPath, "Bracket.ipt",
+                d => d.Checkpoints.Single(c => c.Id == entry.Id).Label = "blocked"));
+        }
+
+        Assert.Equal(original, File.ReadAllText(indexPath));
+        Assert.Equal("v1", CheckpointIndex.Load(indexPath, "Bracket.ipt").Checkpoints.Single().Label);
+        Assert.Empty(Directory.GetFiles(CheckpointPaths.Directory(_part), "*.tmp"));
+    }
 }
