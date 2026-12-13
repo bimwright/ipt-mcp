@@ -686,7 +686,9 @@ function Remove-StaleServerVersions {
         $normDir = ConvertTo-IptNormalizedPath $dir.FullName
         $refs = @()
         if ($normDir -and $refsByCopy.ContainsKey($normDir)) { $refs = @($refsByCopy[$normDir].ToArray()) }
-        if ($refs.Count -or (Test-BwExecutableRunning (Join-Path $dir.FullName 'ipt-mcp.exe'))) {
+        $isRunning = (Test-BwExecutableRunning (Join-Path $dir.FullName 'ipt-mcp.exe')) -or
+            (Test-BwExecutableRunning (Join-Path $dir.FullName 'Bimwright.Ipt.Server.exe'))
+        if ($refs.Count -or $isRunning) {
             Write-Warning ("[server] kept {0}: {1}" -f $dir.FullName, $(if ($refs.Count) { "still used by $($refs -join ', ')" } else { 'running' }))
             continue
         }
@@ -762,6 +764,7 @@ function Get-McpEntryText([string]$EntryKind, [string]$Exe) {
 }
 
 # Next index in $Text that is not whitespace or a // / /* */ comment.
+# Never past $Text.Length, so callers can Substring the span they get.
 function Skip-JsonSpace([string]$Text, [int]$i) {
     while ($i -lt $Text.Length) {
         $c = $Text[$i]
@@ -773,7 +776,8 @@ function Skip-JsonSpace([string]$Text, [int]$i) {
         if ($c -eq '/' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq '*') {
             $i += 2
             while ($i + 1 -lt $Text.Length -and -not ($Text[$i] -eq '*' -and $Text[$i + 1] -eq '/')) { $i++ }
-            $i += 2
+            # An unterminated /* runs to the end of the text.
+            $i = [Math]::Min($i + 2, $Text.Length)
             continue
         }
         break
@@ -1234,12 +1238,14 @@ function Remove-CliClientEntry {
         Add-BwClientResult $Spec.Name 'unchanged' $before.Path 'no ipt-mcp entry'
         return
     }
-    if (-not $PSCmdlet.ShouldProcess($Spec.Name, 'remove ipt-mcp from the client')) {
+    $preview = -not $PSCmdlet.ShouldProcess($Spec.Name, 'remove ipt-mcp from the client')
+    # A config that cannot be read fails the run below; a preview reports it the same way.
+    if ($preview -and $null -ne $before.HasEntry) {
         $Report.Add("$($Spec.Name): previewed")
         Add-BwClientResult $Spec.Name 'skipped' $before.Path 'dry_run'
         return
     }
-    if ($Cli) {
+    if ($Cli -and -not $preview) {
         switch ($Spec.Name) {
             'claude' { $null = Invoke-ClientCli claude @('mcp', 'remove', 'ipt-mcp', '-s', 'user') -AllowFailure }
             'codex'  { $null = Invoke-ClientCli codex @('mcp', 'remove', 'ipt-mcp') -AllowFailure }
@@ -1247,16 +1253,18 @@ function Remove-CliClientEntry {
         }
     }
     $after = Get-IptClientEntry $Spec
+    $fileStatus = $null
     if ($after.HasEntry -and $after.Path) {
-        if ($after.Path -match '(?i)\.toml$') { $null = Remove-TomlMcpTable -Path $after.Path }
-        else { $null = Set-McpConfigEntry -Path $after.Path -RootKey $Spec.RootKey -EntryKind $Spec.EntryKind -Remove }
+        if ($after.Path -match '(?i)\.toml$') { $fileStatus = Remove-TomlMcpTable -Path $after.Path }
+        else { $fileStatus = Set-McpConfigEntry -Path $after.Path -RootKey $Spec.RootKey -EntryKind $Spec.EntryKind -Remove }
         $after = Get-IptClientEntry $Spec
     }
     if ($after.HasEntry -eq $false) {
         $Report.Add("$($Spec.Name): removed")
         Add-BwClientResult $Spec.Name 'removed' $after.Path $null
     } else {
-        $reason = if ($Cli) { "$($Spec.Cli) mcp remove left the ipt-mcp entry in place" } else { "$($Spec.Cli) CLI not on PATH and the entry could not be removed from the file" }
+        $reason = if ($null -eq $after.HasEntry -or $fileStatus -eq 'skipped') { 'config file could not be read; cannot confirm the ipt-mcp entry is removed' }
+            elseif ($Cli) { "$($Spec.Cli) mcp remove left the ipt-mcp entry in place" } else { "$($Spec.Cli) CLI not on PATH and the entry could not be removed from the file" }
         $Report.Add("$($Spec.Name): failed - $reason")
         Add-BwClientResult $Spec.Name 'failed' $after.Path $reason
     }
@@ -1370,7 +1378,12 @@ function Invoke-McpClientWiring {
                     }
                     $status = Set-McpConfigEntry -Path $path -RootKey $spec.RootKey -EntryKind $spec.EntryKind -Exe $Exe -Remove:($Mode -eq 'Remove')
                     $report.Add("$($spec.Name): $status -> $path")
-                    Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
+                    if ($Mode -eq 'Remove' -and $status -eq 'skipped') {
+                        # IC-CLI-07: an unreadable config cannot confirm the entry is gone; -WhatIf predicts the same.
+                        Add-BwClientResult $spec.Name 'failed' $path 'config file could not be read; cannot confirm the ipt-mcp entry is removed'
+                    } else {
+                        Add-BwClientResult $spec.Name (ConvertTo-BwClientAction $status) $path $(if ($status -eq 'custom') { 'custom entry left unchanged' } elseif ($status -eq 'skipped') { 'config is not valid JSON' } else { $null })
+                    }
                     # Some apps (Claude Desktop) persist their config from
                     # memory on quit - an edit made while the app runs can be
                     # overwritten. Surface it instead of silently losing the entry.
@@ -1646,6 +1659,12 @@ function Read-IptJsonClientEntry([string]$Text, [string]$Path, $Spec) {
     if ($Text[$rootOpen] -ne '{') {
         return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
     }
+    # The whole file must be valid JSONC: syntax errors elsewhere could hide an
+    # entry, and an entry read from a broken file is not known for sure.
+    try { $doc = ConvertFrom-JsoncText $Text }
+    catch {
+        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
+    }
     $keySpan = Get-JsonMemberSpan $Text $rootOpen $rootKey
     if ($null -ne $keySpan -and $keySpan.ValueStart -lt $Text.Length -and $Text[$keySpan.ValueStart] -eq '{') {
         $entrySpan = Get-JsonMemberSpan $Text $keySpan.ValueStart 'ipt-mcp'
@@ -1659,12 +1678,7 @@ function Read-IptJsonClientEntry([string]$Text, [string]$Path, $Spec) {
             return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $true; Command = $read.Command; Args = @($read.Args); UnreadableReason = $read.UnreadableReason }
         }
     }
-    # Entry not found by span scan: verify the file is valid JSONC so syntax
-    # errors elsewhere cannot hide an entry, and still read escaped keys.
-    try { $doc = ConvertFrom-JsoncText $Text }
-    catch {
-        return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not valid JSON' }
-    }
+    # Entry not found by span scan: still read escaped keys.
     if (-not (Test-JsonObject $doc)) {
         return [pscustomobject]@{ Id = $Spec.Name; Path = $Path; HasEntry = $null; Command = $null; Args = @(); UnreadableReason = 'config file is not a JSON object' }
     }
@@ -1904,7 +1918,8 @@ function Get-IptClientStates([string]$Exe) {
         if (-not $detected -and -not $entry.HasEntry) { continue }
         $points = if ($entry.HasEntry -and $entry.Command) { Test-SamePath $entry.Command $Exe } elseif ($entry.HasEntry) { $false } else { $null }
         [ordered]@{ id = $spec.Name; detected = $detected; has_entry = $entry.HasEntry; points_to_current = $points
-            command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path; reason = 'not requested' }
+            command = $entry.Command; action = 'skipped'; scope = 'user'; path = $entry.Path
+            reason = $(if ($entry.UnreadableReason) { $entry.UnreadableReason } else { 'not requested' }) }
     }
 }
 
@@ -1921,7 +1936,9 @@ function Get-IptOldServerCopies([string]$InstallRoot, $ClientStates) {
         $normDir = ConvertTo-IptNormalizedPath $dir.FullName
         $refs = @()
         if ($normDir -and $refsByCopy.ContainsKey($normDir)) { $refs = @($refsByCopy[$normDir].ToArray()) }
-        [ordered]@{ path = $dir.FullName; running = (Test-BwExecutableRunning (Join-Path $dir.FullName 'ipt-mcp.exe')); referenced_by = $refs }
+        $running = (Test-BwExecutableRunning (Join-Path $dir.FullName 'ipt-mcp.exe')) -or
+            (Test-BwExecutableRunning (Join-Path $dir.FullName 'Bimwright.Ipt.Server.exe'))
+        [ordered]@{ path = $dir.FullName; running = $running; referenced_by = $refs }
     }
 }
 
@@ -2327,10 +2344,13 @@ if ($script:bwResult) {
     }
     if (-not $clientRequested) { foreach ($state in $states) { Add-BwResultItem 'clients' $state } }
     elseif ($Uninstall) {
-        $left = @($states | Where-Object { $_.has_entry })
-        if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an ipt-mcp entry: {0}" -f (($left | ForEach-Object { $_.id }) -join ', ')) }
+        # IC-CLI-07: a failed client (for example one whose config could not be read) may still have its entry.
+        $left = @(@($states | Where-Object { $_.has_entry } | ForEach-Object { $_.id }) +
+            @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' } | ForEach-Object { $_.id }) | Select-Object -Unique)
+        if ($left.Count) { Add-BwNextStep 'UNCONFIGURE_CLIENT' ("These clients still have an ipt-mcp entry, or their config could not be read: {0}" -f ($left -join ', ')) }
     }
-    if (@($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count -or
+    # IC-OUT-04: -WhatIf changes nothing, so clients it predicts to fail do not make it partial.
+    if ((-not $WhatIfPreference -and @($script:bwResult.clients | Where-Object { $_.action -eq 'failed' }).Count) -or
         @($script:bwResult.plugins | Where-Object { $_.action -eq 'failed' }).Count -or
         @($script:bwResult.errors | Where-Object { $_.code -eq 'REMOVE_FAILED' }).Count) { $outcome = 'partial' }
 }
