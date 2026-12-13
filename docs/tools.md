@@ -269,9 +269,9 @@ Inline C# scripting, reusable code modules, and iLogic VB source authoring (gate
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `inventor_send_code` | No | Compile and execute synchronous Roslyn C# inside Inventor (`app`, nullable `doc`, optional `modules`, `usage_context`); single active-doc undo transaction. |
-| `inventor_save_code_module` | No | Policy-check, dry-compile, and save a reusable C# helper module under `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\`. |
+| `inventor_save_code_module` | No | Policy-check, dry-compile, and save a reusable C# helper module under `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\`; optional `expected_hash` (from `inventor_list_code_modules`) saves only over that version, else `MODULE_CONFLICT`. |
 | `inventor_list_code_modules` | Yes | List saved C# helper modules with hash, description, dependencies, and declared signatures. |
-| `inventor_delete_code_module` | No | Delete a saved helper module by name (refused while another module requires it). |
+| `inventor_delete_code_module` | No | Delete a saved helper module by name (refused while another module requires it); optional `expected_hash` deletes only that version, else `MODULE_CONFLICT`. |
 | `inventor_ilogic_upsert_rule` | No | Create or replace an internal iLogic rule's VB source under the send-code gate (`run=true` executes after replacing). |
 | `inventor_ilogic_run_snippet` | No | Run temporary iLogic VB source under the send-code gate, returning string output via `iProperties.Value("Custom", "MCP_RESULT")` (max 65,536 chars). |
 

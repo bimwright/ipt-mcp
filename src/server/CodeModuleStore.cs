@@ -50,6 +50,49 @@ public sealed class CodeModuleStore
             ? null
             : "module name must match [a-z][a-z0-9_]{0,63} (lower-case letters, digits, underscore) and cannot be a reserved device name";
 
+    /// <summary>
+    /// Optional compare-and-swap token for save/delete (Q9 9.2, rvt-mcp parity): the module's current
+    /// <c>hash</c> as <c>inventor_list_code_modules</c> shows it. Null means omitted (plain behaviour);
+    /// otherwise it must be 16 hex characters and is returned lower-case.
+    /// </summary>
+    public static bool TryNormalizeExpectedHash(string? hash, out string? normalized, out string? error)
+    {
+        normalized = null;
+        error = null;
+        if (hash is null) return true;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(hash, "\\A[0-9a-fA-F]{16}\\z"))
+        {
+            error = "expected_hash must be the module's current hash from inventor_list_code_modules (16 hex characters)";
+            return false;
+        }
+        normalized = hash.ToLowerInvariant();
+        return true;
+    }
+
+    /// <summary>The stored module does not match expected_hash; nothing was changed.</summary>
+    public sealed class ConflictException : InvalidOperationException
+    {
+        public ConflictException(string name)
+            : base($"module '{name}' does not match expected_hash; nothing was changed. List it with inventor_list_code_modules, review the current module, then retry with its hash.")
+            => Name = name;
+
+        public string Name { get; }
+    }
+
+    /// <summary>Throws <see cref="ConflictException"/> unless <paramref name="expectedHash"/> is null or equals the stored hash (a missing module never matches).</summary>
+    public void CheckExpectedHash(string name, string? expectedHash)
+    {
+        if (expectedHash is null) return;
+        lock (_gate) CheckExpectedHash(ReadIndex(), name, expectedHash);
+    }
+
+    private static void CheckExpectedHash(Dictionary<string, Entry> index, string name, string? expectedHash)
+    {
+        if (expectedHash is null) return;
+        if (!index.TryGetValue(name, out var current) || !string.Equals(current.Hash, expectedHash, StringComparison.Ordinal))
+            throw new ConflictException(name);
+    }
+
     public IReadOnlyList<Entry> List()
     {
         lock (_gate) return ReadIndex().Values.OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
@@ -68,7 +111,10 @@ public sealed class CodeModuleStore
         }
     }
 
-    public Entry Save(string name, string code, string? description, IReadOnlyList<string> requires, JToken? signatures)
+    /// <param name="expectedHash">Normalized expected_hash, or null for a plain save. Checked under the store lock right
+    /// before writing, so a module changed while the add-in compiled the candidate is not overwritten.</param>
+    public Entry Save(string name, string code, string? description, IReadOnlyList<string> requires, JToken? signatures,
+        string? expectedHash = null)
     {
         var nameError = ValidateName(name);
         if (nameError != null) throw new ArgumentException(nameError, nameof(name));
@@ -77,6 +123,7 @@ public sealed class CodeModuleStore
         lock (_gate)
         {
             var index = ReadIndex();
+            CheckExpectedHash(index, name, expectedHash);
             if (!index.ContainsKey(name) && index.Count >= MaxModules)
                 throw new InvalidOperationException($"module store is full ({MaxModules} modules); delete unused modules first");
             System.IO.Directory.CreateDirectory(_dir);
@@ -101,12 +148,15 @@ public sealed class CodeModuleStore
         => string.Equals(code, Bimwright.Ipt.Shared.Security.BakeRedactor.RedactSource(code), StringComparison.Ordinal)
             ? null : "Code modules cannot persist credential-like values; remove embedded credentials before saving.";
 
-    public bool Delete(string name, out string? blockedBy)
+    /// <param name="expectedHash">Normalized expected_hash, or null for a plain delete. A mismatch (or a missing module)
+    /// throws <see cref="ConflictException"/> before the dependents check, as rvt-mcp does.</param>
+    public bool Delete(string name, out string? blockedBy, string? expectedHash = null)
     {
         lock (_gate)
         {
             blockedBy = null;
             var index = ReadIndex();
+            CheckExpectedHash(index, name, expectedHash);
             if (!index.ContainsKey(name)) return false;
             var dependents = index.Values.Where(e => e.Requires.Contains(name, StringComparer.Ordinal)).Select(e => e.Name).ToList();
             if (dependents.Count > 0)

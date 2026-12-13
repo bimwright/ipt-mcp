@@ -173,9 +173,15 @@ server so scripts stop re-sending them:
 
 | Tool | Purpose |
 |---|---|
-| `inventor_save_code_module(name, code, description?, requires?)` | Store a module of declarations (static methods, classes, constants; no top-level statements). It passes `BakeCompilerPolicy`, is dry-compiled in the add-in (`send_code` with `compile_only`), and only then is written to `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\<name>.csx` + `index.json`. `requires` names other modules it calls. |
+| `inventor_save_code_module(name, code, description?, requires?, expected_hash?)` | Store a module of declarations (static methods, classes, constants; no top-level statements). It passes `BakeCompilerPolicy`, is dry-compiled in the add-in (`send_code` with `compile_only`), and only then is written to `%LOCALAPPDATA%\Bimwright\ipt-mcp\modules\<name>.csx` + `index.json`. `requires` names other modules it calls. |
 | `inventor_list_code_modules(include_code?)` | Name, hash, description, requires, size and the declared signatures. |
-| `inventor_delete_code_module(name)` | Remove a module; refused while another module requires it. |
+| `inventor_delete_code_module(name, expected_hash?)` | Remove a module; refused while another module requires it. |
+
+To replace or delete a module only if nobody changed it since you read it, pass its `hash` from
+`inventor_list_code_modules` as `expected_hash`. A different or missing module returns `MODULE_CONFLICT`
+(`data.saved` / `data.deleted` false) and nothing changes: list the module again and review it before
+retrying. A save checks the hash before the dry compile and again right before the write. Without
+`expected_hash`, save and delete work as before.
 
 `inventor_send_code(code, modules: [...])` expands the listed modules and their `requires`
 (dependencies first), compiles them in front of the script as one submission and echoes

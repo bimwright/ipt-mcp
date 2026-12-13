@@ -50,5 +50,7 @@ public static class InventorErrorCodes
     public const string BATCH_ROLLED_BACK = "BATCH_ROLLED_BACK";
     /// <summary>batch_execute: a step failed with continue_on_error=true and the other steps were committed; every step result is kept (Q1/A2, dwg-mcp parity).</summary>
     public const string BATCH_STEP_FAILED = "BATCH_STEP_FAILED";
+    /// <summary>save/delete_code_module: the stored module does not match expected_hash; nothing changed (Q9 9.2, rvt-mcp parity).</summary>
+    public const string MODULE_CONFLICT = "MODULE_CONFLICT";
     public const string UNAUTHORIZED = "UNAUTHORIZED";
 }

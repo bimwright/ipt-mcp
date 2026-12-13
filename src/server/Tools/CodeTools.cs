@@ -185,12 +185,17 @@ public sealed class CodeTools
     }
 
     [McpServerTool(Name = "inventor_save_code_module", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
-     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Save (or replace) a reusable C# helper module for inventor_send_code: declarations only — static methods, classes/records, constants — no top-level statements. Credential-like source values are rejected before storage. It is policy-checked and dry-compiled in the running Inventor add-in before it is stored, so errors surface now with module:<name> line numbers. requires: other saved modules this one calls (loaded automatically, dependencies first). Returns the module hash and its function signatures. name: [a-z][a-z0-9_]*, max 64 KiB.")]
+     Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Save (or replace) a reusable C# helper module for inventor_send_code: declarations only — static methods, classes/records, constants — no top-level statements. Credential-like source values are rejected before storage. It is policy-checked and dry-compiled in the running Inventor add-in before it is stored, so errors surface now with module:<name> line numbers. requires: other saved modules this one calls (loaded automatically, dependencies first). Returns the module hash and its function signatures. name: [a-z][a-z0-9_]*, max 64 KiB. " +
+                 "To replace a module safely, list it first and pass its current hash as expected_hash: a different or missing module returns MODULE_CONFLICT and nothing is saved.")]
     public async Task<string> SaveCodeModule(string name, string code, string? description = null, string[]? requires = null,
+        [Description("Optional: the module's current hash from inventor_list_code_modules. When set, the save happens only if the stored module still has this hash (a new name never matches); otherwise MODULE_CONFLICT and nothing changes. Omit for a plain save.")]
+        string? expected_hash = null,
         CancellationToken ct = default)
     {
         var nameError = CodeModuleStore.ValidateName(name);
         if (nameError != null) return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, nameError);
+        if (!CodeModuleStore.TryNormalizeExpectedHash(expected_hash, out var expectedHash, out var hashError))
+            return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, hashError!);
         if (string.IsNullOrWhiteSpace(code)) return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, "code is required");
         var privacyError = CodeModuleStore.ValidateSourceForPersistence(code);
         if (privacyError != null) return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, privacyError);
@@ -202,6 +207,10 @@ public sealed class CodeTools
         var reqs = (requires ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
         if (reqs.Contains(name, StringComparer.Ordinal))
             return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, "a module cannot require itself");
+        // Q9 9.2 (rvt-mcp parity): a stale expected_hash is refused before anything is sent to the add-in,
+        // and checked again under the store lock after the compile, right before the write.
+        try { _modules.CheckExpectedHash(name, expectedHash); }
+        catch (CodeModuleStore.ConflictException ex) { return ModuleConflict(ex, "saved"); }
         if (!_modules.Resolve(new[] { name }, out var ordered, out var resolveError, (name, code, reqs)))
             return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, resolveError!);
 
@@ -239,7 +248,9 @@ public sealed class CodeTools
 
         var signatures = (result["signatures"] as JArray)?
             .OfType<JObject>().FirstOrDefault(s => (string?)s["module"] == name)?["signatures"];
-        var entry = _modules.Save(name, code, description, reqs, signatures);
+        CodeModuleStore.Entry entry;
+        try { entry = _modules.Save(name, code, description, reqs, signatures, expectedHash); }
+        catch (CodeModuleStore.ConflictException ex) { return ModuleConflict(ex, "saved"); }
         return ToolResponse.Serialize(new JObject
         {
             ["ok"] = true,
@@ -276,16 +287,31 @@ public sealed class CodeTools
     }
 
     [McpServerTool(Name = "inventor_delete_code_module", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
-     Description("Deletes the stored module file; this has no Inventor undo. Delete a saved send_code helper module by name. Refused while another saved module lists it in requires.")]
-    public Task<string> DeleteCodeModule(string name, CancellationToken ct = default)
+     Description("Deletes the stored module file; this has no Inventor undo. Delete a saved send_code helper module by name. Refused while another saved module lists it in requires. " +
+                 "Pass the module's current hash from inventor_list_code_modules as expected_hash to delete only that version: a different or missing module returns MODULE_CONFLICT and nothing is deleted.")]
+    public Task<string> DeleteCodeModule(string name,
+        [Description("Optional: the module's current hash from inventor_list_code_modules. When set, the module is deleted only if it still has this hash; otherwise MODULE_CONFLICT and nothing changes. Omit for a plain delete.")]
+        string? expected_hash = null,
+        CancellationToken ct = default)
     {
         var nameError = CodeModuleStore.ValidateName(name);
         if (nameError != null) return Task.FromResult(ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, nameError));
-        if (_modules.Delete(name, out var blockedBy))
+        if (!CodeModuleStore.TryNormalizeExpectedHash(expected_hash, out var expectedHash, out var hashError))
+            return Task.FromResult(ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, hashError!));
+        bool deleted;
+        string? blockedBy;
+        try { deleted = _modules.Delete(name, out blockedBy, expectedHash); }
+        catch (CodeModuleStore.ConflictException ex) { return Task.FromResult(ModuleConflict(ex, "deleted")); }
+        if (deleted)
             return Task.FromResult(ToolResponse.Serialize(new JObject { ["ok"] = true, ["deleted"] = name }));
         return Task.FromResult(ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT,
             blockedBy != null ? $"module '{name}' is required by: {blockedBy}" : $"no saved module named '{name}'"));
     }
+
+    /// <summary>MODULE_CONFLICT (rvt-mcp's code): <paramref name="outcome"/> is <c>saved</c> or <c>deleted</c>, always false.</summary>
+    private static string ModuleConflict(CodeModuleStore.ConflictException ex, string outcome)
+        => ToolResponse.Error(new InventorGatewayException(InventorErrorCodes.MODULE_CONFLICT, ex.Message,
+            new JObject { ["name"] = ex.Name, [outcome] = false }));
 
     [McpServerTool(Name = "inventor_ilogic_upsert_rule", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true),
      Description("Create or replace an internal iLogic rule's VB source. Requires send-code permission. Existing rule: replace text; run=true executes it once. New rule: AddRule compiles and runs it once, regardless of run, without a second invocation. Compile/runtime failures return an error with exceptions[]; rule side effects are not rolled back. Requires name and text; document selects a document already in memory.")]
