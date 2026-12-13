@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Shared.Contracts;
 
@@ -57,4 +59,59 @@ public static class BatchCommandPolicy
 
     public static string BlockedCommandMessage(string name)
         => $"'{name}' cannot run inside batch_execute — call it directly.";
+
+    /// <summary>
+    /// Q1/A2: a batch with a failed step is a failed call, rolled back or not. When <paramref name="batch"/> (the
+    /// batch_execute data: executed, rolled_back, results) shows a failed step, puts <c>ok:false</c> and
+    /// <c>error {code, message}</c> in front of it and keeps every other field, so the MCP result is <c>isError</c>.
+    /// A step failed only by the batch's own step status: a <c>results</c> entry with <c>ok:false</c>, or
+    /// <c>rolled_back:true</c> (the transaction is aborted only after a failed step). A step's <c>data</c> is never
+    /// read, so an <c>ok</c> field in Inventor data is not a failure. The add-in marks the batch before results can
+    /// move to a spill file; the gateway marks the result of an add-in that did not. A boolean <c>ok</c> is kept.
+    /// </summary>
+    /// <param name="commands">The batch's {command, params} items, to name the failed step's command.</param>
+    /// <param name="results">The step results, when they are no longer inline in <paramref name="batch"/>.</param>
+    /// <returns>True when a step failed.</returns>
+    public static bool MarkFailedStep(JObject batch, JArray? commands, JArray? results = null)
+    {
+        if (batch["ok"] is JValue { Type: JTokenType.Boolean } decided) return !(bool)decided;
+        results ??= batch["results"] as JArray;
+        var failed = results?.OfType<JObject>()
+            .Where(step => step["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
+            .ToList() ?? new List<JObject>();
+        var rolledBack = batch["rolled_back"] is JValue { Type: JTokenType.Boolean } rb && (bool)rb;
+        if (failed.Count == 0 && !rolledBack) return false;
+
+        var tail = rolledBack
+            ? "The batch was rolled back."
+            : "continue_on_error=true kept the changes of the steps that succeeded.";
+        string message;
+        if (failed.Count == 0)
+        {
+            message = "A step failed. " + tail + " See results_file for the step results.";
+        }
+        else
+        {
+            var first = failed[0];
+            var index = first["index"] is JValue { Type: JTokenType.Integer } i ? (int)i : -1;
+            var command = index >= 0 && commands != null && index < commands.Count
+                && commands[index] is JObject item && item["command"] is JValue { Type: JTokenType.String } name
+                    ? " (" + ((string)name!).Trim() + ")" : "";
+            var error = first["error"]?.Type == JTokenType.String ? ((string)first["error"]!).TrimEnd('.', ' ') : "unknown error";
+            if (error.Length > 300) error = error.Substring(0, 300) + "…";
+            message = $"Step {index}{command} failed: {error}. "
+                + (failed.Count > 1 ? $"{failed.Count} steps failed. " : "")
+                + tail + " results lists every step that ran.";
+        }
+
+        batch.Remove("ok");
+        batch.Remove("error");
+        batch.AddFirst(new JProperty("error", new JObject
+        {
+            ["code"] = rolledBack ? InventorErrorCodes.BATCH_ROLLED_BACK : InventorErrorCodes.BATCH_STEP_FAILED,
+            ["message"] = message,
+        }));
+        batch.AddFirst(new JProperty("ok", false));
+        return true;
+    }
 }

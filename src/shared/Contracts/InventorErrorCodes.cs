@@ -46,5 +46,9 @@ public static class InventorErrorCodes
     public const string TOOL_DISABLED = "TOOL_DISABLED";
     /// <summary>ToolBaker is disabled by gateway flags or the add-in kill switch.</summary>
     public const string TOOLBAKER_DISABLED = "TOOLBAKER_DISABLED";
+    /// <summary>batch_execute: a step failed and the batch transaction was rolled back; every step result is kept (Q1/A2, dwg-mcp parity).</summary>
+    public const string BATCH_ROLLED_BACK = "BATCH_ROLLED_BACK";
+    /// <summary>batch_execute: a step failed with continue_on_error=true and the other steps were committed; every step result is kept (Q1/A2, dwg-mcp parity).</summary>
+    public const string BATCH_STEP_FAILED = "BATCH_STEP_FAILED";
     public const string UNAUTHORIZED = "UNAUTHORIZED";
 }

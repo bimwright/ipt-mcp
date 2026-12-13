@@ -95,7 +95,7 @@ public sealed class FeatureTools
     }
 
     [McpServerTool(Name = "inventor_batch_execute", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
-     Description("Run up to 20 commands in one Inventor transaction (a single undo step). commands=[{command, params}] using WIRE command names — unprefixed snake_case like extrude, create_work_plane, create_sketch, draw_rectangle, close_sketch, list_bodies (the wire names inside each tool's params, not inventor_* names). Stops at the first error and rolls the batch back unless continue_on_error=true. send_code/run_baked_tool/apply_bake/batch_execute and document-lifecycle commands (new_part/new_assembly/open_document/close_document/save_document/derive_envelope) are not allowed inside. Per-step ok is wire-level — data payloads with their own ok/health fields (e.g. constraint health) still need checking. Returns per-step {index, ok, data|error}, executed count, rolled_back.")]
+     Description("Run up to 20 commands in one Inventor transaction (a single undo step). commands=[{command, params}] using WIRE command names — unprefixed snake_case like extrude, create_work_plane, create_sketch, draw_rectangle, close_sketch, list_bodies (the wire names inside each tool's params, not inventor_* names). Stops at the first error and rolls the batch back unless continue_on_error=true. send_code/run_baked_tool/apply_bake/batch_execute and document-lifecycle commands (new_part/new_assembly/open_document/close_document/save_document/derive_envelope) are not allowed inside. Per-step ok is wire-level — data payloads with their own ok/health fields (e.g. constraint health) still need checking. Returns per-step {index, ok, data|error}, executed count, rolled_back. Any failed step makes the call fail (isError) with ok:false and error BATCH_ROLLED_BACK, or BATCH_STEP_FAILED when continue_on_error kept the other steps; every step result stays in the response.")]
     public Task<string> BatchExecute(System.Text.Json.JsonElement commands, bool continue_on_error = false, CancellationToken ct = default)
     {
         if (commands.ValueKind != System.Text.Json.JsonValueKind.Array)
@@ -145,7 +145,9 @@ public sealed class FeatureTools
         {
             ["commands"] = parsed,
             ["continue_on_error"] = continue_on_error,
-        }, ct, timeoutMs: 120_000);   // 20 steps share one budget — raise over the 30 s default
+        }, ct, timeoutMs: 120_000,   // 20 steps share one budget — raise over the 30 s default
+            // Q1/A2: also for an add-in that does not mark a failed step itself; nothing is sent again.
+            onResult: data => { if (data is JObject batch) BatchCommandPolicy.MarkFailedStep(batch, parsed); });
     }
 
     [McpServerTool(Name = "inventor_loft", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
@@ -429,11 +431,13 @@ public sealed class FeatureTools
     private static string Err(string message)
         => ToolResponse.Error("INVALID_ARGUMENT", message);
 
-    private async Task<string> Call(string command, JObject p, CancellationToken ct, int? timeoutMs = null)
+    private async Task<string> Call(string command, JObject p, CancellationToken ct, int? timeoutMs = null,
+        System.Action<JToken>? onResult = null)
     {
         try
         {
             var data = await _client.SendAsync(command, p, ct, timeoutMs);
+            onResult?.Invoke(data);
             return ToolResponse.Serialize(data);
         }
         catch (InventorGatewayException ex)
