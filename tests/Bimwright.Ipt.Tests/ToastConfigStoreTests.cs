@@ -112,7 +112,7 @@ public sealed class ToastConfigStoreTests : IDisposable
         File.WriteAllText(Cfg, "{ not json");
         Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
         Assert.Equal("{ not json", File.ReadAllText(Cfg));
-        Assert.False(File.Exists(Cfg + ".tmp"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal(20, ToastConfigStore.LoadIdleSeconds(Cfg));
         Assert.False(ToastConfigStore.SaveIdleSeconds(Cfg, 60));
         Assert.Equal("{ malformed", File.ReadAllText(Cfg));
-        Assert.False(File.Exists(Cfg + ".tmp"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
     [Fact]
@@ -249,5 +249,56 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Wide, ToastConfigStore.LoadReportsWindow(Cfg).Mode);
         Assert.False(ToastConfigStore.SaveReportsWindow(Cfg, null));
         Assert.Equal("{ malformed", File.ReadAllText(Cfg));
+    }
+
+    // Swap retry (family file-swap pattern): another handle that reads the file for a moment does not fail the save.
+    [Fact]
+    public void Save_retries_the_swap_while_another_handle_briefly_holds_the_file()
+    {
+        Assert.True(ToastConfigStore.SaveEnableToast(Cfg, true));
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(Cfg, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+        finally { holder.Join(); }
+
+        Assert.Null(holderError);
+        Assert.False(ToastConfigStore.Load(Cfg, Env()).EnableToast);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Save_fails_keeps_the_file_and_removes_its_temp_when_the_file_stays_held()
+    {
+        Assert.True(ToastConfigStore.SaveEnableToast(Cfg, true));
+        var original = File.ReadAllText(Cfg);
+        using (new FileStream(Cfg, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+
+        Assert.Equal(original, File.ReadAllText(Cfg));
+        Assert.True(ToastConfigStore.Load(Cfg, Env()).EnableToast);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 }

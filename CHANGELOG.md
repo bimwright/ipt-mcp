@@ -18,6 +18,7 @@ Catalog counts: **153** tools by default (`--toolsets all`), **147** with `--dis
 - New **Reports** window (ribbon **Bimwright ▸ MCP ▸ Reports**, or a report row on the card), the same window as dwg-mcp and rvt-mcp: reports grouped by day with outcome, time, document and task over the Markdown body and the write calls recorded for each; an **Open document** / **All documents** filter, Wide and Compact views, text size, Copy text and Delete (confirmed). A report saved while it is open appears without a click; its view, size and text size are kept in `iptmcp.config.json` (`reportsWindow`).
 - The server saves the report before it shows the card and passes the saved `report_id` to the add-in. The tool's response is unchanged. An older add-in ignores the id; a report from an older server shows as a plain success row.
 - **Behavior change:** clicking the card body no longer opens History (use the ribbon **History** button); before, a report replaced the card for 8 s and did not count. Dragging the card by its title row is now on by default (`toastDragEnabled: false` turns it off).
+- Saving a toast preference retries when another reader or Inventor holds `iptmcp.config.json` for a moment, and each save uses its own temporary file.
 
 ### Installer (BW-INSTALL-001)
 

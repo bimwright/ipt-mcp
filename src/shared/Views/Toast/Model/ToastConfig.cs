@@ -177,11 +177,15 @@ public static class ToastConfigStore
     private static bool Save(string path, string key, bool value)
         => Update(path, obj => obj[key] = value);
 
+    /// <summary>Attempts at the final swap; a reader or another Inventor holding the file briefly is not a failure.</summary>
+    internal const int SwapAttempts = 5;
+
     private static bool Update(string path, Action<JObject> update)
     {
         lock (WriteGate)
         {
-            var tmp = path + ".tmp";
+            // Unique per write: every Inventor on this machine writes this file (Pause for today is shared).
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 var existing = TryRead(path, out var hadContent);
@@ -191,17 +195,35 @@ public static class ToastConfigStore
                 var obj = existing ?? new JObject();
                 update(obj);
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-                File.WriteAllText(tmp, obj.ToString(Formatting.Indented));
-                if (File.Exists(path))
-                    File.Replace(tmp, path, null);
-                else
-                    File.Move(tmp, path);
-                return true;
+                var bytes = new System.Text.UTF8Encoding(false).GetBytes(obj.ToString(Formatting.Indented));
+                using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                // Family file-swap pattern (server ReportStore / UserSkillStore): Replace/Move retried with a short
+                // backoff on a transient share or access error, e.g. another thread or Inventor reading the file.
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                            File.Replace(tmp, path, null);
+                        else
+                            File.Move(tmp, path);
+                        return true;
+                    }
+                    catch (IOException) when (attempt < SwapAttempts) { System.Threading.Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < SwapAttempts) { System.Threading.Thread.Sleep(attempt * 10); }
+                }
             }
             catch
             {
-                try { File.Delete(tmp); } catch { }
                 return false;
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }
     }
