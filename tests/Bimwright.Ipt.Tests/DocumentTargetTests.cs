@@ -236,6 +236,10 @@ public sealed class DocumentTargetTests : IDisposable
         var tools = new MetaTools(Client());
         var response = JObject.Parse(await tools.SwitchTarget("pid:" + Environment.ProcessId, verify: true));
         Assert.Equal(InventorErrorCodes.PAIRING_REQUIRED, (string?)response["error"]?["code"]);
+        // FC-TGT-01 (owner decision Q2): a failed verification selects nothing.
+        Assert.False((bool)JObject.Parse(tools.GetCurrentTarget())["bound"]!);
+        // Selected without verify=true, the target says why writes are refused (reads still work).
+        Assert.True((bool)JObject.Parse(await tools.SwitchTarget("pid:" + Environment.ProcessId))["ok"]!);
         var current = JObject.Parse(tools.GetCurrentTarget());
         Assert.False((bool)current["document_confirmed"]!);
         Assert.Contains("PAIRING_REQUIRED", (string?)current["next_step"]);

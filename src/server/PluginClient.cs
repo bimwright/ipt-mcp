@@ -213,8 +213,13 @@ public sealed class PluginClient
 
     /// <param name="logParams">What the journal records instead of <paramref name="parameters"/> — send_code
     /// passes its params with module bodies replaced by name+hash, so helper code is not re-logged on every call.</param>
-    public async Task<JToken> SendAsync(string command, object parameters, CancellationToken ct, int? timeoutMs = null,
-        JObject? logParams = null)
+    public Task<JToken> SendAsync(string command, object parameters, CancellationToken ct, int? timeoutMs = null,
+        JObject? logParams = null) => SendCoreAsync(null, command, parameters, ct, timeoutMs, logParams);
+
+    /// <param name="verifying">Only for switch_target(verify=true): the target being verified, which is not selected yet.
+    /// Every other call goes to the selection.</param>
+    private async Task<JToken> SendCoreAsync(TargetDescriptor? verifying, string command, object parameters, CancellationToken ct,
+        int? timeoutMs, JObject? logParams)
     {
         if (ForwardedCall.Value is { } activity) activity.Value = true;
         var taskCtx = InventorTaskContext.Current;
@@ -233,7 +238,7 @@ public sealed class PluginClient
         try
         {
             ct.ThrowIfCancellationRequested();
-            var target = ResolveTarget();
+            var target = verifying ?? ResolveTarget();
             targetId = target.TargetId;
             var pinned = GateWrite(command, @params, target);
 
@@ -345,19 +350,36 @@ public sealed class PluginClient
             $"{command} was not sent: the Inventor add-in of {target.TargetId} does not confirm documents ({DocumentTargetPolicy.Protocol}). " +
             "Update the ipt-mcp server and the Inventor add-in together from the same release, then restart Inventor and the MCP client. Reads still work.");
 
-    /// <summary>inventor_switch_target(verify=true): reads the active document on the selected target and pins it.</summary>
-    internal async Task<(string Id, string? Title)> ConfirmDocumentAsync(TargetDescriptor target, CancellationToken ct)
+    /// <summary>
+    /// inventor_switch_target(verify=true): reads the active document of the target <paramref name="selector"/> names, then
+    /// selects that target with the document confirmed, in one step. Until then the selection is not touched, so a failed
+    /// verification (unreachable, busy, older add-in, no document reported, timeout) leaves the previous selection and its
+    /// confirmed document exactly as they were, and no later call goes to the target that failed (FC-TGT-01, owner decision Q2).
+    /// </summary>
+    internal async Task<TargetDescriptor> SwitchAndConfirmAsync(string selector, bool rebind, CancellationToken ct)
     {
-        if (!SupportsDocumentTarget(target)) throw PairingRequired(target, "verify");
-        var data = await SendAsync("document_target", new JObject(), ct) as JObject;
-        var id = (string?)data?["document_id"];
-        if (string.IsNullOrEmpty(id))
-            throw new InventorGatewayException(InventorErrorCodes.API_ERROR, $"Inventor {target.TargetId} did not report its active document.");
-        var title = (string?)data!["document_title"];
-        if (!_binding.PinDocument(target, id!, title))
-            throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
-                $"The selected target changed while {target.TargetId} was being verified; call inventor_switch_target again.");
-        return (id!, title);
+        var target = Targeted(live => _binding.Switch(selector, live, rebind, dryRun: true));
+        string id;
+        string? title;
+        try
+        {
+            if (!SupportsDocumentTarget(target)) throw PairingRequired(target, "verify");
+            var data = await SendCoreAsync(target, "document_target", new JObject(), ct, null, null) as JObject;
+            id = (string?)data?["document_id"] ?? "";
+            if (id.Length == 0)
+                throw new InventorGatewayException(InventorErrorCodes.API_ERROR, $"Inventor {target.TargetId} did not report its active document.");
+            title = (string?)data!["document_title"];
+        }
+        catch (InventorGatewayException ex)
+        {
+            var selected = _binding.SelectedTargetId;
+            var data = ex.ResponseData switch { JObject o => o, null => new JObject(), var other => new JObject { ["detail"] = other } };
+            data["selected_target_id"] = selected;
+            throw new InventorGatewayException(ex.Code,
+                $"{ex.Message} Verifying {target.TargetId} failed, so the selection is unchanged: " +
+                (selected is null ? "no Inventor is selected." : $"this session still uses {selected}, with the same confirmed document if any."), data);
+        }
+        return Targeted(live => _binding.Switch(selector, live, rebind, verified: (target, id, title)));
     }
 
     // Windows Error Reporting can keep a crashing Inventor alive for a few seconds while it writes the dump.

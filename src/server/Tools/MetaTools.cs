@@ -88,9 +88,9 @@ public sealed class MetaTools
         {
             try
             {
-                var t = _client.SwitchTarget(target, rebind);
+                // verify=true selects the target only once its document is confirmed (FC-TGT-01).
+                var t = verify ? await _client.SwitchAndConfirmAsync(target, rebind, ct) : _client.SwitchTarget(target, rebind);
                 var json = new JObject { ["ok"] = true, ["selector"] = target, ["target"] = JObject.FromObject(PublicTarget(t, true)) };
-                if (verify) await _client.ConfirmDocumentAsync(t, ct);
                 AddDocumentPin(json, t);
                 return ToolResponse.Serialize(json);
             }

@@ -114,8 +114,13 @@ internal sealed class TargetBinding
     /// Explicit selection. A failed switch leaves the current selection unchanged. Moving to another Inventor
     /// process needs pid:/id: (auto and a year never move a binding), and leaving a live session that was
     /// selected with switch_target or has a confirmed document needs <paramref name="rebind"/> (FC-TGT-03).
+    /// switch_target(verify=true) first calls with <paramref name="dryRun"/>, which only checks the switch and returns
+    /// the target it would select, reads that target's active document, then calls again with it as
+    /// <paramref name="verified"/>: the selection and its confirmed document change together, so a failed
+    /// verification leaves the previous selection exactly as it was (FC-TGT-01, owner decision Q2).
     /// </summary>
-    internal TargetDescriptor Switch(string selector, IReadOnlyList<TargetDescriptor> live, bool rebind = false)
+    internal TargetDescriptor Switch(string selector, IReadOnlyList<TargetDescriptor> live, bool rebind = false,
+        bool dryRun = false, (TargetDescriptor Target, string DocumentId, string? DocumentTitle)? verified = null)
     {
         var key = (selector ?? "").Trim();
         if (!IsValidSelector(key))
@@ -132,10 +137,18 @@ internal sealed class TargetBinding
                 throw Fail(InventorErrorCodes.AMBIGUOUS_TARGET,
                     $"{matches.Count} Inventor sessions match '{key}'. Use pid:<n> or id:<target_id>. The current selection is unchanged.",
                     _current?.TargetId, matches);
+            if (verified is { } v && (v.Target.ProcessId != matches[0].ProcessId
+                    || !string.Equals(v.Target.TargetId, matches[0].TargetId, StringComparison.OrdinalIgnoreCase)))
+                throw Fail(InventorErrorCodes.TARGET_UNAVAILABLE,
+                    $"'{key}' no longer names {v.Target.TargetId}, which was just verified. The current selection is unchanged; call inventor_switch_target again.",
+                    _current?.TargetId, matches);
             // Selecting the same live process again keeps its confirmed document.
             if (_current is { } cur && IsSelection(cur, matches[0]) && SameProcess(cur))
             {
-                _current = cur with { SelectedBy = "switch_target" };
+                if (!dryRun)
+                    _current = verified is { } same
+                        ? cur with { SelectedBy = "switch_target", DocumentId = same.DocumentId, DocumentTitle = same.DocumentTitle }
+                        : cur with { SelectedBy = "switch_target" };
                 return matches[0];
             }
             // Leaving the Inventor process this gateway is on (FC-TGT-03); another add-in endpoint of the same process is not leaving it.
@@ -155,7 +168,10 @@ internal sealed class TargetBinding
                           $"Check that session, then select it with inventor_switch_target(target=\"pid:{matches[0].ProcessId}\") if intended.",
                         previous.TargetId, matches);
             }
-            return Bind(matches[0], "switch_target");
+            if (dryRun) return matches[0];
+            Bind(matches[0], "switch_target");
+            if (verified is { } doc) _current = _current! with { DocumentId = doc.DocumentId, DocumentTitle = doc.DocumentTitle };
+            return matches[0];
         }
     }
 
