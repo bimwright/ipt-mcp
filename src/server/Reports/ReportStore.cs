@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -61,8 +62,17 @@ internal sealed class ReportStore
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush(true);
                 }
-                if (File.Exists(saved.Path)) File.Replace(temp, saved.Path, null);
-                else File.Move(temp, saved.Path);
+                for (var attempt = 1; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(saved.Path)) File.Replace(temp, saved.Path, null);
+                        else File.Move(temp, saved.Path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                    catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                }
                 _tasks[taskId] = saved;
             }
             finally

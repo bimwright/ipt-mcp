@@ -128,8 +128,17 @@ public static class CheckpointIndex
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(true);
             }
-            if (System.IO.File.Exists(path)) System.IO.File.Replace(temporary, path, null);
-            else System.IO.File.Move(temporary, path);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (System.IO.File.Exists(path)) System.IO.File.Replace(temporary, path, null);
+                    else System.IO.File.Move(temporary, path);
+                    break;
+                }
+                catch (IOException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+                catch (UnauthorizedAccessException) when (attempt < 5) { Thread.Sleep(attempt * 10); }
+            }
         }
         finally
         {

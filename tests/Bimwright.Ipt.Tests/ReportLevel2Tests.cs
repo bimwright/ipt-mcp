@@ -105,6 +105,68 @@ public sealed class ReportLevel2Tests : IDisposable
         Assert.Equal(ReportStore.Keep, Directory.GetFiles(Path.Combine(_root, "many"), "*.json").Length);
     }
 
+    [Fact]
+    public void Report_replace_retries_when_destination_is_briefly_held_open()
+    {
+        var dir = Path.Combine(_root, "retry-ok");
+        var store = new ReportStore(dir);
+        var first = store.Save(new JObject { ["task_id"] = "job-retry", ["summary"] = "First" });
+
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(first.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            var second = store.Save(new JObject { ["task_id"] = "job-retry", ["summary"] = "Second" });
+            Assert.Equal(first.Id, second.Id);
+            Assert.True(second.Replaced);
+        }
+        finally
+        {
+            holder.Join();
+        }
+
+        Assert.Null(holderError);
+        var onDisk = JObject.Parse(File.ReadAllText(first.Path));
+        Assert.Equal("Second", (string?)onDisk["summary"]);
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Report_replace_throws_and_preserves_file_when_destination_stays_held_open()
+    {
+        var dir = Path.Combine(_root, "retry-fail");
+        var store = new ReportStore(dir);
+        var first = store.Save(new JObject { ["task_id"] = "job-locked", ["summary"] = "Original" });
+        var original = File.ReadAllText(first.Path);
+
+        using (new FileStream(first.Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Throws<IOException>(() => store.Save(new JObject { ["task_id"] = "job-locked", ["summary"] = "Blocked" }));
+        }
+
+        Assert.Equal(original, File.ReadAllText(first.Path));
+        Assert.Equal("Original", (string?)store.Get(first.Id)!["summary"]);
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+    }
+
     // ---- FC-RPT-05 ----
 
     private static ReportTracker Tracker() => new(command => command switch
