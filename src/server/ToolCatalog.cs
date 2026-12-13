@@ -41,6 +41,8 @@ internal static class ToolCatalog
         "create_bake_issue_draft",
         "accept_bake_suggestion",
         "dismiss_bake_suggestion",
+        "save_skill",
+        "delete_skill",
     };
 
     private static readonly HashSet<string> SendCodeGradeCommands = new(StringComparer.OrdinalIgnoreCase)

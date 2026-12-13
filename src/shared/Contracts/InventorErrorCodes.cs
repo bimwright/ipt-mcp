@@ -52,5 +52,11 @@ public static class InventorErrorCodes
     public const string BATCH_STEP_FAILED = "BATCH_STEP_FAILED";
     /// <summary>save/delete_code_module: the stored module does not match expected_hash; nothing changed (Q9 9.2, rvt-mcp parity).</summary>
     public const string MODULE_CONFLICT = "MODULE_CONFLICT";
+    /// <summary>save_skill: a user skill with that name exists and overwrite is false; nothing changed (Q9 9.3, rvt-mcp parity).</summary>
+    public const string CONFLICT = "CONFLICT";
+    /// <summary>delete_skill: no user skill with that name exists (Q9 9.3, rvt-mcp parity).</summary>
+    public const string NOT_FOUND = "NOT_FOUND";
+    /// <summary>save_skill: the user skill store is full; nothing changed (Q9 9.3, rvt-mcp parity).</summary>
+    public const string LIMIT_EXCEEDED = "LIMIT_EXCEEDED";
     public const string UNAUTHORIZED = "UNAUTHORIZED";
 }

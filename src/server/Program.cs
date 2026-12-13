@@ -39,6 +39,8 @@ builder.Services.AddSingleton<ServerState>();
 var pluginClient = new PluginClient(cfg);
 builder.Services.AddSingleton(pluginClient);
 builder.Services.AddSingleton(_ => new CodeModuleStore(System.IO.Path.Combine(cfg.DataDirectory, "modules")));
+// User-saved MCP skills (Q9 9.3): <data>\skills\<name>\SKILL.md, read on demand.
+builder.Services.AddSingleton(_ => new Bimwright.Ipt.Server.Prompts.UserSkillStore(System.IO.Path.Combine(cfg.DataDirectory, "skills")));
 
 var mcp = builder.Services
     .AddMcpServer(Program.ConfigureMcpServerOptions)

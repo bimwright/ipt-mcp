@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phien-ban-ho-tro"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#cong-cu"><img src="https://img.shields.io/badge/MCP-151%20tools-6C47FF" alt="MCP 151 tools" /></a>
+  <a href="#cong-cu"><img src="https://img.shields.io/badge/MCP-153%20tools-6C47FF" alt="MCP 153 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | Ứng dụng chủ | Autodesk Inventor 2022-2027 (Windows) |
 | Kiến trúc | MCP stdio server .NET 10 + add-in theo từng năm trong tiến trình Inventor (điều phối STA) |
 | Kênh truyền cục bộ | Loopback TCP (2022-2024) và Named Pipe (2025-2027), xác thực bằng token phiên |
-| Bề mặt công cụ | 151 công cụ có kiểu rõ ràng trên 19 nhóm (145 khi bật `--disable-send-code`), kèm C# và ToolBaker |
+| Bề mặt công cụ | 153 công cụ có kiểu rõ ràng trên 19 nhóm (147 khi bật `--disable-send-code`), kèm C# và ToolBaker |
 | Kiểm soát an toàn | Chế độ `--read-only` (40 công cụ chỉ đọc), ghim PID/tài liệu, giới hạn đầu ra, checkpoint |
 | Giao thức MCP | MCP stdio (Tools, Prompts, chú thích quyền rõ ràng, giới hạn dung lượng phản hồi) |
 | Giấy phép | Apache-2.0 |
@@ -131,7 +131,7 @@ Luôn dùng năm lịch 4 chữ số (`2022-2027`), không dùng mã phiên bả
 
 | Nhóm công cụ | Mặc định | Chỉ đọc | Tổng | Ví dụ |
 |---|---:|---:|---:|---|
-| `meta` | Có | 3 | 4 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target`, `inventor_get_workflow` |
+| `meta` | Có | 3 | 6 | `inventor_list_available_targets`, `inventor_get_current_target`, `inventor_switch_target`, `inventor_get_workflow`, `inventor_save_skill` |
 | `query` | Có | 12 | 12 | `inventor_health`, `inventor_get_document_state`, `inventor_list_bodies`, `inventor_probe_brep` |
 | `document` | Có | 0 | 12 | `inventor_new_part`, `inventor_open_document`, `inventor_save_document`, `inventor_save_checkpoint` |
 | `parameters` | Có | 3 | 7 | `inventor_list_parameters`, `inventor_set_parameter`, `inventor_link_excel_table`, `inventor_reload_excel_table` |
@@ -151,8 +151,8 @@ Luôn dùng năm lịch 4 chữ số (`2022-2027`), không dùng mã phiên bả
 | `toolbaker` | Có | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | Có | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-Khởi động mặc định (`--toolsets all`) mở **151 công cụ** (**145** khi bật `--disable-send-code`; **40** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
-Danh mục đầy đủ 151 công cụ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md).
+Khởi động mặc định (`--toolsets all`) mở **153 công cụ** (**147** khi bật `--disable-send-code`; **40** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
+Danh mục đầy đủ 153 công cụ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md).
 
 ## An toàn và phân quyền
 
@@ -171,7 +171,7 @@ Danh mục đầy đủ 151 công cụ: [docs/tools.md](docs/tools.md). Benchmar
 | [AGENTS.md](AGENTS.md) | Hướng dẫn cài đặt, kiểm tra bản cập nhật và vận hành cho AI agent |
 | [docs/install.md](docs/install.md) | Setup ZIP, kiểm tra checksum, nâng cấp, gỡ cài đặt, build từ nguồn |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Cấu hình cho Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 151 công cụ MCP, nhắm mục tiêu tài liệu, bộ chọn, hộp thoại |
+| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 153 công cụ MCP, nhắm mục tiêu tài liệu, bộ chọn, hộp thoại |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, giới hạn đầu ra, tệp spill, nhật ký gọi lệnh |
 | [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 40 công cụ chỉ đọc, quyền, chính sách C#/iLogic, health |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast WPF thông minh, báo cáo tác vụ, nút ribbon, lịch sử lệnh |

@@ -1,6 +1,6 @@
-# MCP Tool Catalog (151 Tools)
+# MCP Tool Catalog (153 Tools)
 
-`ipt-mcp` exposes **151 tools** across **19 toolsets** by default (`--toolsets all`): **145 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
+`ipt-mcp` exposes **153 tools** across **19 toolsets** by default (`--toolsets all`): **147 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
 
 All length inputs use **mm** and angles use **degrees**; the add-in converts to Inventor's internal centimeters and radians at the handler boundary.
 
@@ -11,16 +11,18 @@ All length inputs use **mm** and angles use **degrees**; the add-in converts to 
 - **Dialogs (`silent=true`):** Save, open, close, export, batch document tools, and drawing title-block tools (`new_drawing`, `add_sheet`, `set_title_block`) run under `Application.SilentOperation` by default so Inventor answers prompts with defaults instead of blocking on hidden modal dialogs. Fill prompted title-block entries with `inventor_set_title_block`.
 - **Host busy vs timeout:** While a modal dialog is open or the STA queue is full, every command except health returns `HOST_BUSY` immediately (command not started; safe to retry once free). `TARGET_BUSY` and `TARGET_UNAVAILABLE` also confirm nothing ran. `TIMEOUT` means the command started and did not finish in time; inspect document state before retrying writes. `inventor_health` probes `host_busy`, `busy_reason` (`modal_dialog` or `sta_busy`), and `modal_dialog {open, title}` without touching Inventor's STA thread, and the add-in accepts up to 4 concurrent connections.
 
-## `meta` (4 tools, 3 read-only)
+## `meta` (6 tools, 3 read-only)
 
-Server-side target discovery and binding tools (never round-trip to the add-in except when verifying).
+Server-side target discovery and binding, workflow guides and user skills (never round-trip to the add-in except when verifying).
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
 | `inventor_list_available_targets` | Yes | List detected live Inventor add-in targets (year, PID, transport, active document, `selected` flag). |
 | `inventor_get_current_target` | Yes | Report the bound target without selecting one (`bound=false` with live candidates if unbound). |
 | `inventor_switch_target` | No | Pin target by `pid:<n>`, `id:<target_id>`, `auto`, or year (`2022-2027`); `rebind=true` leaves a live target; `verify=true` confirms the active document for writes. Excluded under `--read-only`. |
-| `inventor_get_workflow` | Yes | Read a bundled workflow guide (`change`, `getting_started`, `save`, `typed_tools`) or list them; read-only fallback for clients without MCP Skills. |
+| `inventor_get_workflow` | Yes | Read a bundled workflow guide (`change`, `getting_started`, `save`, `typed_tools`) or a user skill, or list them (`source`: `built-in` or `user`); read-only fallback for clients without MCP Skills. |
+| `inventor_save_skill` | No | Save a user Markdown skill (`name`, `description`, `content`, `overwrite`) to `%LOCALAPPDATA%\Bimwright\ipt-mcp\skills\<name>\SKILL.md`; served at once in MCP Skills (`skills/list`, `resources/list`) and `inventor_get_workflow`. Bundled skills cannot be replaced; at most 50 skills of 96 KiB (`CONFLICT`, `LIMIT_EXCEEDED`); arguments are masked in the call journal and History. Excluded under `--read-only`. |
+| `inventor_delete_skill` | No | Delete a user skill by name or `skill://<name>/SKILL.md` (`NOT_FOUND` when missing); bundled skills cannot be deleted. Excluded under `--read-only`. |
 
 ## `query` (12 tools, 12 read-only)
 
