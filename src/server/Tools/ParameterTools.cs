@@ -28,8 +28,8 @@ public sealed class ParameterTools
     public Task<string> GetParameter(string name, string? document = null, CancellationToken ct = default)
         => Call("get_parameter", new JObject { ["name"] = name, ["document"] = document }, ct);
 
-    [McpServerTool(Name = "inventor_set_parameter", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Set an existing parameter's expression/value by name (e.g. value=\"25 mm\" or a numeric expression). Then updates the document. Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
+    [McpServerTool(Name = "inventor_set_parameter", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
+     Description("Set an existing parameter's expression/value by name (e.g. value=\"25 mm\" or a numeric expression). Then updates the document. Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document. Replaces the parameter's current expression; inventor_undo reverts only what Inventor recorded on its undo stack.")]
     public Task<string> SetParameter(string name, string value, string? document = null, CancellationToken ct = default)
         => Call("set_parameter", new JObject { ["name"] = name, ["value"] = value, ["document"] = document }, ct);
 
@@ -48,7 +48,7 @@ public sealed class ParameterTools
     public Task<string> LinkExcelTable(string path, string start_cell = "A1", string? document = null, CancellationToken ct = default)
         => Call("link_excel_table", new JObject { ["path"] = path, ["start_cell"] = start_cell, ["document"] = document }, ct);
 
-    [McpServerTool(Name = "inventor_reload_excel_table", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_reload_excel_table", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
      Description("Reload one linked .xlsx table identified by list_excel_tables.table_id on an already-open part. Save/recalculate Excel first. Parameter names must remain unchanged. Reassigns the native link, recomputes, and compares parameter readback to saved numeric cells/formula caches; at most two attempts on the same unchanged workbook. Returns changed_parameters, source_sha256, attempts and verified_saved_values. Never claims success on stale readback. Failure aborts the owned document transaction and reports rollback state; workbook/external side effects are not undone. Does not save the part or edit Excel. Not available inside batch_execute.")]
     public Task<string> ReloadExcelTable(string table_id, string? document = null, CancellationToken ct = default)
         => Call("reload_excel_table", new JObject { ["table_id"] = table_id, ["document"] = document }, ct);

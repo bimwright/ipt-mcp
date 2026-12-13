@@ -173,13 +173,13 @@ public sealed class AssemblyTools
         CancellationToken ct = default)
         => Call("place_occurrences", new JObject { ["items"] = JsonArg.From(items), ["continue_on_error"] = continue_on_error, ["document"] = document }, ct);
 
-    [McpServerTool(Name = "inventor_delete_occurrences", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
+    [McpServerTool(Name = "inventor_delete_occurrences", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
      Description("Delete the top-level occurrences a selector matches (one undo step), with their IF_<name>_* lock planes. The selector needs at least one criterion (never 'delete everything'); nested matches are refused. dry_run=true lists what would be deleted. " + JsonArg.SelectorDoc + " " + JsonArg.DocumentDoc)]
     public Task<string> DeleteOccurrences([Description("Occurrence selector: JSON object {names?, regex?, file?, path_contains?, leaf?, max_depth?, include_suppressed?, limit?}, a name string, or an array of names.")] System.Text.Json.JsonElement selector, bool dry_run = false, string? document = null,
         CancellationToken ct = default)
         => Call("delete_occurrences", new JObject { ["selector"] = JsonArg.From(selector), ["dry_run"] = dry_run, ["document"] = document }, ct);
 
-    [McpServerTool(Name = "inventor_set_occurrence_state", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_set_occurrence_state", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
      Description("Change every occurrence a selector matches in one undo step: visible (any depth, in the assembly's context), suppressed, grounded, pose, lock (none|grounded|workplanes) - the last four for top-level occurrences only. A pose change on a workplane-locked occurrence re-creates its lock at the new pose. dry_run=true only lists matches. suppressed=false automatically selects suppressed occurrences. pose: {origin_mm:[x,y,z], rotation_deg:[rx,ry,rz]} (R = Rx*Ry*Rz) | {origin_mm, x_axis:[..], y_axis:[..]} (orthogonal; z = x cross y) | {matrix:[16 numbers, row-major, translation mm]}. " + JsonArg.SelectorDoc + " " + JsonArg.DocumentDoc)]
     public Task<string> SetOccurrenceState([Description("Occurrence selector: JSON object {names?, regex?, file?, path_contains?, leaf?, max_depth?, include_suppressed?, limit?}, a name string, or an array of names.")] System.Text.Json.JsonElement selector, bool? visible = null, bool? suppressed = null,
         bool? grounded = null, [Description("JSON object {origin_mm, rotation_deg} | {origin_mm, x_axis, y_axis} | {matrix}.")] System.Text.Json.JsonElement? pose = null, string? @lock = null, bool dry_run = false, string? document = null,
@@ -194,7 +194,7 @@ public sealed class AssemblyTools
         return Call("set_occurrence_state", p, ct);
     }
 
-    [McpServerTool(Name = "inventor_set_appearance", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_set_appearance", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
      Description("Apply a color or appearance in one undo step. Target: occurrences (selector, override in the assembly's context) OR a part (document, default active) optionally narrowed to bodies (names or 'body:N'). Appearance: rgb [r,g,b] 0..255 (+ opacity 0..1; creates/reuses a document appearance named MCP-RGB-r-g-b, or name) OR asset = an appearance display name from the document or the appearance libraries (copied into the document). " + JsonArg.SelectorDoc)]
     public Task<string> SetAppearance([Description("Occurrence selector (JSON object, name string or array of names).")] System.Text.Json.JsonElement? occurrences = null, string? document = null, string[]? bodies = null,
         int[]? rgb = null, double? opacity = null, string? asset = null, string? name = null, CancellationToken ct = default)
@@ -207,7 +207,7 @@ public sealed class AssemblyTools
         return Call("set_appearance", p, ct);
     }
 
-    [McpServerTool(Name = "inventor_reset_appearance", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_reset_appearance", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
      Description("Remove appearance overrides so occurrences (selector) or a part / its bodies show their part or material appearance again. One undo step. " + JsonArg.SelectorDoc)]
     public Task<string> ResetAppearance([Description("Occurrence selector (JSON object, name string or array of names).")] System.Text.Json.JsonElement? occurrences = null, string? document = null, string[]? bodies = null,
         CancellationToken ct = default)
