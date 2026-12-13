@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Bimwright.Ipt.Shared.Contracts;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -144,9 +145,36 @@ public sealed class CodeModuleStore
         }
     }
 
+    private static readonly Regex[] PersistenceCredentialPatterns =
+    {
+        new(@"\bsk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)\bbearer\s+[A-Za-z0-9_\-\.=]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)""(?:authorization|api[_\-]?key|password|passwd|auth[_\-]?token|token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|secret|client[_\-]?secret)""\s*:\s*""(?:\\.|[^""\\\r\n])+""", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)\b(?:auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|client[_\-]?secret|api[_\-]?key|apikey)\b(?::(?!:)[ \t]*|=(?!=))[^\s,&;'""()\[\]{}<>\\]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+    };
+
+    private static readonly Regex PersistenceCredentialAssignment = new(
+        @"(?i)\b(?:password|passwd|api[_\-]?key|apikey|auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|client[_\-]?secret|authorization)\b\s*=\s*@?(?:""""[^""\r\n]+""""|""[^""\r\n]+""|'[^'\r\n]+')",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Rejects credential-like literals before persisting code modules (rvt-mcp / dwg-mcp / nwd-mcp parity).
+    /// Decoupled from <see cref="Bimwright.Ipt.Shared.Security.SecretMasker"/>'s 24-character long-token heuristic
+    /// so ordinary Inventor/.NET type names remain storable while SecretMasker stays unchanged for logs/journals.
+    /// </summary>
     public static string? ValidateSourceForPersistence(string code)
-        => string.Equals(code, Bimwright.Ipt.Shared.Security.BakeRedactor.RedactSource(code), StringComparison.Ordinal)
-            ? null : "Code modules cannot persist credential-like values; remove embedded credentials before saving.";
+    {
+        if (string.IsNullOrEmpty(code)) return null;
+        var unescapedQuotes = code.Replace("\\\"", "\"");
+        var policyText = unescapedQuotes.Replace("\"\"", "\"");
+        if (PersistenceCredentialPatterns.Any(p => p.IsMatch(policyText))
+            || PersistenceCredentialAssignment.IsMatch(code)
+            || PersistenceCredentialAssignment.IsMatch(unescapedQuotes))
+        {
+            return "Code modules cannot persist credential-like values; remove embedded credentials before saving.";
+        }
+        return null;
+    }
 
     /// <param name="expectedHash">Normalized expected_hash, or null for a plain delete. A mismatch (or a missing module)
     /// throws <see cref="ConflictException"/> before the dependents check, as rvt-mcp does.</param>
