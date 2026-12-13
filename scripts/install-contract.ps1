@@ -123,42 +123,50 @@ function Complete-BwInstallFailure($ErrorRecord, [string]$ResultPath) {
     Complete-BwInstall $outcome $ResultPath
 }
 
+# Builds kernel32 P/Invoke stubs in memory with Reflection.Emit. Unlike
+# Add-Type it runs no compiler and writes no files: csc.exe of Windows
+# PowerShell fails in some profiles (for example a user name the ANSI code
+# page cannot write), and policy can block compiled files.
+function New-BwNativePathType {
+    $name = New-Object Reflection.AssemblyName 'BwInstallerNative'
+    $assembly = [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name, [Reflection.Emit.AssemblyBuilderAccess]::Run)
+    $module = $assembly.DefineDynamicModule('BwInstallerNative')
+    $type = $module.DefineType('BwInstallerNative', [Reflection.TypeAttributes]'Public, Abstract, Sealed, Class')
+    $attributes = [Reflection.MethodAttributes]'Public, Static, PinvokeImpl, HideBySig'
+    $stubs = @(
+        @('OpenProcess', [IntPtr], @([UInt32], [Boolean], [Int32])),
+        @('CloseHandle', [Boolean], @([IntPtr])),
+        @('QueryFullProcessImageNameW', [Boolean], @([IntPtr], [Int32], [Text.StringBuilder], [Int32].MakeByRefType()))
+    )
+    foreach ($stub in $stubs) {
+        $method = $type.DefinePInvokeMethod($stub[0], 'kernel32.dll', $attributes, [Reflection.CallingConventions]::Standard,
+            $stub[1], [Type[]]$stub[2], [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+        $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+    }
+    return $type.CreateType()
+}
+
 # Live image path of a running process. Windows caches the launch path in
 # Process.Path (PEB), so a running server exe whose folder was moved still
 # reports its old path there; QueryFullProcessImageName returns the current
-# on-disk path. Falls back to Process.Path when Add-Type is blocked.
+# on-disk path. Falls back to Process.Path when the stubs cannot be built
+# (for example in Constrained Language Mode).
 function Get-BwProcessImagePath($Process) {
     if ($Process -is [Diagnostics.Process]) {
-        if (-not ('BwInstallerNative' -as [type]) -and -not $script:bwNativePathFailed) {
-            try {
-                Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class BwInstallerNative {
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool CloseHandle(IntPtr hObject);
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
-    public static string GetProcessPath(int pid) {
-        IntPtr h = OpenProcess(0x1000u, false, pid);
-        if (h == IntPtr.Zero) return null;
-        try {
-            var sb = new StringBuilder(2048);
-            int sz = sb.Capacity;
-            return QueryFullProcessImageName(h, 0, sb, ref sz) ? sb.ToString() : null;
-        } finally { CloseHandle(h); }
-    }
-}
-"@
-            } catch { $script:bwNativePathFailed = $true }
+        if (-not $script:bwNativeType -and -not $script:bwNativePathFailed) {
+            try { $script:bwNativeType = New-BwNativePathType } catch { $script:bwNativePathFailed = $true }
         }
-        if ('BwInstallerNative' -as [type]) {
+        if ($script:bwNativeType) {
             try {
-                $live = [BwInstallerNative]::GetProcessPath($Process.Id)
-                if ($live) { return $live }
+                $native = $script:bwNativeType
+                $handle = $native::OpenProcess(0x1000, $false, $Process.Id)
+                if ($handle -ne [IntPtr]::Zero) {
+                    try {
+                        $buffer = New-Object Text.StringBuilder 2048
+                        $size = $buffer.Capacity
+                        if ($native::QueryFullProcessImageNameW($handle, 0, $buffer, [ref]$size)) { return $buffer.ToString() }
+                    } finally { $null = $native::CloseHandle($handle) }
+                }
             } catch { }
         }
     }
