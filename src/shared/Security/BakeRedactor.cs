@@ -17,12 +17,48 @@ public static class BakeRedactor
         @"(?i)\b(api[_-]?key|auth[_-]?token|password|secret|token)\b\s*=\s*[""'][^""']+[""']",
         RegexOptions.Compiled);
 
+    private static readonly Regex SkSecret = new Regex(
+        @"\bsk-[A-Za-z0-9_\-]{10,}",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex KeyValueDoubleQuotedSecret = new Regex(
+        @"(?i)\b(?<prefix>(?:auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|client[_-]?secret|authorization|secret|token)""?\s*[:=]\s*@?"")(?<value>[^""\r\n]+)(?<suffix>"")",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex KeyValueSingleQuotedSecret = new Regex(
+        @"(?i)\b(?<prefix>(?:auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|client[_-]?secret|authorization|secret|token)'?\s*[:=]\s*')(?<value>[^'\r\n]+)(?<suffix>')",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex KeyValueEscapedQuotedSecret = new Regex(
+        @"(?i)\b(?<prefix>(?:auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|client[_-]?secret|authorization|secret|token)(?:\\"")?\s*[:=]\s*@?\\"")(?<value>(?:\\[^""\r\n]|[^""\\\r\n])+)(?<suffix>\\"")",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex KeyValueUnquotedSecret = new Regex(
+        @"(?i)\b(?<key>auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|api[_-]?key|apikey|password|passwd)\b(?<sep>\s*(?::(?!:)|=(?!=))\s*)(?<value>[^\s,&;'""()\[\]{}<>\\]+)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BearerSecret = new Regex(
+        @"(?i)\bBearer\s+(?:[A-Za-z0-9._~+/=-]{8,}|(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{4,})",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly Regex Url = new Regex(
-        @"https?://[^\s""']+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        @"https?://[^\s""'<>]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex JsonEscapedUncPath = new Regex(
+        @"\\\\\\\\[^\\/:*?""<>|\r\n]+(?:\\\\[^\\/:*?""<>|\r\n]+)+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex JsonEscapedWindowsPath = new Regex(
+        @"\b[A-Za-z]:(?:\\\\[^\\/:*?""<>|\r\n]+)+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex WindowsPath = new Regex(
         @"[A-Za-z]:\\(?:[^\\/:*?""<>|\r\n]+\\)*[^\\/:*?""<>|\r\n]*",
         RegexOptions.Compiled);
+
+    private static readonly Regex WindowsForwardPath = new Regex(
+        @"\b[A-Za-z]:/(?:[^\\/:*?""<>|\r\n]+/)*[^\\/:*?""<>|\r\n]+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex UncPath = new Regex(
         @"\\\\[^\\/:*?""<>|\r\n]+\\(?:[^\\/:*?""<>|\r\n]+\\)*[^\\/:*?""<>|\r\n]*",
@@ -43,11 +79,24 @@ public static class BakeRedactor
             return source;
         }
 
-        return SecretMasker.Mask(AssignmentSecret.Replace(source, match =>
+        var result = AssignmentSecret.Replace(source, match =>
         {
             var key = match.Groups[1].Value;
             return key + " = \"<secret>\"";
-        }));
+        });
+        result = SkSecret.Replace(result, "<secret>");
+        return SecretMasker.Mask(result);
+    }
+
+    private static string RedactCredentialsWithoutLongTokens(string source)
+    {
+        var result = SkSecret.Replace(source, "<secret>");
+        result = KeyValueDoubleQuotedSecret.Replace(result, "${prefix}***${suffix}");
+        result = KeyValueSingleQuotedSecret.Replace(result, "${prefix}***${suffix}");
+        result = KeyValueEscapedQuotedSecret.Replace(result, "${prefix}***${suffix}");
+        result = KeyValueUnquotedSecret.Replace(result, "${key}${sep}***");
+        result = BearerSecret.Replace(result, "Bearer ***");
+        return result;
     }
 
     /// <summary>
@@ -55,15 +104,20 @@ public static class BakeRedactor
     /// masking + URLs + local paths + Inventor file names. With
     /// <paramref name="redactResultFields"/> the value of any "result" JSON field is
     /// replaced too (send_code output may echo secrets read inside the session).
+    /// Pass <paramref name="maskLongTokens"/> = <c>false</c> when structured identifiers
+    /// such as <c>script:&lt;sha1&gt;</c> or 24+ character tool/type names must remain intact.
     /// </summary>
-    public static string RedactForBake(string? input, bool redactResultFields = false)
+    public static string RedactForBake(string? input, bool redactResultFields = false, bool maskLongTokens = true)
     {
         if (string.IsNullOrEmpty(input)) return input!;
 
-        var result = RedactSource(input);
+        var result = maskLongTokens ? RedactSource(input) : RedactCredentialsWithoutLongTokens(input);
         result = Url.Replace(result, "<url>");
+        result = JsonEscapedUncPath.Replace(result, "<path>");
+        result = JsonEscapedWindowsPath.Replace(result, "<path>");
         result = UncPath.Replace(result, "<path>");
         result = WindowsPath.Replace(result, "<path>");
+        result = WindowsForwardPath.Replace(result, "<path>");
         result = InventorFile.Replace(result, "<inventor_file>");
         if (redactResultFields)
             result = JsonResultField.Replace(result, "\"result\": \"<redacted>\"");
