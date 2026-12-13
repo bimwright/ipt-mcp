@@ -183,6 +183,7 @@ public sealed class RegistrationCountTests
         Assert.Contains(typeof(ILogicTools), types);
         Assert.Equal(12, types.Length);
         Assert.Equal(40, names.Length);
+        Assert.Contains($"({names.Length} tools)", Program.HelpText());
         Assert.Contains("inventor_find_view_geometry", names);
 
         // Dropped: every write/export/code/toolbaker_write owner.

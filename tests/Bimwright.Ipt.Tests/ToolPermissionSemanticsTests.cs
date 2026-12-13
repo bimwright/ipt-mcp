@@ -75,6 +75,19 @@ public sealed class ToolPermissionSemanticsTests
             "Write tools with destructiveHint=false that were not reviewed under Q5: " + string.Join(", ", unreviewed));
     }
 
+    [Theory]
+    [InlineData("inventor_save_code_module")]
+    [InlineData("inventor_delete_code_module")]
+    public void Code_module_write_tools_are_destructive_and_non_idempotent(string name)
+    {
+        var tool = Assert.Single(RegisteredTools(), t => t.ProtocolTool.Name == name).ProtocolTool;
+        Assert.NotNull(tool.Annotations);
+        Assert.False(tool.Annotations!.ReadOnlyHint, name);
+        Assert.True(tool.Annotations.DestructiveHint, name);
+        Assert.False(tool.Annotations.IdempotentHint, name);
+        Assert.False(tool.Annotations.OpenWorldHint, name);
+    }
+
     private static IReadOnlyList<McpServerTool> RegisteredTools()
     {
         var config = new InventorMcpConfig { EnableSendCode = true, EnableToolBaker = true, Toolsets = { "all" } };

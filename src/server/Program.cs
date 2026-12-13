@@ -177,9 +177,11 @@ internal static partial class Program
         return mcp;
     }
 
-    internal static void PrintHelp()
+    internal static void PrintHelp() => Console.WriteLine(HelpText());
+
+    internal static string HelpText()
     {
-        var usage = string.Join("\n", new[]
+        return string.Join("\n", new[]
         {
             "ipt-mcp — Inventor MCP server (bimwright)",
             "",
@@ -194,7 +196,7 @@ internal static partial class Program
             "Tool exposure (progressive disclosure):",
             "  --toolsets <csv>        Comma list of toolsets to enable. 'all' exposes every",
             "                          known toolset.",
-            "  --read-only             Register only tools annotated read-only (39 tools).",
+            "  --read-only             Register only tools annotated read-only (40 tools).",
             "",
             "ToolBaker:",
             "  --disable-toolbaker     Disable ToolBaker tools (default ON).",
@@ -235,7 +237,6 @@ internal static partial class Program
             "  -h, --help              Show this help and exit.",
             "  BIMWRIGHT_KEEP_ALL_LOGS=1  Never delete logs, journals or reports automatically (env only).",
         });
-        Console.WriteLine(usage);
     }
 
     internal static IReadOnlyList<Type> ResolveToolTypesForRegistration(InventorMcpConfig cfg)

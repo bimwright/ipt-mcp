@@ -184,7 +184,7 @@ public sealed class CodeTools
                "and split long builds into smaller steps so a failure resends one step, not the whole script.";
     }
 
-    [McpServerTool(Name = "inventor_save_code_module", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_save_code_module", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
      Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Save (or replace) a reusable C# helper module for inventor_send_code: declarations only — static methods, classes/records, constants — no top-level statements. Credential-like source values are rejected before storage. It is policy-checked and dry-compiled in the running Inventor add-in before it is stored, so errors surface now with module:<name> line numbers. requires: other saved modules this one calls (loaded automatically, dependencies first). Returns the module hash and its function signatures. name: [a-z][a-z0-9_]*, max 64 KiB. " +
                  "To replace a module safely, list it first and pass its current hash as expected_hash: a different or missing module returns MODULE_CONFLICT and nothing is saved.")]
     public async Task<string> SaveCodeModule(string name, string code, string? description = null, string[]? requires = null,
@@ -286,7 +286,7 @@ public sealed class CodeTools
         return Task.FromResult(ToolResponse.Serialize(new JObject { ["count"] = arr.Count, ["modules"] = arr }));
     }
 
-    [McpServerTool(Name = "inventor_delete_code_module", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
+    [McpServerTool(Name = "inventor_delete_code_module", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
      Description("Deletes the stored module file; this has no Inventor undo. Delete a saved send_code helper module by name. Refused while another saved module lists it in requires. " +
                  "Pass the module's current hash from inventor_list_code_modules as expected_hash to delete only that version: a different or missing module returns MODULE_CONFLICT and nothing is deleted.")]
     public Task<string> DeleteCodeModule(string name,
