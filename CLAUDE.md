@@ -150,7 +150,7 @@ Inventor has **no `ExternalEvent`** (unlike Revit). The add-in marshals every co
 
 ### Commands / handlers
 - `IInventorCommand { string Name; bool IsReadOnly; InventorCommandResult Execute(InventorCommandContext, JObject); }`.
-- Wire command names are snake_case and unprefixed (`extrude`); the MCP tool name is `inventor_extrude`. The 3 meta tools and the server-side ToolBaker DB tools have NO wire command.
+- Wire command names are snake_case and unprefixed (`extrude`); the MCP tool name is `inventor_extrude`. The meta tools (targets, workflows, user skills), the code-module tools and the server-side ToolBaker DB tools have NO wire command.
 - Handlers cast `ctx.Application` to `Inventor.Application`. They NEVER call the ROT / `GetActiveObject`, and NEVER serialize API objects — always return DTOs (anonymous objects / `JObject`).
 - Registration: partial registrars (`InventorCommandRegistry.<Domain>.cs`), one file per workstream, so nobody edits a shared `Build()` list.
 - **Units:** the Inventor API uses internal **centimetres**. Every mm input → cm (`mm/10`); every length output → mm (`cm*10`). Centralized in `shared/Handlers/UnitConvert.cs`.
@@ -178,7 +178,9 @@ MCP prompts (`src/server/Prompts/InventorPrompts.cs`, rvt-mcp parity): `inventor
 Update notice (`src/shared/Update/UpdateCheck.cs` host-free + `Views/UpdateNoticeWindow.cs`, rvt-mcp parity): the add-in checks GitHub's latest stable release at most once a day (`update-check.json` in the data root; `BIMWRIGHT_DISABLE_UPDATE_CHECK=1` turns it off) and shows one unowned, non-activating card per Inventor session on the History UI thread, with a copyable agent prompt, the release page and "Skip this version".
 
 ## Error Codes (`InventorErrorCodes`)
-`NO_TARGET, TARGET_UNAVAILABLE, TARGET_BUSY, AMBIGUOUS_TARGET, TARGET_LOST, TARGET_REBIND_REQUIRED, INVALID_TARGET_SELECTOR, HOST_CRASHED, TARGET_UNCONFIRMED, DOCUMENT_UNCONFIRMED, DOCUMENT_CHANGED, PAIRING_REQUIRED, NO_DOCUMENT, WRONG_DOCUMENT_TYPE, INVALID_ARGUMENT, UNSUPPORTED_HOST, API_ERROR, TIMEOUT, HOST_BUSY, RESPONSE_TOO_LARGE, READ_ONLY, SEND_CODE_DISABLED, UNAUTHORIZED`.
+`NO_TARGET, CLIENT_SANDBOXED, TARGET_UNAVAILABLE, TARGET_BUSY, AMBIGUOUS_TARGET, TARGET_LOST, TARGET_REBIND_REQUIRED, INVALID_TARGET_SELECTOR, HOST_CRASHED, TARGET_UNCONFIRMED, DOCUMENT_UNCONFIRMED, DOCUMENT_CHANGED, PAIRING_REQUIRED, NO_DOCUMENT, WRONG_DOCUMENT_TYPE, INVALID_ARGUMENT, UNSUPPORTED_HOST, API_ERROR, TIMEOUT, HOST_BUSY, RESPONSE_TOO_LARGE, READ_ONLY, SEND_CODE_DISABLED, TOOL_DISABLED, TOOLBAKER_DISABLED, BATCH_ROLLED_BACK, BATCH_STEP_FAILED, MODULE_CONFLICT, CONFLICT, NOT_FOUND, LIMIT_EXCEEDED, UNAUTHORIZED`.
+
+`BATCH_ROLLED_BACK` / `BATCH_STEP_FAILED`: `inventor_batch_execute` with a failed step, rolled back (default) or with the successful steps kept (`continue_on_error=true`). `MODULE_CONFLICT`: a code module does not match `expected_hash`. `CONFLICT` / `NOT_FOUND` / `LIMIT_EXCEEDED`: user skill save over an existing skill without `overwrite`, delete of a missing skill, skill store full. `MODULE_CONFLICT`, `CONFLICT` and `LIMIT_EXCEEDED` change nothing.
 
 ## Decision Log
 - **C# server over TypeScript** — single language, direct API access patterns shared with rvt-mcp / nwd-mcp.
