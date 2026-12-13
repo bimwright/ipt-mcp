@@ -11,7 +11,7 @@ namespace Bimwright.Ipt.Shared.Contracts;
 /// JSON path (<c>features[2].extrude.distance</c>) before Inventor is touched. Lengths are mm.
 ///
 /// <code>
-/// { template?, save_as?, overwrite?, close_after?, material?, iproperties?: {"Part Number": "…" | "Set:Prop": "…"},
+/// { template?, save_as? (new file, never overwritten), overwrite? (false only), close_after?, material?, iproperties?: {"Part Number": "…" | "Set:Prop": "…"},
 ///   parameters?: [{name, expression, unit?}],
 ///   features: [
 ///     { sketch:  { name?, plane: "XY"|"XZ"|"YZ"|"&lt;work plane&gt;" | {origin_mm, x_axis, y_axis}, profile: shape | [shape…] } },
@@ -31,7 +31,6 @@ public sealed class PartRecipe
 
     public string? Template { get; private set; }
     public string? SaveAs { get; private set; }
-    public bool Overwrite { get; private set; }
     public bool CloseAfter { get; private set; }
     public string? Material { get; private set; }
     public List<(string Set, string Prop, string Value)> IProperties { get; } = new();
@@ -81,6 +80,20 @@ public sealed class PartRecipe
     public sealed class Rect : Shape { public double X1, Y1, X2, Y2; }
     public sealed class Circle : Shape { public double Cx, Cy, R; }
     public sealed class Polyline : Shape { public List<(double X, double Y, double Bulge)> Points { get; } = new(); }
+
+    /// <summary>
+    /// create_part never overwrites: its Save-As (save_document with a path) refuses an existing file. So
+    /// <c>overwrite:true</c> is refused before any work; <c>overwrite:false</c> or no overwrite is accepted.
+    /// </summary>
+    public const string NeverOverwrites =
+        "inventor_create_part never overwrites an existing file; give save_as the full path of a file that does not exist yet (ask the user for a new file name)";
+
+    private const string OverwriteTrueRefused = "true is refused: " + NeverOverwrites;
+
+    /// <summary>The refusal for <c>recipe.overwrite: true</c>, else null; the gateway checks it before anything is sent.</summary>
+    public static string? OverwriteRefusal(JToken? recipe)
+        => recipe is JObject r && r["overwrite"] is JValue { Type: JTokenType.Boolean } v && (bool)v
+            ? "recipe.overwrite: " + OverwriteTrueRefused : null;
 
     public static bool TryParse(JToken? token, out PartRecipe recipe, out string? error)
     {
@@ -132,7 +145,7 @@ public sealed class PartRecipe
         SaveAs = OptString(r, "save_as", "recipe");
         if (SaveAs != null && !SaveAs.EndsWith(".ipt", StringComparison.OrdinalIgnoreCase))
             throw new RecipeException("recipe.save_as", "must be a full path ending in .ipt");
-        Overwrite = OptBool(r, "overwrite", "recipe") ?? false;
+        if (OptBool(r, "overwrite", "recipe") == true) throw new RecipeException("recipe.overwrite", OverwriteTrueRefused);
         CloseAfter = OptBool(r, "close_after", "recipe") ?? false;
         if (CloseAfter && SaveAs is null) throw new RecipeException("recipe.close_after", "needs save_as (closing an unsaved part would discard it)");
         Material = OptString(r, "material", "recipe");

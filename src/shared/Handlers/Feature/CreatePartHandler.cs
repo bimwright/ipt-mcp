@@ -39,8 +39,8 @@ public sealed class CreatePartHandler : HandlerBase, IInventorCommand
                 ?? ExportPathPolicy.TryRejectExtension(recipe.SaveAs, "recipe.save_as", ".ipt");
             if (savePathError != null)
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, savePathError);
-            if (System.IO.File.Exists(recipe.SaveAs) && !recipe.Overwrite)
-                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"recipe.save_as: '{recipe.SaveAs}' already exists; set overwrite:true to replace it");
+            if (System.IO.File.Exists(recipe.SaveAs))
+                return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, $"recipe.save_as: '{recipe.SaveAs}' already exists; {PartRecipe.NeverOverwrites}");
         }
         if (dryRun)
             return Ok(ctx, new JObject { ["dry_run"] = true, ["valid"] = true, ["steps"] = recipe.Plan() });
