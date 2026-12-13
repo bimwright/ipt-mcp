@@ -3,7 +3,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 {
     /// <summary>
     /// Toast glass appearance preferences (<c>toastOpacityPercent</c>, <c>toastTheme</c>): pure validation shared by
-    /// the config file, the Status dialog and the card. Same values as rvt-mcp.
+    /// the config file, the Status dialog, the card and the Reports window. Same values as rvt-mcp.
     /// </summary>
     public static class PreferenceValues
     {
@@ -11,10 +11,9 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         public const int MinToastOpacityPercent = 70;
         public const int MaxToastOpacityPercent = 100;
         public const int ToastOpacityStepPercent = 2;
-        public const string ToastThemeAuto = "auto";
         public const string ToastThemeLight = "light";
         public const string ToastThemeDark = "dark";
-        public const string DefaultToastTheme = ToastThemeAuto;
+        public const string DefaultToastTheme = ToastThemeLight;
 
         /// <summary>Clamps to 70..100 and snaps to the 2% step; null means the default.</summary>
         public static int ToastOpacityPercent(int? percent)
@@ -31,7 +30,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             return snapped > MaxToastOpacityPercent ? MaxToastOpacityPercent : snapped;
         }
 
-        /// <summary>"auto", "light" or "dark" (case-insensitive); anything else means "auto".</summary>
+        /// <summary>"light" or "dark" (case-insensitive); legacy "auto", empty and unknown values mean "light".</summary>
         public static string ToastTheme(string value)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -39,24 +38,17 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             var normalized = value.Trim().ToLowerInvariant();
             switch (normalized)
             {
-                case ToastThemeLight:
                 case ToastThemeDark:
-                case ToastThemeAuto:
-                    return normalized;
+                    return ToastThemeDark;
+                case ToastThemeLight:
                 default:
+                    // Legacy "auto" and unknown values fall back cleanly to Light (Q11-Toast).
                     return DefaultToastTheme;
             }
         }
 
-        /// <summary>Dark glass for "dark"; light for "light"; "auto" follows the Inventor UI theme.</summary>
-        public static bool ResolveToastDark(string preference, bool hostDark)
-        {
-            switch (ToastTheme(preference))
-            {
-                case ToastThemeDark: return true;
-                case ToastThemeLight: return false;
-                default: return hostDark;
-            }
-        }
+        /// <summary>Dark glass only for "dark"; everything else is light. The host theme is never read.</summary>
+        public static bool ResolveToastDark(string preference) =>
+            string.Equals(ToastTheme(preference), ToastThemeDark, System.StringComparison.Ordinal);
     }
 }

@@ -8,8 +8,9 @@ using Bimwright.Ipt.Shared.Views.Toast;
 namespace Bimwright.Ipt.Shared.Plugin;
 
 /// <summary>
-/// Glass appearance for the Status dialog (rvt-mcp #129 parity): the theme is applied and saved on change; the
-/// opacity previews live while the slider moves and is saved on release.
+/// Glass appearance for the Status dialog (rvt-mcp parity): the theme (Light or Dark, shared by the toast and the
+/// Reports window) is applied and saved on change; the opacity previews live while the slider moves and is saved on
+/// release.
 /// </summary>
 internal sealed record ToastAppearanceControls(
     Func<string> ReadTheme,
@@ -160,9 +161,10 @@ internal sealed class ToastPositionForm : Form
 
     private Action? _commitOpacity;
 
+    // Light (default) and Dark only: Inventor's UI theme is not followed (Q11-Toast).
     private static readonly string[] Themes =
     {
-        PreferenceValues.ToastThemeAuto, PreferenceValues.ToastThemeLight, PreferenceValues.ToastThemeDark,
+        PreferenceValues.ToastThemeLight, PreferenceValues.ToastThemeDark,
     };
 
     private void AddAppearance(FlowLayoutPanel panel, ToastAppearanceControls appearance)

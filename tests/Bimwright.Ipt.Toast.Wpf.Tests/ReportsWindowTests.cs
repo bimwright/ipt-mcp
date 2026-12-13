@@ -167,4 +167,98 @@ public sealed class ReportsWindowTests : IDisposable
         }
         finally { host.Shutdown(); }   // a second call is a no-op
     }
+
+    private static Color ColorOf(Brush brush) => ((SolidColorBrush)brush).Color;
+
+    // Q11-Toast: one toastTheme preference themes the Reports window too, live, without losing the reader's place.
+    [Fact]
+    public void Theme_switches_live_between_light_and_dark_and_keeps_the_selection()
+        => Sta.Run(() =>
+        {
+            Save("20261210T080000000Z", Older, "older", "failed", 2);
+            Save("20261210T090000000Z", Newer, "newer", "completed", 0);
+            var runtime = new IptReportsRuntime(_dir, Dispatcher.CurrentDispatcher, Status,
+                new ActiveDocumentIdentity { Token = "Bracket.ipt", Title = "Bracket.ipt" });
+            var vm = new ReportsViewModel(runtime, new NoReportNavigation(), DisplayMode.Wide);
+            var window = new ReportsWindow(vm, new ReportsWindowState(), _ => { }, new ReportsScreen(() => IntPtr.Zero));
+            try
+            {
+                window.Show();
+                vm.ShowReport(Older);
+                Assert.True(Sta.PumpUntil(() => vm.SelectedReport?.ReportId == Older, 5000));
+                Assert.False(window.IsDarkTheme);                                  // Light is the default
+                Assert.Equal(Colors.White, ColorOf(window.Background));
+                Assert.Same(ReportsStyles.DictionaryFor(ReportsPalette.Light), window.Resources.MergedDictionaries.Single());
+
+                window.SetDarkTheme(true);
+                Sta.Pump(100);
+                Assert.True(window.IsDarkTheme);
+                Assert.Equal(ReportsPalette.Dark.Surface.Color, ColorOf(window.Background));
+                Assert.Same(ReportsStyles.DictionaryFor(ReportsPalette.Dark), window.Resources.MergedDictionaries.Single());
+                var wide = Assert.IsType<ReportsWideView>(window.View);
+                Assert.Equal(ReportsPalette.Dark.Text.Color, ColorOf(wide.Body.Foreground));
+                Assert.Equal(ReportsPalette.Dark.Text.Color, ColorOf(wide.SummaryText.Foreground));
+                var brand = window.TitleText.Inlines.OfType<Run>().Take(2).Select(r => ColorOf(r.Foreground)).ToArray();
+                Assert.Equal(new[] { ReportsPalette.Dark.BrandBim.Color, ReportsPalette.Dark.BrandWright.Color }, brand);
+                Assert.Equal(ReportsPalette.Dark.Status(ReportStatusTone.Neutral).Background.Color, ColorOf(window.StatusBar.Background));
+                Assert.Equal(Older, vm.SelectedReport?.ReportId);                  // the reader's selection is kept
+
+                window.SetDarkTheme(true);                                         // the same theme again changes nothing
+                Assert.Same(wide, window.View);
+
+                vm.Mode = DisplayMode.Compact;                                     // a mode switch keeps the theme
+                Assert.True(Sta.PumpUntil(() => window.View is ReportsCompactView, 5000));
+                var compact = (ReportsCompactView)window.View;
+                Assert.Equal(ReportsPalette.Dark.Feed.Color, ColorOf(compact.Feed.Background));
+
+                window.SetDarkTheme(false);
+                Sta.Pump(100);
+                Assert.False(window.IsDarkTheme);
+                Assert.Equal(Colors.White, ColorOf(window.Background));
+                Assert.Equal(ReportsPalette.Light.Feed.Color, ColorOf(((ReportsCompactView)window.View).Feed.Background));
+                Assert.Equal(Older, vm.SelectedReport?.ReportId);
+            }
+            finally
+            {
+                window.CloseForShutdown();
+                vm.Dispose();
+                runtime.Dispose();
+            }
+        });
+
+    // Q11-Toast: the module opens the window in the saved theme and applies a later change from the Status dialog live;
+    // a legacy "auto" reads as Light.
+    [Fact]
+    public void The_module_opens_in_the_saved_theme_and_rethemes_an_open_window_live()
+    {
+        Save("20261210T080000000Z", Older, "older", "completed", 1);
+        var config = Path.Combine(_dir, ToastConfigStore.FileName);
+        Assert.True(ToastConfigStore.SaveTheme(config, "dark"));
+        var host = new HistoryHost();
+        try
+        {
+            var module = new IptReportsModule(host, _dir, config, () => IntPtr.Zero, Status);
+            var dispatcher = Field<Dispatcher>(host, "_dispatcher");
+            var windows = Field<Dictionary<string, Window>>(host, "_windows");
+            bool? Dark() => dispatcher.Invoke(() => windows.TryGetValue("reports", out var w) ? ((ReportsWindow)w).IsDarkTheme : (bool?)null);
+            bool Eventually(Func<bool> condition)
+            {
+                for (var i = 0; i < 100 && !condition(); i++) Thread.Sleep(50);
+                return condition();
+            }
+
+            module.SetTheme("light");                                          // no window yet: only remembered
+            module.SetTheme("dark");
+            module.ShowOrFocus(Older);
+            Assert.True(Eventually(() => Dark() == true));
+
+            module.SetTheme("light");
+            Assert.True(Eventually(() => Dark() == false));
+            module.SetTheme("dark");
+            Assert.True(Eventually(() => Dark() == true));
+            module.SetTheme("auto");                                           // legacy value: Light
+            Assert.True(Eventually(() => Dark() == false));
+        }
+        finally { host.Shutdown(); }
+    }
 }

@@ -277,14 +277,15 @@ public sealed class ToastActivityTests
         Assert.False(card.RecentEntries[0].IsReport);
     }
 
+    // Q11-Toast: a report no longer holds the card 30 s past the idle setting.
     [Fact]
-    public void A_card_holding_a_report_stays_thirty_seconds_longer_than_the_idle_setting()
+    public void A_card_holding_a_report_closes_after_the_normal_idle_setting()
     {
         var clock = new Clock();
         var activity = clock.Activity();
         activity.Record(TaskReport("completed"), true);
         activity.TakeRender();
-        clock.Advance(ActivityAggregator.DefaultIdleSeconds + ActivityAggregator.ReportExtraSeconds - 1);
+        clock.Advance(ActivityAggregator.DefaultIdleSeconds - 1);
         Assert.False(activity.Tick(true));
         Assert.Equal(ActivityCardPhase.Visible, activity.TakeRender().Phase);
         clock.Advance(1);

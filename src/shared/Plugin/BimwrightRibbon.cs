@@ -216,8 +216,18 @@ internal sealed class BimwrightRibbon
         catch { }
     }
 
-    private void OnStatus(InvApi.NameValueMap context)
+    private void OnStatus(InvApi.NameValueMap context) => ShowStatus();
+
+    private bool _statusOpen;
+
+    /// <summary>
+    /// Inventor STA only: the Status dialog, from the ribbon button or the toast's Settings gear (posted to the STA).
+    /// A second request while it is open does nothing: the dialog's modal loop also runs posted STA work.
+    /// </summary>
+    public void ShowStatus()
     {
+        if (_statusOpen) return;
+        _statusOpen = true;
         try
         {
             using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
@@ -225,6 +235,7 @@ internal sealed class BimwrightRibbon
             dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
         }
         catch { }
+        finally { _statusOpen = false; }
     }
 
     /// <summary>"History (N)" — the live session call count, like rvt-mcp's ribbon label.

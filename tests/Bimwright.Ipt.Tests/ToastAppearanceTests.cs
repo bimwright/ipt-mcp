@@ -3,7 +3,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Tests;
 
-/// <summary>Glass opacity and theme preferences (rvt-mcp #129 parity): validation, config keys and the Inventor theme.</summary>
+/// <summary>Glass opacity and theme preferences (rvt-mcp parity): validation and config keys. Q11-Toast: Light or Dark only.</summary>
 public sealed class ToastAppearanceTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("ipt-toast-appearance-").FullName;
@@ -21,37 +21,34 @@ public sealed class ToastAppearanceTests : IDisposable
     public void Opacity_is_clamped_to_70_100_and_snapped_to_two_percent(int? percent, int expected)
         => Assert.Equal(expected, PreferenceValues.ToastOpacityPercent(percent));
 
+    // Q11-Toast: "auto" is gone; legacy "auto", empty and unknown values read as Light without an error.
     [Theory]
-    [InlineData("auto", "auto")]
     [InlineData(" Dark ", "dark")]
     [InlineData("LIGHT", "light")]
-    [InlineData("system", "auto")]
-    [InlineData(null, "auto")]
-    public void Theme_accepts_auto_light_dark_and_defaults_to_auto(string? value, string expected)
+    [InlineData("auto", "light")]
+    [InlineData("AUTO", "light")]
+    [InlineData("system", "light")]
+    [InlineData("", "light")]
+    [InlineData(null, "light")]
+    public void Theme_accepts_light_and_dark_and_reads_anything_else_as_light(string? value, string expected)
         => Assert.Equal(expected, PreferenceValues.ToastTheme(value!));
 
     [Theory]
-    [InlineData("auto", true, true)]
-    [InlineData("auto", false, false)]
-    [InlineData("dark", false, true)]
-    [InlineData("light", true, false)]
-    public void Auto_follows_the_inventor_theme_and_a_pinned_theme_wins(string theme, bool inventorDark, bool expected)
-        => Assert.Equal(expected, PreferenceValues.ResolveToastDark(theme, inventorDark));
-
-    [Theory]
-    [InlineData("DarkTheme", true)]
-    [InlineData("LightTheme", false)]
-    [InlineData("", false)]
+    [InlineData("dark", true)]
+    [InlineData(" DARK ", true)]
+    [InlineData("light", false)]
+    [InlineData("auto", false)]
+    [InlineData("neon", false)]
     [InlineData(null, false)]
-    public void Inventor_theme_name_maps_to_dark_glass(string? name, bool dark)
-        => Assert.Equal(dark, InventorThemeName.IsDark(name));
+    public void Only_the_dark_preference_resolves_to_dark_glass(string? theme, bool expected)
+        => Assert.Equal(expected, PreferenceValues.ResolveToastDark(theme!));
 
     [Fact]
     public void Opacity_and_theme_round_trip_with_the_rvt_keys_and_keep_other_preferences()
     {
         File.WriteAllText(ConfigPath, "{\"enableToast\":false,\"other\":42}");
         Assert.Equal(PreferenceValues.DefaultToastOpacityPercent, ToastConfigStore.LoadOpacity(ConfigPath));
-        Assert.Equal("auto", ToastConfigStore.LoadTheme(ConfigPath));
+        Assert.Equal("light", ToastConfigStore.LoadTheme(ConfigPath));
         Assert.True(ToastConfigStore.SaveOpacity(ConfigPath, 91));
         Assert.True(ToastConfigStore.SaveTheme(ConfigPath, "Dark"));
         Assert.Equal(92, ToastConfigStore.LoadOpacity(ConfigPath));
@@ -66,12 +63,13 @@ public sealed class ToastAppearanceTests : IDisposable
     [Theory]
     [InlineData("{\"toastOpacity\":\"90\",\"toastTheme\":7}")]
     [InlineData("{\"toastOpacity\":12.5,\"toastTheme\":\"neon\"}")]
+    [InlineData("{\"toastTheme\":\"auto\"}")]   // a legacy saved "auto" (Q11-Toast)
     [InlineData("broken json")]
     public void Unusable_values_use_the_defaults_without_clobbering_the_file(string text)
     {
         File.WriteAllText(ConfigPath, text);
         Assert.Equal(80, ToastConfigStore.LoadOpacity(ConfigPath));
-        Assert.Equal("auto", ToastConfigStore.LoadTheme(ConfigPath));
+        Assert.Equal("light", ToastConfigStore.LoadTheme(ConfigPath));
         if (text == "broken json")
         {
             Assert.False(ToastConfigStore.SaveTheme(ConfigPath, "dark"));

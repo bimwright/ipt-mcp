@@ -21,6 +21,7 @@ internal sealed class ToastNotifier : IDisposable
     private volatile int _idleSeconds;
     private readonly string _identity;
     private readonly Action<string> _openReport;
+    private readonly Action? _openSettings;
     private readonly object _positionSaveGate = new();
     private int _positionSaveGeneration;
     private volatile int _glassOpacity = PreferenceValues.DefaultToastOpacityPercent;
@@ -81,7 +82,7 @@ internal sealed class ToastNotifier : IDisposable
             ShowPreview(() => new ActivityStatusText(L.T("settings.toast.opacity"), _glassOpacity + "%"));
     }
 
-    /// <summary>"auto" (follow Inventor), "light" or "dark".</summary>
+    /// <summary>"light" (default) or "dark"; legacy "auto" reads as "light".</summary>
     public string ToastTheme => _toastTheme;
 
     /// <summary>Applies the glass theme now; <paramref name="showPreview"/> as for <see cref="SetGlassOpacity"/>.</summary>
@@ -121,14 +122,20 @@ internal sealed class ToastNotifier : IDisposable
     private volatile InventorUiSnapshot _ui = InventorUiSnapshot.Empty;
     private string? _pendingConnection;
 
+    /// <param name="openSettings">
+    /// The expanded card's Settings gear (toast thread): the host opens the Status dialog the way the ribbon
+    /// Status button does. Null hides the gear.
+    /// </param>
     public ToastNotifier(bool enabled, string identity, Action<string> openReport,
-        int idleSeconds = ToastConfigStore.DefaultIdleSeconds, string? configPath = null)
+        int idleSeconds = ToastConfigStore.DefaultIdleSeconds, string? configPath = null,
+        Action? openSettings = null)
     {
         _idleSeconds = ToastConfigStore.NormalizeIdleSeconds(idleSeconds);
         _activity = new ActivityAggregator(() => _idleSeconds);
         _enabled = enabled;
         _identity = identity;
         _openReport = openReport;
+        _openSettings = openSettings;
         _configPath = configPath;
     }
 
@@ -293,7 +300,8 @@ internal sealed class ToastNotifier : IDisposable
         _host = new ToastHost(_ui, _activity, _identity, _openReport, _showBranding,
             agentName: _agentName,
             isPaused: _configPath == null ? null : () => ToastSnooze.IsActive(_configPath),
-            setPaused: _configPath == null ? null : SetPausedFromCard);
+            setPaused: _configPath == null ? null : SetPausedFromCard,
+            openSettings: _openSettings);
         _host.SetPosition(_position, SetPositionFromCard);
         _host.SetGlassOpacity(_glassOpacity);
         _host.SetToastTheme(_toastTheme);

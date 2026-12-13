@@ -19,6 +19,7 @@ internal sealed class ToastHost
     private readonly ActivityAggregator _activity;
     private readonly string _identity;
     private readonly Action<string> _openReport;
+    private readonly Action? _openSettings;
     private readonly Func<InventorUiSnapshot, bool> _usable;
     private readonly Func<bool>? _motion;
     private readonly Func<bool>? _isPaused;
@@ -37,12 +38,13 @@ internal sealed class ToastHost
     public ToastHost(InventorUiSnapshot ui, ActivityAggregator activity, string identity,
         Action<string> openReport, bool showBranding = false, Func<InventorUiSnapshot, bool>? usable = null,
         Func<bool>? motion = null, string? agentName = null,
-        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null)
+        Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null, Action? openSettings = null)
     {
         _ui = ui;
         _activity = activity;
         _identity = identity;
         _openReport = openReport;
+        _openSettings = openSettings;
         _showBranding = showBranding;
         _usable = usable ?? FrameUsable;
         _motion = motion;
@@ -69,7 +71,8 @@ internal sealed class ToastHost
                     isPaused: _isPaused,
                     setPaused: _setPaused,
                     glassOpacity: () => _glassOpacity,
-                    darkTheme: IsDarkGlass);
+                    darkTheme: IsDarkGlass,
+                    onOpenSettings: _openSettings == null ? null : OnOpenSettings);
                 _track = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
                     { Interval = TimeSpan.FromMilliseconds(100) };
                 _track.Tick += (_, _) => Track();
@@ -119,7 +122,7 @@ internal sealed class ToastHost
         Post(() => _manager?.ApplyGlassOpacity());
     }
 
-    /// <summary>"auto" (follows the Inventor theme in the latest snapshot), "light" or "dark".</summary>
+    /// <summary>"light" (default) or "dark"; legacy "auto" reads as "light".</summary>
     public string ToastTheme => _toastTheme;
 
     public void SetToastTheme(string theme)
@@ -128,8 +131,8 @@ internal sealed class ToastHost
         Post(() => _manager?.ApplyDarkTheme());
     }
 
-    // The Inventor theme comes from the STA snapshot; this thread never calls Inventor COM.
-    private bool IsDarkGlass() => PreferenceValues.ResolveToastDark(_toastTheme, _ui.IsDarkTheme);
+    // The preference alone decides the glass; Inventor's UI theme is never read (Q11-Toast).
+    private bool IsDarkGlass() => PreferenceValues.ResolveToastDark(_toastTheme);
     public void SetShowBranding(bool show)
     {
         _showBranding = show;
@@ -205,6 +208,12 @@ internal sealed class ToastHost
     private void OnOpenReport(string reportId)
     {
         try { _openReport(reportId); } catch { }
+    }
+
+    /// <summary>The expanded card's Settings gear was clicked; the host opens the Status dialog. The card stays open.</summary>
+    private void OnOpenSettings()
+    {
+        try { _openSettings?.Invoke(); } catch { }
     }
 
     private void CloseWindow()

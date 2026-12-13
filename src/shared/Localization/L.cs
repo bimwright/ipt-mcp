@@ -24,11 +24,13 @@ namespace Bimwright.Ipt.Shared.Localization
             ["toast.activity.report"] = "Report",
             ["toast.activity.filter"] = "Show only these calls. Click again to show all.",
             ["toast.activity.open_report"] = "Click to open the report",
+            // Footer gear of the expanded card: it opens the Status dialog, where the toast settings live.
+            ["ribbon.settings.text"] = "Status",
+            ["settings.tab.toast"] = "Toast",
             ["settings.toast.opacity"] = "Glass opacity",
             ["settings.toast.opacity.help"] = "Adjusts the frosted glass background while keeping text crisp. Previews live on the card and saves on release.",
             ["settings.toast.theme"] = "Appearance",
-            ["settings.toast.theme.help"] = "Follows Inventor's theme by default, or pins dark or light glass. Previews live on the card and saves immediately.",
-            ["settings.toast.theme.auto"] = "Auto (follow Inventor)",
+            ["settings.toast.theme.help"] = "Uses Sculpted Light glass by default, or Dark Smoked glass. Applies to both the toast and the Reports window, previews live, and saves immediately.",
             ["settings.toast.theme.light"] = "Light",
             ["settings.toast.theme.dark"] = "Dark",
             // Reports window (shared with dwg-mcp and rvt-mcp; wording for Inventor documents).
@@ -123,6 +125,7 @@ namespace Bimwright.Ipt.Shared.Localization
             ["toast.activity.latest"] = "Latest",
             ["toast.activity.counts.tooltip"] = "Success / failed / images",
             ["toast.activity.recent"] = "Activity · {count:n} calls",
+            ["toast.activity.recent.one"] = "Activity · 1 call",
             ["toast.generic.fields"] = "Fields: {count:n}",
             ["toast.survey.partial"] = "Survey: coverage incomplete",
             ["toast.survey.complete"] = "Survey: supported checks complete",

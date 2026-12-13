@@ -23,6 +23,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
     internal sealed class ReportsWideView : Grid, IDisposable
     {
         private readonly ReportsViewModel _vm;
+        private readonly ReportsPalette _palette;
         private readonly ToggleButton _activeFilter, _allFilter;
         private readonly ListBox _list;
         private readonly TextBlock _empty, _selectHint, _summary;
@@ -36,9 +37,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private bool _disposed;
         private bool _readingCaptured;
 
-        public ReportsWideView(ReportsViewModel viewModel)
+        public ReportsWideView(ReportsViewModel viewModel, ReportsPalette palette = null)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+            _palette = palette ?? ReportsPalette.Light;
+            var dict = ReportsStyles.DictionaryFor(_palette);
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -49,24 +52,26 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             segments.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             segments.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             segments.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var divider = new Border { Width = 1, Background = ReportsStyles.BorderBrush };
+            var divider = new Border { Width = 1, Background = _palette.BorderBrush };
             SetColumn(divider, 1);
             SetColumn(_allFilter, 2);
             segments.Children.Add(_activeFilter);
             segments.Children.Add(divider);
             segments.Children.Add(_allFilter);
-            var segmented = new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Background = ReportsStyles.Surface, Child = segments };
+            var segmented = new Border { BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Background = _palette.Surface, Child = segments };
             AutomationProperties.SetName(segmented, L.T("reports.filter.label"));
-            var filterBar = new Border { Padding = new Thickness(8), BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(0, 0, 0, 1),
+            var filterBar = new Border { Padding = new Thickness(8), BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(0, 0, 0, 1),
                 Child = segmented };
             DockPanel.SetDock(filterBar, Dock.Top);
 
+            var rowFactory = new FrameworkElementFactory(typeof(ReportListRow));
+            rowFactory.SetValue(ReportListRow.PaletteProperty, _palette);
             _list = new ListBox
             {
                 ItemsSource = _vm.Reports, BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent,
-                ItemContainerStyle = (Style)ReportsStyles.Dictionary[ReportsStyles.ListItemKey],
-                ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(ReportListRow)) },
+                ItemContainerStyle = (Style)dict[ReportsStyles.ListItemKey],
+                ItemTemplate = new DataTemplate { VisualTree = rowFactory },
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
             ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
@@ -76,21 +81,21 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _list.Padding = new Thickness(0, 0, 0, 6);
             AutomationProperties.SetName(_list, L.T("reports.list.label"));
             _list.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(ReportsViewModel.SelectedReport)) { Source = _vm, Mode = BindingMode.TwoWay });
-            _empty = EmptyText();
+            _empty = EmptyText(_palette);
             var listArea = new Grid();
             listArea.Children.Add(ReportsScrolling.Smooth(_list, 0.5));
             listArea.Children.Add(_empty);
-            var side = new DockPanel { Background = ReportsStyles.Side };
+            var side = new DockPanel { Background = _palette.Side };
             side.Children.Add(filterBar);
             side.Children.Add(listArea);
-            Children.Add(new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
+            Children.Add(new Border { BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
 
             // Right column: a two-line header (summary with Copy / Delete, then meta), then the body in one scroll region.
             _summary = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
-                LineHeight = 19, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 38, Foreground = ReportsStyles.Text,
+                LineHeight = 19, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 38, Foreground = _palette.Text,
                 VerticalAlignment = VerticalAlignment.Center };
             _meta = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-            _copy = ReportsStyles.CopyButton(_vm);
+            _copy = ReportsStyles.CopyButton(_vm, _palette);
             _delete = ReportsStyles.DeleteButton(_vm.DeleteCommand);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, -2, 0, 0) };
             buttons.Children.Add(_copy);
@@ -102,23 +107,23 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             var headerStack = new StackPanel();
             headerStack.Children.Add(titleRow);
             headerStack.Children.Add(_meta);
-            var header = new Border { Padding = new Thickness(16, 10, 16, 8), BorderBrush = ReportsStyles.BorderBrush,
+            var header = new Border { Padding = new Thickness(16, 10, 16, 8), Background = _palette.Header, BorderBrush = _palette.BorderBrush,
                 BorderThickness = new Thickness(0, 0, 0, 1), Child = headerStack };
             DockPanel.SetDock(header, Dock.Top);
 
-            _body = new ReportBodyView();
+            _body = new ReportBodyView(_palette);
             var scrolled = new StackPanel();
             scrolled.Children.Add(_body);
             // The bar always keeps its thin overlay track: with Auto, going from a report that fits to one that does not
             // narrows the content and lays a long body out several times (one 32 KiB select went from 1 to 4 body measures).
             _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Visible, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Padding = new Thickness(16, 10, 16, 14), Content = scrolled, Focusable = false };
-            _detail = new DockPanel();
+            _detail = new DockPanel { Background = _palette.Surface };
             _detail.Children.Add(header);
             _detail.Children.Add(ReportsScrolling.Smooth(_scroll, 0.26));
-            _selectHint = new TextBlock { Text = L.T("reports.detail.selectHint"), Margin = new Thickness(16, 24, 16, 16), Foreground = ReportsStyles.TextSecondary,
+            _selectHint = new TextBlock { Text = L.T("reports.detail.selectHint"), Margin = new Thickness(16, 24, 16, 16), Foreground = _palette.TextSecondary,
                 TextWrapping = TextWrapping.Wrap };
-            var main = new Grid();
+            var main = new Grid { Background = _palette.Surface };
             main.Children.Add(_detail);
             main.Children.Add(_selectHint);
             SetColumn(main, 1);
@@ -170,14 +175,14 @@ namespace Bimwright.Ipt.Shared.Reports.Views
 
         private ToggleButton FilterButton(string text, ReportFilter filter)
         {
-            var button = new ToggleButton { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.FilterButtonKey], Content = text };
+            var button = new ToggleButton { Style = (Style)ReportsStyles.DictionaryFor(_palette)[ReportsStyles.FilterButtonKey], Content = text };
             button.Click += (s, e) => { _vm.Filter = filter; SyncFilter(); };
             return button;
         }
 
-        private static TextBlock EmptyText() => new TextBlock
+        private static TextBlock EmptyText(ReportsPalette palette) => new TextBlock
         {
-            Margin = new Thickness(16, 24, 16, 16), Foreground = ReportsStyles.TextSecondary, TextWrapping = TextWrapping.Wrap, FontSize = 12.5
+            Margin = new Thickness(16, 24, 16, 16), Foreground = palette.TextSecondary, TextWrapping = TextWrapping.Wrap, FontSize = 12.5
         };
 
         private void OnLoaded(object sender, RoutedEventArgs e)
@@ -213,7 +218,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _allFilter.IsChecked = _vm.Filter == ReportFilter.All;
         }
 
-        private void SyncDelete() => ReportsStyles.SyncDeleteButton(_delete, _vm.IsDeleteConfirmationPending, _vm.DeleteLabel);
+        private void SyncDelete() => ReportsStyles.SyncDeleteButton(_delete, _vm.IsDeleteConfirmationPending, _vm.DeleteLabel, _palette);
 
         private void SyncList()
         {
@@ -237,11 +242,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _meta.Children.Clear();
             if (detail == null) return;
             _summary.Text = detail.Summary ?? "";
-            _meta.Children.Add(Spaced(ReportsStyles.Pill(detail.Outcome, detail.OutcomeLabel)));
+            _meta.Children.Add(Spaced(ReportsStyles.Pill(detail.Outcome, detail.OutcomeLabel, _palette)));
             AddMeta(detail.TimeText, false);
             AddMeta(detail.DrawingName, false);
             AddMeta(detail.TaskId, true);
-            var selfReported = ReportsStyles.SelfReportedChip(L.T("reports.detail.unverifiedShort"));
+            var selfReported = ReportsStyles.SelfReportedChip(L.T("reports.detail.unverifiedShort"), _palette);
             selfReported.ToolTip = L.T("reports.detail.unverified");
             _meta.Children.Add(Spaced(selfReported));
             if (!keepPosition) _scroll.ScrollToTop();
@@ -259,8 +264,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         {
             if (string.IsNullOrEmpty(text)) return;
             if (_meta.Children.Count > 1)
-                _meta.Children.Add(Spaced(new TextBlock { Text = "·", Foreground = ReportsStyles.Muted, VerticalAlignment = VerticalAlignment.Center }));
-            var block = new TextBlock { Text = text, Foreground = ReportsStyles.TextSecondary, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                _meta.Children.Add(Spaced(new TextBlock { Text = "·", Foreground = _palette.Muted, VerticalAlignment = VerticalAlignment.Center }));
+            var block = new TextBlock { Text = text, Foreground = _palette.TextSecondary, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             if (mono) { block.FontFamily = ReportsStyles.Mono; block.FontSize = 11.5; }
             _meta.Children.Add(Spaced(block));
         }
@@ -282,44 +287,75 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         }
     }
 
-    /// <summary>One wide-mode list row; binds to <see cref="ReportListItemViewModel"/>.</summary>
+    /// <summary>One wide-mode list row; binds to <see cref="ReportListItemViewModel"/>, coloured by <see cref="Palette"/>.</summary>
     internal sealed class ReportListRow : Grid
     {
+        public static readonly DependencyProperty PaletteProperty = DependencyProperty.Register(
+            nameof(Palette), typeof(ReportsPalette), typeof(ReportListRow),
+            new PropertyMetadata(ReportsPalette.Light, OnPaletteChanged));
+
+        private readonly Ellipse _dot;
+        private readonly TextBlock _summary, _time, _separator, _model, _otherText;
+        private readonly Border _other;
+
         public ReportListRow()
         {
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(17) });
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left,
+            _dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 5, 0, 0) };
-            dot.SetBinding(Shape.FillProperty, new Binding(nameof(ReportListItemViewModel.Outcome)) { Converter = OutcomeDotConverter.Instance });
-            dot.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(ReportListItemViewModel.OutcomeLabel)));
-            Children.Add(dot);
-            var summary = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
-                LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 34, Foreground = ReportsStyles.Text };
-            summary.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.Summary)));
+            _dot.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(ReportListItemViewModel.OutcomeLabel)));
+            Children.Add(_dot);
+            _summary = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 34 };
+            _summary.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.Summary)));
             var meta = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-            var time = MetaText();
-            time.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.TimeText)));
-            var model = MetaText();
-            model.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.DrawingName)));
-            var other = new Border { BorderBrush = ReportsStyles.BorderStrongBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
-                Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "OtherModel",
-                Child = new TextBlock { Text = L.T("reports.list.otherDrawing"), FontSize = 10, Foreground = ReportsStyles.TextSecondary } };
-            other.SetBinding(VisibilityProperty, new Binding(nameof(ReportListItemViewModel.IsOtherDrawing)) { Converter = new BooleanToVisibilityConverter() });
-            meta.Children.Add(time);
-            var separator = new TextBlock { Text = "·", Foreground = ReportsStyles.Muted, FontSize = 11.5, Margin = new Thickness(0, 0, 4, 0) };
-            separator.SetBinding(VisibilityProperty, new Binding(nameof(ReportListItemViewModel.HasDrawingName)) { Converter = new BooleanToVisibilityConverter() });
-            meta.Children.Add(separator);
-            meta.Children.Add(model);
-            meta.Children.Add(other);
+            _time = MetaText();
+            _time.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.TimeText)));
+            _model = MetaText();
+            _model.SetBinding(TextBlock.TextProperty, new Binding(nameof(ReportListItemViewModel.DrawingName)));
+            _otherText = new TextBlock { Text = L.T("reports.list.otherDrawing"), FontSize = 10 };
+            _other = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "OtherModel", Child = _otherText };
+            _other.SetBinding(VisibilityProperty, new Binding(nameof(ReportListItemViewModel.IsOtherDrawing)) { Converter = new BooleanToVisibilityConverter() });
+            meta.Children.Add(_time);
+            _separator = new TextBlock { Text = "·", FontSize = 11.5, Margin = new Thickness(0, 0, 4, 0) };
+            _separator.SetBinding(VisibilityProperty, new Binding(nameof(ReportListItemViewModel.HasDrawingName)) { Converter = new BooleanToVisibilityConverter() });
+            meta.Children.Add(_separator);
+            meta.Children.Add(_model);
+            meta.Children.Add(_other);
             var text = new StackPanel();
-            text.Children.Add(summary);
+            text.Children.Add(_summary);
             text.Children.Add(meta);
             SetColumn(text, 1);
             Children.Add(text);
+            ApplyPalette(ReportsPalette.Light);
         }
 
-        private static TextBlock MetaText() => new TextBlock { FontSize = 11.5, Foreground = ReportsStyles.TextSecondary, Margin = new Thickness(0, 0, 4, 0),
+        public ReportsPalette Palette
+        {
+            get => (ReportsPalette)GetValue(PaletteProperty);
+            set => SetValue(PaletteProperty, value);
+        }
+
+        private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is ReportListRow row) row.ApplyPalette(e.NewValue as ReportsPalette ?? ReportsPalette.Light);
+        }
+
+        private void ApplyPalette(ReportsPalette p)
+        {
+            _dot.SetBinding(Shape.FillProperty, new Binding(nameof(ReportListItemViewModel.Outcome))
+                { Converter = OutcomeDotConverter.Instance, ConverterParameter = p });
+            _summary.Foreground = p.Text;
+            _time.Foreground = p.TextSecondary;
+            _separator.Foreground = p.Muted;
+            _model.Foreground = p.TextSecondary;
+            _other.BorderBrush = p.BorderStrongBrush;
+            _otherText.Foreground = p.TextSecondary;
+        }
+
+        private static TextBlock MetaText() => new TextBlock { FontSize = 11.5, Margin = new Thickness(0, 0, 4, 0),
             TextTrimming = TextTrimming.CharacterEllipsis };
     }
 }

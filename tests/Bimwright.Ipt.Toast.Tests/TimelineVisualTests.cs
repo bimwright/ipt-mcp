@@ -23,8 +23,10 @@ internal static class TimelineVisualTests
         }
         Add("Survey Change Impact", "Survey: coverage incomplete");
         var cursor = new Point(10, 10);
+        var paused = false;
         var window = new McpToastWindow(activity.TakeRender().Card, null, null, null, null, null,
-            () => cursor, () => false, "ipt-mcp 2027 · sample");
+            () => cursor, () => false, "ipt-mcp 2027 · sample",
+            isPaused: () => paused, setPaused: v => paused = v, onOpenSettings: () => { });
         try
         {
             window.SetShowBranding(false);
@@ -61,9 +63,18 @@ internal static class TimelineVisualTests
             // ipt-mcp also swaps the string table here; ipt-mcp ships English only, so a refresh keeps history and position.
             var oldEntries = panel.Entries;
             window.RefreshLocalization(); Pump(40);
-            if (!ReferenceEquals(oldEntries, panel.Entries) || Math.Abs(viewer.VerticalOffset - oldOffset) > .1)
-                throw new Exception("Localization refresh must keep history and the reader's scroll position.");
-            Console.WriteLine("PASS: real timeline endpoints after append, distinct shapes/status names, scroll retention, refresh and captures");
+            var pauseText = (System.Windows.Documents.Run)typeof(McpToastWindow)
+                .GetField("_pauseText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(window);
+            var settingsButton = (Border)typeof(McpToastWindow)
+                .GetField("_settingsButton", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(window);
+            // The footer gear opens Inventor's Status dialog, so its label names Status (Q11-Toast).
+            if (!ReferenceEquals(oldEntries, panel.Entries) || Math.Abs(viewer.VerticalOffset - oldOffset) > .1
+                || !pauseText.Text.Contains("Pause for today")
+                || (string)settingsButton.ToolTip != "Status · Toast")
+                throw new Exception("Localization refresh must keep history, the reader's scroll position and the footer labels.");
+            Console.WriteLine("PASS: real timeline endpoints after append, distinct shapes/status names, scroll retention, refresh, footer and captures");
         }
         finally { window.CloseImmediate(); }
     }

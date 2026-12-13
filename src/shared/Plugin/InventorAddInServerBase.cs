@@ -112,7 +112,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
             $"{BrandAssets.ProductName} {_year}", ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
-            _configPath);
+            _configPath, ShowStatusFromToast);
         _toasts.ShowBranding = _toastSettings.ShowBranding;
         _toasts.Position = ToastConfigStore.LoadPosition(_configPath);
         _toasts.SavePosition = value => ToastConfigStore.SavePosition(_configPath, value);
@@ -286,11 +286,34 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _toasts?.NotifyToggle(persisted);
     }
 
-    /// <summary>Status dialog (STA): the glass theme applies now, with a short preview card, and persists.</summary>
+    /// <summary>
+    /// Status dialog (STA): the glass theme applies now to the toast, with a short preview card, and to an open
+    /// Reports window, and persists. One preference themes both (Q11-Toast).
+    /// </summary>
     private bool SetToastTheme(string theme)
     {
         _toasts?.SetToastTheme(theme, showPreview: true);
+        _reports?.SetTheme(theme);
         return ToastConfigStore.SaveTheme(_configPath, theme);
+    }
+
+    /// <summary>
+    /// The expanded toast's Settings gear (toast thread): opens the Status dialog on Inventor's STA, the way the ribbon
+    /// Status button does. Never touches Inventor from the toast thread.
+    /// </summary>
+    private void ShowStatusFromToast()
+    {
+        var sta = _sta;
+        if (sta == null || _ribbon == null) return;
+        try
+        {
+            _ = sta.TryInvokeAsync(() =>
+            {
+                try { _ribbon?.ShowStatus(); } catch { }
+                return true;
+            });
+        }
+        catch { }
     }
 
     private bool SetToastPaused(bool paused) =>

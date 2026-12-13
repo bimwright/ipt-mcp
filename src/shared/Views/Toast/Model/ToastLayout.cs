@@ -93,17 +93,9 @@ public static class ToastVisibility
 
 /// <summary>
 /// What the toast thread knows about Inventor. Read on the Inventor STA after each command, so the toast thread
-/// never calls Inventor COM. <paramref name="IsDarkTheme"/> is Inventor's UI theme, for the "auto" glass.
+/// never calls Inventor COM. Inventor's UI theme is not read: the glass follows the toastTheme preference only.
 /// </summary>
-public sealed record InventorUiSnapshot(bool AppVisible, long MainHwnd, long ViewHwnd, bool IsDarkTheme = false)
+public sealed record InventorUiSnapshot(bool AppVisible, long MainHwnd, long ViewHwnd)
 {
     public static readonly InventorUiSnapshot Empty = new(false, 0, 0);
-}
-
-/// <summary>Host-free reading of Inventor's <c>ThemeManager.ActiveTheme.Name</c>.</summary>
-public static class InventorThemeName
-{
-    /// <summary>True for Inventor's dark theme ("DarkTheme"); light, unknown or missing names are light.</summary>
-    public static bool IsDark(string? name)
-        => name != null && name.IndexOf("dark", System.StringComparison.OrdinalIgnoreCase) >= 0;
 }

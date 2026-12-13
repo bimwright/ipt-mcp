@@ -74,6 +74,7 @@ internal static class Program
                 CheckSingleActivityCard();
                 CheckStatusAndClickLifecycle();
                 CheckPauseKeepsTheCard();
+                CheckSettingsKeepsTheCard();
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--demo")
@@ -106,6 +107,7 @@ internal static class Program
             CheckSingleActivityCard();
             CheckStatusAndClickLifecycle();
             CheckPauseKeepsTheCard();
+            CheckSettingsKeepsTheCard();
             ToastCardStateChecks.Run();
             TimelineVisualTests.Run();
             Console.WriteLine("PASS: single-card activity manager and WPF guards");
@@ -173,15 +175,15 @@ internal static class Program
             var window = new McpToastWindow(snapshot, null, null, null, null, null);
             try
             {
-                var root = (Border)window.Content;
+                var root = (Border)typeof(McpToastWindow).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 if (root.CornerRadius != new CornerRadius(McpToastTheme.RestingOuterCornerRadius))
-                    throw new Exception("Resting Dynamic Island pill must keep r22 outer corners.");
+                    throw new Exception("Resting Dynamic Island pill must keep stadium outer corners.");
                 var rootLayers = (Grid)root.Child;
                 var glassBody = (Border)rootLayers.Children[0];
                 if (glassBody.CornerRadius != new CornerRadius(McpToastTheme.RestingInnerCornerRadius))
                     throw new Exception("Inner glass body must nest cleanly inside the outer rim.");
                 var glassLayers = (Grid)glassBody.Child;
-                // Content is the top glass layer (meniscus and caustic sit below it).
+                // Content is the top glass layer (event wash and caustic sit below it).
                 var grid = (Grid)glassLayers.Children[glassLayers.Children.Count - 1];
                 if (grid.RowDefinitions.Count != 5 || grid.Children.Count != 5)
                     throw new Exception("Expected the five-row Dynamic Island activity card layout.");
@@ -625,6 +627,47 @@ internal static class Program
         finally { withoutHandler.CloseImmediate(); }
 
         Console.WriteLine("PASS: Pause for today on expanded card toggles to Resume without dismissing");
+    }
+
+    /// <summary>
+    /// Through the manager: clicking the Settings gear icon calls the host callback while keeping the card open.
+    /// </summary>
+    private static void CheckSettingsKeepsTheCard()
+    {
+        var aggregator = new ActivityAggregator();
+        var opened = 0;
+        var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, motionEnabled: () => false,
+            onOpenSettings: () => opened++);
+        try
+        {
+            if (aggregator.RecordResult("List Rooms", "Done", true, null, true)) manager.Render();
+            Pump();
+            var window = Current(manager);
+            var settings = (Border)typeof(McpToastWindow).GetField("_settingsButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            if (window == null || settings.Visibility != Visibility.Visible)
+                throw new Exception("A manager given a settings action must offer the settings icon button.");
+            var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+            settings.RaiseEvent(click);
+            Pump();
+            if (!click.Handled || opened != 1 || !ReferenceEquals(Current(manager), window) || !window.IsVisible)
+                throw new Exception("Opening Settings from the expanded card must invoke the callback once and keep the card open.");
+        }
+        finally { manager.DismissAllImmediate(); }
+
+        var plainAggregator = new ActivityAggregator();
+        var plainManager = new McpToastManager(Dispatcher.CurrentDispatcher, plainAggregator, motionEnabled: () => false);
+        try
+        {
+            if (plainAggregator.RecordResult("List Rooms", "Done", true, null, true)) plainManager.Render();
+            Pump();
+            var window = Current(plainManager);
+            var settings = (Border)typeof(McpToastWindow).GetField("_settingsButton", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            if (window == null || settings.Visibility != Visibility.Collapsed)
+                throw new Exception("A manager without a settings action must hide the settings icon button.");
+        }
+        finally { plainManager.DismissAllImmediate(); }
+        Console.WriteLine("PASS: the settings icon invokes the host callback and keeps the open card");
     }
 
     private static McpToastWindow Current(McpToastManager manager)

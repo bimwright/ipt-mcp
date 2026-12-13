@@ -23,7 +23,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
     using Binding = System.Windows.Data.Binding;
 
     /// <summary>
-    /// Floating Reports window with a drawn title bar (WindowChrome), two display modes and per-mode bounds.
+    /// Floating Reports window with a drawn title bar (WindowChrome), two display modes and per-mode bounds, in the
+    /// toast's Light or Dark theme (<see cref="SetDarkTheme"/> switches it live).
     /// The host sets the owner and shows it; closing hides it and only <see cref="CloseForShutdown"/> closes it.
     /// The view model belongs to the host and is not disposed here.
     /// </summary>
@@ -44,7 +45,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private readonly Action<ReportsWindowState> _saveState;
         private readonly IReportsScreen _screen;
         private readonly WindowChrome _chrome;
-        private readonly Border _frame, _viewHost, _status;
+        private readonly Border _frame, _titleBar, _modes, _modeDivider, _textSize, _textSizeCard, _viewHost, _status;
         private readonly DockPanel _caption;
         private readonly TextBlock _title, _statusText, _textSizeTitle, _textSizeValue;
         private readonly ToggleButton _wideButton, _compactButton, _textSizeButton;
@@ -52,17 +53,20 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private readonly Button _minimizeButton, _maximizeButton, _closeButton, _smallerButton, _largerButton, _resetTextSizeButton;
         private readonly Path _maximizeGlyph;
         private readonly Ellipse _statusDot;
+        private ReportsPalette _palette;
         private ReportsWindowState _state;
         private DisplayMode _mode;
         private FrameworkElement _view;
         private bool _placed, _shutdown, _disposed, _captionHovered;
 
-        public ReportsWindow(ReportsViewModel viewModel, ReportsWindowState state, Action<ReportsWindowState> saveState, IReportsScreen screen = null)
+        public ReportsWindow(ReportsViewModel viewModel, ReportsWindowState state, Action<ReportsWindowState> saveState, IReportsScreen screen = null,
+            bool isDarkTheme = false)
         {
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _state = state ?? new ReportsWindowState();
             _saveState = saveState;
             _screen = screen ?? new ReportsScreen();
+            _palette = ReportsPalette.For(isDarkTheme);
             _mode = _vm.Mode;
 
             WindowStartupLocation = WindowStartupLocation.Manual;
@@ -71,8 +75,6 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             ShowInTaskbar = true;
             FontFamily = ReportsStyles.Ui;
             FontSize = 12.5;
-            Foreground = ReportsStyles.Text;
-            Background = ReportsStyles.Surface;
             UseLayoutRounding = true;
             _chrome = new WindowChrome
             {
@@ -80,7 +82,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
                 CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false
             };
             WindowChrome.SetWindowChrome(this, _chrome);
-            Resources.MergedDictionaries.Add(ReportsStyles.Dictionary);
+            Resources.MergedDictionaries.Add(ReportsStyles.DictionaryFor(_palette));
             ScrollBarFadeBehavior.SetIsEnabled(this, true);
 
             // Hover reveals host details on the same caption row, without reflowing the reading area.
@@ -93,13 +95,14 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _compactButton = ModeButton(CompactIcon, DisplayMode.Compact);
             var modePanel = new StackPanel { Orientation = Orientation.Horizontal };
             modePanel.Children.Add(_wideButton);
-            modePanel.Children.Add(new Border { Width = 1, Background = ReportsStyles.BorderBrush });
+            _modeDivider = new Border { Width = 1 };
+            modePanel.Children.Add(_modeDivider);
             modePanel.Children.Add(_compactButton);
-            var modes = new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Background = ReportsStyles.Surface, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = modePanel };
-            _minimizeButton = CaptionButton(MinimizeIcon, ReportsStyles.CaptionButtonKey, out _);
-            _maximizeButton = CaptionButton(MaximizeIcon, ReportsStyles.CaptionButtonKey, out _maximizeGlyph);
-            _closeButton = CaptionButton(CloseIcon, ReportsStyles.CloseButtonKey, out _);
+            _modes = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = modePanel };
+            _minimizeButton = CaptionButton(MinimizeIcon, out _);
+            _maximizeButton = CaptionButton(MaximizeIcon, out _maximizeGlyph);
+            _closeButton = CaptionButton(CloseIcon, out _);
             _minimizeButton.Click += (s, e) => SystemCommands.MinimizeWindow(this);
             _maximizeButton.Click += (s, e) =>
             {
@@ -109,8 +112,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _closeButton.Click += (s, e) => SystemCommands.CloseWindow(this);
 
             // Text size: "Aa" opens a small card (smaller / value / larger, Reset); Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel do the same.
-            _textSizeButton = new ToggleButton { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.ModeButtonKey],
-                Content = new TextBlock { Text = "Aa", FontWeight = FontWeights.SemiBold, FontSize = 12 } };
+            _textSizeButton = new ToggleButton { Content = new TextBlock { Text = "Aa", FontWeight = FontWeights.SemiBold, FontSize = 12 } };
             WindowChrome.SetIsHitTestVisibleInChrome(_textSizeButton, true);
             _smallerButton = TextSizeStep("\uE738", () => SetTextScale(ReportsTextScale.Smaller(_state.TextScale)));
             _largerButton = TextSizeStep("\uE710", () => SetTextScale(ReportsTextScale.Larger(_state.TextScale)));
@@ -120,21 +122,19 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             stepper.Children.Add(_smallerButton);
             stepper.Children.Add(_textSizeValue);
             stepper.Children.Add(_largerButton);
-            _resetTextSizeButton = new Button { Style = (Style)ReportsStyles.Dictionary[BimwrightStyles.ToolbarButtonKey], Margin = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
+            _resetTextSizeButton = new Button { Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };
             _resetTextSizeButton.Click += (s, e) => SetTextScale(ReportsTextScale.Default);
             _textSizeTitle = new TextBlock { FontWeight = FontWeights.SemiBold };
             var textSizePanel = new StackPanel();
             textSizePanel.Children.Add(_textSizeTitle);
             textSizePanel.Children.Add(stepper);
             textSizePanel.Children.Add(_resetTextSizeButton);
-            // Same card as the tooltips: white, light border, 6 px corners, soft shadow.
-            var textSizeCard = new Border { Margin = new Thickness(2, 2, 8, 8), Background = ReportsStyles.Surface, BorderBrush = ReportsStyles.BorderBrush,
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 12), Child = textSizePanel,
-                Effect = new DropShadowEffect { Color = Color.FromArgb(0x20, 0, 0, 0), Direction = 270, ShadowDepth = 2, BlurRadius = 10, Opacity = 0.35 } };
-            textSizeCard.KeyDown += (s, e) => { if (e.Key == Key.Escape) _textSizePopup.IsOpen = false; };
+            // Same card as the tooltips: surface, light border, 6 px corners, soft shadow.
+            _textSizeCard = new Border { Margin = new Thickness(2, 2, 8, 8), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 10, 12, 12), Child = textSizePanel };
+            _textSizeCard.KeyDown += (s, e) => { if (e.Key == Key.Escape) _textSizePopup.IsOpen = false; };
             _textSizePopup = new Popup { PlacementTarget = _textSizeButton, Placement = PlacementMode.Bottom, VerticalOffset = 4, StaysOpen = false,
-                AllowsTransparency = true, PopupAnimation = ReportMotion.Enabled ? PopupAnimation.Fade : PopupAnimation.None, Child = textSizeCard };
+                AllowsTransparency = true, PopupAnimation = ReportMotion.Enabled ? PopupAnimation.Fade : PopupAnimation.None, Child = _textSizeCard };
             _textSizeButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(Popup.IsOpen)) { Source = _textSizePopup, Mode = BindingMode.TwoWay });
             // While the card is open, a click on "Aa" would first close it (outside click) and then open it again.
             _textSizePopup.Opened += (s, e) => _textSizeButton.IsHitTestVisible = false;
@@ -143,11 +143,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             var textSizeHost = new Grid();
             textSizeHost.Children.Add(_textSizeButton);
             textSizeHost.Children.Add(_textSizePopup);
-            var textSize = new Border { BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
-                Background = ReportsStyles.Surface, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = textSizeHost };
+            _textSize = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Child = textSizeHost };
 
             var bar = new DockPanel { Height = CaptionHeight, LastChildFill = true };
-            foreach (var right in new FrameworkElement[] { _closeButton, _maximizeButton, _minimizeButton, textSize, modes })
+            foreach (var right in new FrameworkElement[] { _closeButton, _maximizeButton, _minimizeButton, _textSize, _modes })
             {
                 DockPanel.SetDock(right, Dock.Right);
                 bar.Children.Add(right);
@@ -163,8 +163,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _caption.MouseEnter += OnCaptionMouseEnter;
             _caption.MouseLeave += OnCaptionMouseLeave;
             bar.Children.Add(_caption);
-            var titleBar = new Border { Background = ReportsStyles.Header, BorderBrush = ReportsStyles.BorderBrush,
-                BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
+            _titleBar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = bar };
 
             // Status line: dot and text, tinted by tone; the hint shows when there is no status.
             _statusDot = new Ellipse { Width = 7, Height = 7, Margin = new Thickness(10, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -174,7 +173,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             DockPanel.SetDock(_statusDot, Dock.Left);
             statusPanel.Children.Add(_statusDot);
             statusPanel.Children.Add(_statusText);
-            _status = new Border { Height = 26, BorderBrush = ReportsStyles.BorderBrush, BorderThickness = new Thickness(0, 1, 0, 0), Child = statusPanel };
+            _status = new Border { Height = 26, BorderThickness = new Thickness(0, 1, 0, 0), Child = statusPanel };
 
             _viewHost = new Border();
             var root = new Grid();
@@ -183,13 +182,14 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(_viewHost, 1);
             Grid.SetRow(_status, 2);
-            root.Children.Add(titleBar);
+            root.Children.Add(_titleBar);
             root.Children.Add(_viewHost);
             root.Children.Add(_status);
-            _frame = new Border { BorderBrush = ReportsStyles.BorderStrongBrush, BorderThickness = new Thickness(1), Background = ReportsStyles.Surface, Child = root };
+            _frame = new Border { BorderThickness = new Thickness(1), Child = root };
             Content = _frame;
 
             ApplyDefaultSize(Config(_mode));
+            ApplyPaletteToChrome();
             _vm.PropertyChanged += OnViewModelChanged;
             IsVisibleChanged += OnVisibleChanged;
             Activated += OnActivated;
@@ -203,6 +203,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
 
         internal DisplayMode CurrentMode => _mode;
         internal ReportsWindowState State => _state;
+        internal ReportsPalette Palette => _palette;
+        internal bool IsDarkTheme => _palette.IsDark;
         internal FrameworkElement View => _view;
         internal ToggleButton WideButton => _wideButton;
         internal ToggleButton CompactButton => _compactButton;
@@ -223,6 +225,25 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         internal Button LargerButton => _largerButton;
         internal Button ResetTextSizeButton => _resetTextSizeButton;
         internal double ContentScale => (_viewHost.LayoutTransform as ScaleTransform)?.ScaleX ?? 1;
+
+        /// <summary>
+        /// Live theme switch (Light Sculpted Glass / Dark Smoked Glass), keeping the selection and reading position.
+        /// Q11-Toast: one toastTheme preference themes both the toast and Reports.
+        /// </summary>
+        internal void SetDarkTheme(bool isDark)
+        {
+            if (_disposed || _palette.IsDark == isDark) return;
+            _palette = ReportsPalette.For(isDark);
+            (_view as ReportsCompactView)?.CaptureReadingPosition();
+            (_view as ReportsWideView)?.CaptureReadingPosition();
+            Resources.MergedDictionaries.Clear();
+            Resources.MergedDictionaries.Add(ReportsStyles.DictionaryFor(_palette));
+            ApplyPaletteToChrome();
+            ReportsScreen.ApplyThemeChrome(this, isDark);
+            ShowView();
+            SyncModeChrome();
+            SyncStatus();
+        }
 
         /// <summary>Saves the state and closes for real; plain Close and Alt+F4 only hide the window.</summary>
         public void CloseForShutdown()
@@ -255,6 +276,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         {
             base.OnSourceInitialized(e);
             ReportsScreen.RoundCorners(this);
+            ReportsScreen.ApplyThemeChrome(this, _palette.IsDark);
             var mode = Config(_mode);
             var saved = _state.BoundsFor(mode);
             Place(mode, saved, saved == null ? (ToastBounds?)null : Rect(saved));
@@ -279,9 +301,41 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             Dispose();
         }
 
+        /// <summary>Chrome brushes and control styles of the current palette; the view is rebuilt separately.</summary>
+        private void ApplyPaletteToChrome()
+        {
+            var dict = ReportsStyles.DictionaryFor(_palette);
+            Foreground = _palette.Text;
+            Background = _palette.Surface;
+            _frame.Background = _palette.Surface;
+            _frame.BorderBrush = _palette.BorderStrongBrush;
+            _titleBar.Background = _palette.TitleBarBrush;
+            _titleBar.BorderBrush = _palette.BorderBrush;
+            _status.BorderBrush = _palette.BorderBrush;
+            foreach (var group in new[] { _modes, _textSize })
+            {
+                group.Background = _palette.Surface;
+                group.BorderBrush = _palette.BorderBrush;
+            }
+            _modeDivider.Background = _palette.BorderBrush;
+            _wideButton.Style = (Style)dict[ReportsStyles.ModeButtonKey];
+            _compactButton.Style = (Style)dict[ReportsStyles.ModeButtonKey];
+            _textSizeButton.Style = (Style)dict[ReportsStyles.ModeButtonKey];
+            _minimizeButton.Style = (Style)dict[ReportsStyles.CaptionButtonKey];
+            _maximizeButton.Style = (Style)dict[ReportsStyles.CaptionButtonKey];
+            _closeButton.Style = (Style)dict[ReportsStyles.CloseButtonKey];
+            _textSizeCard.Background = _palette.TooltipBackground;
+            _textSizeCard.BorderBrush = _palette.TooltipBorder;
+            _textSizeCard.Effect = new DropShadowEffect
+                { Color = _palette.ShadowColor, Direction = 270, ShadowDepth = 2, BlurRadius = 10, Opacity = _palette.ShadowOpacity };
+            _smallerButton.Style = (Style)dict[BimwrightStyles.IconButtonKey];
+            _largerButton.Style = (Style)dict[BimwrightStyles.IconButtonKey];
+            _resetTextSizeButton.Style = (Style)dict[BimwrightStyles.ToolbarButtonKey];
+        }
+
         private ToggleButton ModeButton(Geometry icon, DisplayMode mode)
         {
-            var button = new ToggleButton { Style = (Style)ReportsStyles.Dictionary[ReportsStyles.ModeButtonKey] };
+            var button = new ToggleButton();
             button.Content = Glyph(icon, button, 16, 14, 1.4);
             WindowChrome.SetIsHitTestVisibleInChrome(button, true);
             button.Click += (s, e) =>
@@ -292,9 +346,9 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             return button;
         }
 
-        private static Button CaptionButton(Geometry icon, string styleKey, out Path glyph)
+        private static Button CaptionButton(Geometry icon, out Path glyph)
         {
-            var button = new Button { Style = (Style)ReportsStyles.Dictionary[styleKey], VerticalAlignment = VerticalAlignment.Top };
+            var button = new Button { VerticalAlignment = VerticalAlignment.Top };
             var box = Glyph(icon, button, 10, 10, 1.1);
             glyph = (Path)((Canvas)box.Child).Children[0];
             button.Content = box;
@@ -331,7 +385,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
 
         private static Button TextSizeStep(string glyph, Action step)
         {
-            var button = new Button { Style = (Style)ReportsStyles.Dictionary[BimwrightStyles.IconButtonKey], Content = glyph, Margin = new Thickness(0) };
+            var button = new Button { Content = glyph, Margin = new Thickness(0) };
             button.Click += (s, e) => step();
             return button;
         }
@@ -402,8 +456,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         {
             (_view as IDisposable)?.Dispose();
             _view = _mode == DisplayMode.Compact
-                ? (FrameworkElement)new ReportsCompactView(_vm)
-                : new ReportsWideView(_vm);
+                ? (FrameworkElement)new ReportsCompactView(_vm, _palette)
+                : new ReportsWideView(_vm, _palette);
             _viewHost.Child = _view;
         }
 
@@ -428,8 +482,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             AutomationProperties.SetHelpText(_caption, details);
             _title.FontSize = _captionHovered ? 10.5 : 12.5;
             _title.Inlines.Clear();
-            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkLeft) { Foreground = ReportAssets.Navy });
-            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkRight) { Foreground = ReportAssets.Green });
+            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkLeft) { Foreground = _palette.BrandBim });
+            _title.Inlines.Add(new System.Windows.Documents.Run(BrandAssets.WordmarkRight) { Foreground = _palette.BrandWright });
             var suffix = " - " + feature;
             if (_captionHovered)
             {
@@ -486,7 +540,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private void SyncStatus()
         {
             var hint = string.IsNullOrEmpty(_vm.StatusText);
-            var colors = ReportsStyles.Status(hint ? ReportStatusTone.Neutral : _vm.StatusTone);
+            var colors = _palette.Status(hint ? ReportStatusTone.Neutral : _vm.StatusTone);
             var text = hint ? L.T("reports.status.hint") : _vm.StatusText;
             _status.Background = colors.Background;
             _statusDot.Fill = colors.Dot;

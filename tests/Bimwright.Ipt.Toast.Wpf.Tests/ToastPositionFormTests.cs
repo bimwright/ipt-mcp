@@ -210,8 +210,9 @@ public sealed class ToastPositionFormTests
         });
 
     // rvt-mcp #129 parity: the theme saves on change; the opacity previews while it moves and saves once released.
+    // Q11-Toast: the theme list is Light (default) and Dark only; a legacy "auto" shows as Light.
     [Fact]
-    public void Appearance_saves_the_theme_on_change_and_the_opacity_once_released()
+    public void Appearance_offers_light_and_dark_saves_the_theme_on_change_and_the_opacity_once_released()
         => Sta.Run(() =>
         {
             var theme = "auto";
@@ -224,11 +225,14 @@ public sealed class ToastPositionFormTests
             form.Show();
             var combo = (Forms.ComboBox)form.Controls.Find("ToastTheme", true).Single();
             var slider = (Forms.TrackBar)form.Controls.Find("ToastOpacity", true).Single();
+            Assert.Equal(new[] { "Light", "Dark" }, combo.Items.Cast<string>());
             Assert.Equal(0, combo.SelectedIndex);
             Assert.Equal((35, 50, 40), (slider.Minimum, slider.Maximum, slider.Value));
 
-            combo.SelectedIndex = 2;
+            combo.SelectedIndex = 1;
             Assert.Equal("dark", theme);
+            combo.SelectedIndex = 0;
+            Assert.Equal("light", theme);
 
             slider.Value = 43;
             slider.Value = 46;
