@@ -146,6 +146,11 @@ public sealed class CodeModulePersistencePolicyTests : IDisposable
     [InlineData("public static class C { const string U = \"https://example.test/?auth_token=abc123def456\"; }")]
     [InlineData("public static class C { const string S = \"password = \\\"hunter2\\\"\"; }")]
     [InlineData("public static class C { const string S = @\"api_key = \"\"secret123\"\"\"; }")]
+    [InlineData("public static class C { const string Id = \"AKIAIOSFODNN7EXAMPLE\"; }")]
+    [InlineData("public static class C { const string Id = \"ASIAIOSFODNN7EXAMPLE\"; }")]
+    [InlineData("public static class C { const string Pat = \"ghp_1234567890abcdefghij1234567890abcd\"; }")]
+    [InlineData("public static class C { const string Pat = \"github_pat_11AAAAAA0123456789abcdef_XYZ\"; }")]
+    [InlineData("public static class C { const string Pem = \"-----BEGIN RSA PRIVATE KEY-----\"; }")]
     public async Task Embedded_credentials_are_rejected_with_INVALID_ARGUMENT(string code)
     {
         Assert.NotNull(CodeModuleStore.ValidateSourceForPersistence(code));
@@ -159,6 +164,21 @@ public sealed class CodeModulePersistencePolicyTests : IDisposable
         Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)result["error"]?["code"]);
         Assert.Contains("credential-like", (string?)result["error"]?["message"]);
         Assert.Throws<ArgumentException>(() => store.Save("bad_mod", code, null, Array.Empty<string>(), null));
+        Assert.False(Directory.Exists(modulesDir));
+    }
+
+    [Fact]
+    public async Task Embedded_credentials_in_description_are_rejected_before_dry_compile()
+    {
+        var modulesDir = Path.Combine(_dir, "rejected-desc-" + Guid.NewGuid().ToString("N"));
+        var store = new CodeModuleStore(modulesDir);
+        var tools = new CodeTools(new PluginClient(new InventorMcpConfig { DescriptorDirectory = _dir }), store);
+
+        var result = JObject.Parse(await tools.SaveCodeModule("bad_desc", ValidInventorHelperCode, "Uses AKIAIOSFODNN7EXAMPLE"));
+        Assert.False(result.Value<bool>("ok"));
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)result["error"]?["code"]);
+        Assert.Contains("credential-like", (string?)result["error"]?["message"]);
+        Assert.Throws<ArgumentException>(() => store.Save("bad_desc", ValidInventorHelperCode, "Uses AKIAIOSFODNN7EXAMPLE", Array.Empty<string>(), null));
         Assert.False(Directory.Exists(modulesDir));
     }
 

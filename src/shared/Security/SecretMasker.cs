@@ -21,6 +21,10 @@ public static class SecretMasker
     // Authorization: Bearer <token> — require 8+ token chars so "Bearer tokens" prose survives.
     private static readonly Regex BearerToken = new(
         "\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Known prefixed provider tokens and PEM private key headers (always masked, even when MaskLongTokens=false).
+    private static readonly Regex PrefixedTokenSecret = new(
+        @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex LongSecret = new("\\b[A-Za-z0-9+/=]{24,}\\b", RegexOptions.Compiled);
 
     /// <summary>Whether the long-token heuristic runs. Defaults from <see cref="LongTokenEnvVar"/>; tests may set it.</summary>
@@ -37,6 +41,7 @@ public static class SecretMasker
         if (string.IsNullOrEmpty(input)) return input ?? "";
         var s = KeyValueSecret.Replace(input, "$1***$3");
         s = BearerToken.Replace(s, "Bearer ***");
+        s = PrefixedTokenSecret.Replace(s, "***");
         if (MaskLongTokens) s = LongSecret.Replace(s, "***");
         return s;
     }

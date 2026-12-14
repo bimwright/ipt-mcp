@@ -332,4 +332,26 @@ public sealed class ToastContentBuilderTests : IDisposable
         Assert.Null(Ok("report_task_result",
             new JObject { ["task_id"] = "job-1", ["outcome"] = "completed", ["summary"] = "Done" }).ReportId);
     }
+
+    [Theory]
+    [InlineData("new_drawing")]
+    [InlineData("add_sheet")]
+    [InlineData("add_drawing_view")]
+    [InlineData("add_drawing_note")]
+    [InlineData("add_drawing_table")]
+    public void Unexpected_json_field_types_in_drawing_and_generic_payloads_do_not_throw(string command)
+    {
+        var data = new JObject
+        {
+            ["created"] = new JObject { ["flag"] = true },
+            ["summary"] = new JObject { ["nested"] = 1 },
+            ["message"] = new JArray("a"),
+            ["count"] = 999999999999999L,
+            ["document"] = "D1.idw",
+            ["name"] = "Sheet:1",
+        };
+        var m = Ok(command, data, isReadOnly: false);
+        Assert.True(m.Success);
+        Assert.False(string.IsNullOrWhiteSpace(m.Summary));
+    }
 }

@@ -119,7 +119,7 @@ public sealed class CodeModuleStore
     {
         var nameError = ValidateName(name);
         if (nameError != null) throw new ArgumentException(nameError, nameof(name));
-        var privacyError = ValidateSourceForPersistence(code);
+        var privacyError = ValidateSourceForPersistence(code) ?? ValidateSourceForPersistence(description ?? "");
         if (privacyError != null) throw new ArgumentException(privacyError, nameof(code));
         lock (_gate)
         {
@@ -148,6 +148,9 @@ public sealed class CodeModuleStore
     private static readonly Regex[] PersistenceCredentialPatterns =
     {
         new(@"\bsk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", RegexOptions.Compiled | RegexOptions.CultureInvariant),
         new(@"(?i)\bbearer\s+[A-Za-z0-9_\-\.=]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),
         new(@"(?i)""(?:authorization|api[_\-]?key|password|passwd|auth[_\-]?token|token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|secret|client[_\-]?secret)""\s*:\s*""(?:\\.|[^""\\\r\n])+""", RegexOptions.Compiled | RegexOptions.CultureInvariant),
         new(@"(?i)\b(?:auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|client[_\-]?secret|api[_\-]?key|apikey)\b(?::(?!:)[ \t]*|=(?!=))[^\s,&;'""()\[\]{}<>\\]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),

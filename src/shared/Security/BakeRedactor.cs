@@ -18,7 +18,7 @@ public static class BakeRedactor
         RegexOptions.Compiled);
 
     private static readonly Regex SkSecret = new Regex(
-        @"\bsk-[A-Za-z0-9_\-]{10,}",
+        @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex KeyValueDoubleQuotedSecret = new Regex(

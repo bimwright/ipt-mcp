@@ -197,7 +197,8 @@ public sealed class CodeTools
         if (!CodeModuleStore.TryNormalizeExpectedHash(expected_hash, out var expectedHash, out var hashError))
             return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, hashError!);
         if (string.IsNullOrWhiteSpace(code)) return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, "code is required");
-        var privacyError = CodeModuleStore.ValidateSourceForPersistence(code);
+        var privacyError = CodeModuleStore.ValidateSourceForPersistence(code)
+            ?? CodeModuleStore.ValidateSourceForPersistence(description ?? "");
         if (privacyError != null) return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, privacyError);
         if (Encoding.UTF8.GetByteCount(code) > CodeModuleStore.MaxModuleBytes)
             return ToolResponse.Error(InventorErrorCodes.INVALID_ARGUMENT, $"module exceeds {CodeModuleStore.MaxModuleBytes} bytes; split it");
