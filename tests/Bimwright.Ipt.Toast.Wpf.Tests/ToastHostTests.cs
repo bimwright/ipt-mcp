@@ -368,4 +368,57 @@ public sealed class ToastHostTests
             }
             finally { notifier?.Dispose(); frame.Close(); }
         });
+
+    [Fact]
+    public async Task SetPosition_invalidates_queued_drag_save_and_serializes_with_in_flight_drag()
+    {
+        using var notifier = new ToastNotifier(false, "ipt-mcp 2027", _ => { });
+        using var firstEntered = new ManualResetEventSlim(false);
+        using var releaseFirst = new ManualResetEventSlim(false);
+        var saved = new System.Collections.Generic.List<ToastPositionOptions>();
+        var activeSaves = 0;
+        var concurrentOverlap = false;
+
+        notifier.SavePosition = options =>
+        {
+            if (Interlocked.Increment(ref activeSaves) > 1) concurrentOverlap = true;
+            try
+            {
+                if (!firstEntered.IsSet)
+                {
+                    firstEntered.Set();
+                    releaseFirst.Wait(TimeSpan.FromSeconds(5));
+                }
+                lock (saved) saved.Add(options);
+                return true;
+            }
+            finally { Interlocked.Decrement(ref activeSaves); }
+        };
+
+        var drag1 = new ToastPositionOptions(true, true, true, 10, 20);
+        var staleDrag2 = new ToastPositionOptions(true, true, true, 30, 40);
+        var authoritativeReset = new ToastPositionOptions(false, false, true, null, null);
+
+        notifier.SetPositionFromCard(drag1);
+        Assert.True(firstEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        // Queued drag save waits behind drag1, then Status resets the corner before drag1 releases the gate.
+        notifier.SetPositionFromCard(staleDrag2);
+        var genField = typeof(ToastNotifier).GetField("_positionSaveGeneration",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var resetTask = Task.Run(() => notifier.SetPosition(authoritativeReset));
+        Assert.True(Wait(() => (int)genField.GetValue(notifier)! >= 3));
+        releaseFirst.Set();
+
+        Assert.True(await resetTask);
+        Assert.False(concurrentOverlap);
+        // Wait briefly so any stale task that could have slipped through would have run.
+        Thread.Sleep(50);
+        lock (saved)
+        {
+            Assert.Equal(2, saved.Count);
+            Assert.Equal(drag1, saved[0]);
+            Assert.Equal(authoritativeReset, saved[1]);
+        }
+    }
 }

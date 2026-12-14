@@ -42,15 +42,20 @@ internal sealed class ToastNotifier : IDisposable
 
     public bool SetPosition(ToastPositionOptions value)
     {
-        Position = value;
-        return SavePosition?.Invoke(value) ?? false;
+        // A pending drag-release save is older than this choice; invalidate it before waiting on the lock.
+        Interlocked.Increment(ref _positionSaveGeneration);
+        lock (_positionSaveGate)
+        {
+            Position = value;
+            return SavePosition?.Invoke(value) ?? false;
+        }
     }
 
     /// <summary>
     /// A drag dropped the card. Saved off the toast thread so the drop never stalls the card's animations;
     /// only the newest drop is written.
     /// </summary>
-    private void SetPositionFromCard(ToastPositionOptions value)
+    internal void SetPositionFromCard(ToastPositionOptions value)
     {
         Position = value;
         var save = SavePosition;

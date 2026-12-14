@@ -230,7 +230,7 @@ public static class ToastConfigStore
 
     /// <summary>
     /// The file as a JSON object, or null. <paramref name="hadContent"/> separates "missing or blank"
-    /// (false) from "has text that is not a usable object" (true).
+    /// (false) from "has text that is not a usable object, or exists but could not be read" (true).
     /// </summary>
     private static JObject? TryRead(string path, out bool hadContent)
     {
@@ -238,13 +238,29 @@ public static class ToastConfigStore
         try
         {
             if (!File.Exists(path)) return null;
-            var text = File.ReadAllText(path);
+            string text;
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    text = File.ReadAllText(path);
+                    break;
+                }
+                catch (FileNotFoundException) { return null; }
+                catch (DirectoryNotFoundException) { return null; }
+                catch (IOException) when (attempt < SwapAttempts) { System.Threading.Thread.Sleep(attempt * 10); }
+                catch (UnauthorizedAccessException) when (attempt < SwapAttempts) { System.Threading.Thread.Sleep(attempt * 10); }
+            }
             if (string.IsNullOrWhiteSpace(text)) return null;
             hadContent = true;
             return JToken.Parse(text) as JObject;
         }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
         catch
         {
+            // File existed but could not be read or parsed; never let Update replace it with a blank object.
+            hadContent = true;
             return null;
         }
     }

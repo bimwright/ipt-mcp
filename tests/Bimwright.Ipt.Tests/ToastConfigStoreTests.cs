@@ -301,4 +301,57 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.True(ToastConfigStore.Load(Cfg, Env()).EnableToast);
         Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
+
+    [Fact]
+    public void Save_retries_read_and_preserves_other_keys_while_exclusive_handle_briefly_holds_the_file()
+    {
+        File.WriteAllText(Cfg, """{"enableToast":true,"toastTheme":"dark","toastOpacity":76,"enableSendCode":false}""");
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(Cfg, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+        finally { holder.Join(); }
+
+        Assert.Null(holderError);
+        var saved = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Cfg));
+        Assert.Equal(false, saved.Value<bool>("enableToast"));
+        Assert.Equal("dark", saved.Value<string>("toastTheme"));
+        Assert.Equal(76, saved.Value<int>("toastOpacity"));
+        Assert.Equal(false, saved.Value<bool>("enableSendCode"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Save_fails_without_clobbering_other_keys_when_exclusive_handle_keeps_holding_the_file()
+    {
+        const string original = """{"enableToast":true,"toastTheme":"dark","toastOpacity":76,"enableSendCode":false}""";
+        File.WriteAllText(Cfg, original);
+        using (new FileStream(Cfg, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+
+        Assert.Equal(original, File.ReadAllText(Cfg));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
 }
