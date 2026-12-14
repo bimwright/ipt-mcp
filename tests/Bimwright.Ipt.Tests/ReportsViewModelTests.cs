@@ -223,6 +223,75 @@ namespace Bimwright.Ipt.Tests.Reports
             }
         }
 
+        // BW-REPORT-001 RC-PRF-02: a hidden window does not reload on folder or document events; showing it reloads once.
+        [Fact]
+        public async Task Hidden_window_skips_reloads_and_showing_it_reloads_once()
+        {
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a" }, Reports = new[] { Report("one", "a"), Report("two", "b") } };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                await vm.RefreshAsync();
+                Assert.Equal("one", Assert.Single(vm.Reports).ReportId);
+                var loads = runtime.LoadCount;
+                vm.SetWindowVisible(false);
+                for (var i = 0; i < 10; i++) runtime.RaiseReportsChanged();
+                runtime.ActiveDocument = new ActiveDocumentIdentity { Token = "b" };
+                runtime.RaiseActiveChanged();
+                Assert.Equal(loads, runtime.LoadCount);
+                Assert.Equal("one", Assert.Single(vm.Reports).ReportId);
+
+                vm.SetWindowVisible(true);
+                await vm.PendingRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(loads + 1, runtime.LoadCount);
+                Assert.Equal("two", Assert.Single(vm.Reports).ReportId);
+            }
+        }
+
+        // BW-REPORT-001 RC-PRF-02: exactly one load when the window is shown again after events while hidden.
+        [Fact]
+        public async Task Showing_a_hidden_window_loads_reports_exactly_once()
+        {
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a" }, Reports = new[] { Report("one", "a") } };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                vm.SetWindowVisible(false);
+                for (var i = 0; i < 10; i++) runtime.RaiseReportsChanged();
+                Assert.Equal(0, runtime.LoadCount);
+                vm.SetWindowVisible(true);
+                await vm.PendingRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(1, runtime.LoadCount);
+            }
+        }
+
+        // BW-REPORT-001 RC-PRF-06a: a refresh ends when the dispatcher refuses the post instead of waiting forever.
+        [Fact]
+        public async Task Refresh_ends_when_the_dispatcher_refuses_the_post()
+        {
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a" }, Reports = new[] { Report("one", "a") }, RefusePosts = true };
+            using (var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide))
+            {
+                await vm.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Empty(vm.Reports);
+                runtime.RefusePosts = false;
+                await vm.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal("one", Assert.Single(vm.Reports).ReportId);
+            }
+        }
+
+        // BW-REPORT-001 RC-PRF-06a: a post the dispatcher dropped during shutdown does not keep the refresh waiting after Dispose.
+        [Fact]
+        public async Task Dispose_ends_a_refresh_whose_post_never_runs()
+        {
+            var runtime = new FakeReportsRuntime { ActiveDocument = new ActiveDocumentIdentity { Token = "a" }, Reports = new[] { Report("one", "a") },
+                PostAction = action => { } };
+            var vm = new ReportsViewModel(runtime, new FakeNavigation(), DisplayMode.Wide);
+            var refresh = vm.RefreshAsync();
+            while (runtime.LoadCount == 0) await Task.Delay(10);
+            vm.Dispose();
+            await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(vm.Reports);
+        }
+
         [Theory]
         [InlineData(ReportNavigationOutcome.Selected, "Selected 2 items in Layout1.", ReportStatusTone.Success)]
         [InlineData(ReportNavigationOutcome.EntitiesGone, "The items are no longer in the document.", ReportStatusTone.Warning)]
@@ -462,7 +531,8 @@ namespace Bimwright.Ipt.Tests.Reports
             || OtherOpenDocuments.Any(open => ReportDocumentMatch.Matches(document, open));
         public event EventHandler ActiveDocumentChanged { add { _activeChanged += value; } remove { _activeChanged -= value; } }
         public Action<Action> PostAction { get; set; }
-        public void Post(Action action) { if (PostAction != null) PostAction(action); else action(); }
+        public bool RefusePosts { get; set; }
+        public bool Post(Action action) { if (RefusePosts) return false; if (PostAction != null) PostAction(action); else action(); return true; }
         public bool CopyResult { get; set; } = true;
         public string Copied { get; private set; }
         public bool CopyText(string text) { Copied = text; return CopyResult; }

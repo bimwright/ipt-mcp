@@ -98,4 +98,61 @@ public sealed class ReportFilesTests : IDisposable
         Assert.True(File.Exists(keep));
         Assert.Equal("keep", Assert.Single(ReportFiles.List(_dir)).TaskId);
     }
+
+    private static string Stamp(int second) =>
+        new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc).AddSeconds(second).ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture);
+
+    // BW-REPORT-001 RC-PRF-01: with 500 cached files, adding one file opens and parses exactly that one file.
+    [Fact]
+    public void Cache_reload_parses_only_new_or_changed_files()
+    {
+        var cache = new ReportFileCache();
+        for (var i = 0; i < 500; i++) Write(Stamp(i), Guid.NewGuid().ToString("N"), Report("t" + i));
+        Assert.Equal(500, cache.List(_dir).Count);
+        Assert.Equal(500, cache.ParsedFileCount);
+
+        Assert.Equal(500, cache.List(_dir).Count);
+        Assert.Equal(500, cache.ParsedFileCount);
+
+        Write(Stamp(500), Guid.NewGuid().ToString("N"), Report("t500"));
+        var reports = cache.List(_dir);
+        Assert.Equal(500, reports.Count);
+        Assert.Equal("t500", reports[0].TaskId);
+        Assert.Equal(501, cache.ParsedFileCount);
+    }
+
+    // BW-REPORT-001 RC-PRF-01: a changed file is read again; a deleted file leaves the list.
+    [Fact]
+    public void Cache_rereads_a_changed_file_and_drops_a_deleted_one()
+    {
+        var cache = new ReportFileCache();
+        var paths = Enumerable.Range(0, 3).Select(i => Write(Stamp(i), Guid.NewGuid().ToString("N"), Report("t" + i))).ToList();
+        Assert.Equal(3, cache.List(_dir).Count);
+
+        var changed = Report("changed and longer");
+        changed["report_id"] = Path.GetFileNameWithoutExtension(paths[2])[^32..];
+        File.WriteAllText(paths[2], changed.ToString());
+        File.SetLastWriteTimeUtc(paths[2], DateTime.UtcNow.AddMinutes(1));
+        File.Delete(paths[1]);
+        var reports = cache.List(_dir);
+
+        Assert.Equal(4, cache.ParsedFileCount);
+        Assert.Equal(new[] { "changed and longer", "t0" }, reports.Select(r => r.TaskId));
+    }
+
+    // BW-REPORT-001 RC-PRF-01: a file over the 8 MiB read cap is skipped without being read.
+    [Fact]
+    public void Cache_skips_files_over_the_read_cap_unread()
+    {
+        var cache = new ReportFileCache();
+        Write(Stamp(0), Guid.NewGuid().ToString("N"), Report("small"));
+        var large = Path.Combine(_dir, Stamp(1) + "-" + Guid.NewGuid().ToString("N") + ".json");
+        using (var stream = new FileStream(large, FileMode.CreateNew)) stream.SetLength(ReportFileCache.MaxReadBytes + 1);
+
+        var reports = cache.List(_dir);
+        cache.List(_dir);
+
+        Assert.Equal("small", Assert.Single(reports).TaskId);
+        Assert.Equal(1, cache.ParsedFileCount);
+    }
 }

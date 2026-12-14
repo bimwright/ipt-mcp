@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -107,7 +108,7 @@ public static class ReportFiles
             json["calls_truncated"] is JValue { Type: JTokenType.Boolean } t && (bool)t);
     }
 
-    private static IEnumerable<string> Files(string directory)
+    internal static IEnumerable<string> Files(string directory)
     {
         try
         {
@@ -123,4 +124,64 @@ public static class ReportFiles
     private static DateTimeOffset? Time(JObject obj, string key) =>
         Str(obj, key) is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value) ? value : null;
+}
+
+/// <summary>
+/// <see cref="ReportFiles.List"/> for a window that reloads often (BW-REPORT-001 RC-PRF-01): a file whose write time
+/// and length are unchanged since the last call is not read again, a file over <see cref="MaxReadBytes"/> is skipped
+/// unread, and a deleted file leaves the cache. Safe from any thread; file reads hold no lock.
+/// </summary>
+public sealed class ReportFileCache
+{
+    /// <summary>Report files larger than this are skipped without being read.</summary>
+    public const long MaxReadBytes = 8L * 1024 * 1024;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private int _parsedFiles;
+
+    /// <summary>Files opened and parsed since this cache was created (test counter).</summary>
+    public int ParsedFileCount => Volatile.Read(ref _parsedFiles);
+
+    /// <summary>Newest first, at most <see cref="ReportFiles.MaxListed"/> files looked at. Unreadable files are skipped.</summary>
+    public IReadOnlyList<ReportItem> List(string directory)
+    {
+        var items = new List<ReportItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in ReportFiles.Files(directory).Take(ReportFiles.MaxListed))
+        {
+            seen.Add(path);
+            FileInfo file;
+            try
+            {
+                file = new FileInfo(path);
+                if (!file.Exists) continue;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { continue; }
+            var stamp = (file.LastWriteTimeUtc, file.Length);
+            Entry? cached;
+            lock (_gate) _entries.TryGetValue(path, out cached);
+            if (cached != null && cached.Stamp == stamp)
+            {
+                if (cached.Item != null) items.Add(cached.Item);
+                continue;
+            }
+            ReportItem? item = null;
+            if (stamp.Length <= MaxReadBytes)
+            {
+                Interlocked.Increment(ref _parsedFiles);
+                item = ReportFiles.Read(path);
+            }
+            // A file that is too large or not a report is remembered too, so it is not read again until it changes.
+            lock (_gate) _entries[path] = new Entry(stamp, item);
+            if (item != null) items.Add(item);
+        }
+        lock (_gate)
+        {
+            foreach (var stale in _entries.Keys.Where(k => !seen.Contains(k)).ToList()) _entries.Remove(stale);
+        }
+        return items;
+    }
+
+    private sealed record Entry((DateTime WriteUtc, long Length) Stamp, ReportItem? Item);
 }

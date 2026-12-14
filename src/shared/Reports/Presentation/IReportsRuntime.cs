@@ -13,7 +13,8 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         ActiveDocumentIdentity ActiveDocument { get; }
         bool IsDocumentOpen(ReportDocument document);
         event EventHandler ActiveDocumentChanged;
-        void Post(Action action);
+        /// <summary>Queues <paramref name="action"/> on the UI thread; false when it was not queued (the dispatcher is shutting down).</summary>
+        bool Post(Action action);
         bool CopyText(string text);
         DateTime Now { get; }
         TimeZoneInfo LocalTimeZone { get; }

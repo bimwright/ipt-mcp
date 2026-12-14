@@ -26,7 +26,9 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         private readonly INavigationService _navigation;
         private readonly object _gate = new object();
         private readonly List<ReportListItemViewModel> _all = new List<ReportListItemViewModel>();
+        private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
         private bool _loading, _pending, _rebuildingVisible;
+        private bool _windowVisible = true, _activeDirty;
         private volatile bool _disposed;
         private long _generation;
         private Task _refreshTask;
@@ -64,6 +66,8 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         public RelayCommand CopyCommand { get; }
         public int CopyAttempt { get; private set; }
         public bool LastCopySucceeded { get; private set; }
+        /// <summary>The refresh running now, or a completed task (tests await it).</summary>
+        internal Task PendingRefresh { get { lock (_gate) return _loading ? _refreshTask : Task.CompletedTask; } }
         internal ReportReadingPosition CompactReadingPosition { get; set; }
         internal ReportReadingPosition WideReadingPosition { get; set; }
         public ReportHostStatus HostStatus => _runtime.HostStatus;
@@ -184,15 +188,58 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
             }
         }
 
+        /// <summary>
+        /// Runs <paramref name="action"/> on the UI thread. The task also ends (without running the action) when the
+        /// runtime refuses the post or the view model is disposed, so a refresh never waits on a dispatcher that has
+        /// shut down (BW-REPORT-001 RC-PRF-06a).
+        /// </summary>
         private Task PostAsync(Action action)
         {
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _runtime.Post(() =>
+            lock (_gate)
             {
-                try { action(); completion.TrySetResult(true); }
-                catch (Exception ex) { completion.TrySetException(ex); }
-            });
+                if (_disposed) return Task.CompletedTask;
+                _pendingPosts.Add(completion);
+            }
+            bool queued;
+            try
+            {
+                queued = _runtime.Post(() =>
+                {
+                    try { action(); completion.TrySetResult(true); }
+                    catch (Exception ex) { completion.TrySetException(ex); }
+                    finally { lock (_gate) _pendingPosts.Remove(completion); }
+                });
+            }
+            catch
+            {
+                lock (_gate) _pendingPosts.Remove(completion);
+                throw;
+            }
+            if (!queued)
+            {
+                lock (_gate) _pendingPosts.Remove(completion);
+                completion.TrySetResult(false);
+            }
             return completion.Task;
+        }
+
+        /// <summary>
+        /// The window tells the view model when it is hidden or shown. While hidden, folder and active-document events
+        /// only mark the list stale; showing the window applies them with one refresh (BW-REPORT-001 RC-PRF-02).
+        /// </summary>
+        public void SetWindowVisible(bool visible)
+        {
+            if (_disposed) return;
+            _windowVisible = visible;
+            if (!visible) return;
+            if (_activeDirty)
+            {
+                _activeDirty = false;
+                foreach (var item in _all) item.UpdateActiveDocument();
+                _selectedDetail?.UpdateActiveDocument();
+            }
+            _ = RefreshAsync();
         }
 
         public void SelectReport(ReportListItemViewModel report)
@@ -364,12 +411,14 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
                 copied ? ReportStatusTone.Success : ReportStatusTone.Error);
         }
 
-        private void OnReportsChanged(object sender, EventArgs e) { if (!_disposed) _ = RefreshAsync(); }
+        // A hidden window skips the reload; SetWindowVisible(true) reloads once when it is shown again (RC-PRF-02).
+        private void OnReportsChanged(object sender, EventArgs e) { if (!_disposed && _windowVisible) _ = RefreshAsync(); }
         private void OnActiveDocumentChanged(object sender, EventArgs e)
         {
             _runtime.Post(() =>
             {
                 if (_disposed) return;
+                if (!_windowVisible) { _activeDirty = true; return; }
                 foreach (var item in _all) item.UpdateActiveDocument();
                 _selectedDetail?.UpdateActiveDocument();
                 RebuildVisible();
@@ -417,13 +466,18 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         }
         public void Dispose()
         {
+            List<TaskCompletionSource<bool>> pending;
             lock (_gate)
             {
                 if (_disposed) return;
                 _disposed = true;
                 _generation++;
                 _pending = false;
+                pending = _pendingPosts.ToList();
+                _pendingPosts.Clear();
             }
+            // A post the dispatcher dropped during shutdown would never run; end the waits here.
+            foreach (var completion in pending) completion.TrySetResult(false);
             _runtime.ReportsChanged -= OnReportsChanged;
             _runtime.ActiveDocumentChanged -= OnActiveDocumentChanged;
             _runtime.HostStatusChanged -= OnHostStatusChanged;

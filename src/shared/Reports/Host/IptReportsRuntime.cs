@@ -22,6 +22,7 @@ namespace Bimwright.Ipt.Shared.Reports.Host
         private readonly Dispatcher _dispatcher;
         private readonly ReportFolderWatcher _watcher;
         private readonly Func<ReportHostStatus> _hostStatus;
+        private readonly ReportFileCache _files = new ReportFileCache();
         private volatile ActiveDocumentIdentity _active;
         private volatile ReportHostStatus _host;
 
@@ -59,14 +60,15 @@ namespace Bimwright.Ipt.Shared.Reports.Host
         }
 
         public IReadOnlyList<AgentReport> LoadReports() =>
-            ReportFiles.List(_directory).Select(item => IptReportAdapter.ToAgentReport(item)).ToList();
+            _files.List(_directory).Select(item => IptReportAdapter.ToAgentReport(item)).ToList();
 
         public void DeleteReport(string reportId) => ReportFiles.Delete(_directory, reportId);
 
-        public void Post(Action action)
+        public bool Post(Action action)
         {
-            if (action == null || _dispatcher.HasShutdownStarted) return;
+            if (action == null || _dispatcher.HasShutdownStarted) return false;
             _dispatcher.BeginInvoke(action);
+            return true;
         }
 
         public bool CopyText(string text)
