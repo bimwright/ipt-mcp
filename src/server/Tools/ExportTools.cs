@@ -143,6 +143,49 @@ public sealed class ExportTools
         }, ct, timeoutMs: 300_000);
     }
 
+    [McpServerTool(Name = "inventor_export_bodies_stl", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Can overwrite files when overwrite=true (replaced files are not restored; there is no undo); documents are not modified. Export solid bodies to STL with a name per body, for CFD meshers such as OpenFOAM snappyHexMesh, across many part documents in one call: items=[{document, bodies?, key?, names?}] (max 200 items / 2000 bodies). document: full path or name of a part already open or loaded in Inventor; omit for the active part. bodies: 1-based index, 'body:N' or names (default all solids). names: {body ref: solid name} (letters, digits, _ - .); default solid name <key>_<body name> (key defaults to the part file name). layout=combined (default) writes one ASCII file <out_dir>\\<file_name> (default bodies.stl) with a named solid per body (OpenFOAM regions); layout=per_body writes <out_dir>\\<solid>.stl per body, format ascii (default) or binary. units: m (default, what OpenFOAM reads) or mm; coordinates are each part's own. tolerance_mm (default 0.1, 0.001..10): largest gap between a facet and the surface. Shared edge points are merged and triangles face outward. out_dir must be under an allowed output root (user profile, temp or BIMWRIGHT_INVENTOR_EXPORT_ROOT). All documents, bodies, names and paths are checked before the first write; existing files are refused unless overwrite=true. combined writes nothing if any body fails; per_body reports a failing body and continues. verify=true (default) reads every file back and checks it is closed (every edge shared by two triangles), faces outward, and matches the body's volume and bbox within the tolerance. Returns requested/exported/verified/failed, triangles, solids[] (names in file order), max_volume_rel_error, max_bbox_error_mm and failures[{document, key, id, name, solid, file, triangles, volume_mm3, bbox_mm, verify?, error?}]; detail=true returns that row for every body.")]
+    public Task<string> ExportBodiesStl(
+        [Description("JSON array of {document?, bodies?, key?, names?} objects.")] System.Text.Json.JsonElement items,
+        string out_dir,
+        string layout = "combined",
+        string format = "ascii",
+        string units = "m",
+        string? file_name = null,
+        double tolerance_mm = StlExportOptions.DefaultToleranceMm,
+        bool verify = true, bool overwrite = false, bool detail = false, CancellationToken ct = default)
+    {
+        if (JsonArg.From(items) is not JArray list || list.Count == 0)
+            return Task.FromResult(Error("INVALID_ARGUMENT", "items must be a non-empty array of {document, bodies?, key?, names?}"));
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is not JObject item)
+                return Task.FromResult(Error("INVALID_ARGUMENT", $"items[{i}] must be an object"));
+            if (StlExportOptions.ValidateNames(item["names"], $"items[{i}]") is { } namesError)
+                return Task.FromResult(Error("INVALID_ARGUMENT", namesError));
+        }
+        if (string.IsNullOrWhiteSpace(out_dir))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "out_dir is required"));
+        if (ExportPathPolicy.ValidateWriteFolderPath(out_dir, "out_dir") is { } rejection)
+            return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        var p = new JObject
+        {
+            ["items"] = list,
+            ["out_dir"] = out_dir,
+            ["layout"] = layout,
+            ["format"] = format,
+            ["units"] = units,
+            ["tolerance_mm"] = tolerance_mm,
+            ["verify"] = verify,
+            ["overwrite"] = overwrite,
+            ["detail"] = detail,
+        };
+        if (file_name != null) p["file_name"] = file_name;
+        if (StlExportOptions.Parse(p, out var optionError) == null)
+            return Task.FromResult(Error("INVALID_ARGUMENT", optionError!));
+        return Call("export_bodies_stl", p, ct, timeoutMs: 300_000);
+    }
+
     [McpServerTool(Name = "inventor_derive_envelope", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
      Description("Can discard or overwrite persisted data; Inventor undo cannot restore discarded edits or overwritten files. Create a new part document containing a derived-component feature from a source part/assembly — the envelope path for interop (SAT→Revit) and simplified reference geometry. outputPath: absolute .ipt under an allowed output root (the derived document is saved there). sourcePath defaults to the active document (must have been saved); .ipt sources derive per-solid, .iam sources derive per-occurrence. deriveStyle=multiple|single_seams|single_no_seams. includeBodies: source solid names or 'body:N' indices to keep (part sources only — incompatible with boundingBox and rejected for .iam). boundingBox=true derives every solid/occurrence as its bounding box — the lightweight-envelope mode. includeParameters carries source parameters. activate=false creates the document hidden. Returns document/path/style/solids-or-occurrences counts.")]
     public Task<string> DeriveEnvelope(

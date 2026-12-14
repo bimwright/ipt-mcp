@@ -1,6 +1,6 @@
-# MCP Tool Catalog (153 Tools)
+# MCP Tool Catalog (154 Tools)
 
-`ipt-mcp` exposes **153 tools** across **19 toolsets** by default (`--toolsets all`): **147 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
+`ipt-mcp` exposes **154 tools** across **19 toolsets** by default (`--toolsets all`): **148 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
 
 All length inputs use **mm** and angles use **degrees**; the add-in converts to Inventor's internal centimeters and radians at the handler boundary.
 
@@ -129,7 +129,7 @@ Solid modeling, work geometry, recipe-based part generation, multi-solid builds,
 | `inventor_create_part` | No | Build a complete part from a JSON recipe in one call (parameters, sketches, extrude/hole/fillet/chamfer, material, iProperties, Save-As; `dry_run` validates only). |
 | `inventor_build_solids` | No | Build multiple extruded solids (`box`, `tube`, `prism`, `extrude`) in an existing part in one undo step with pre-validation, volume checks, and resumable `next_index`. |
 
-## `export` (11 tools, 1 read-only)
+## `export` (12 tools, 1 read-only)
 
 Camera control, view capture, and CAD/BIM geometry export (paths must stay inside an allowed export root).
 
@@ -141,6 +141,7 @@ Camera control, view capture, and CAD/BIM geometry export (paths must stay insid
 | `inventor_export_stl` | No | Export active part or assembly to STL (`.stl`). |
 | `inventor_export_sat` | No | Export active part or assembly to ACIS SAT (`.sat`, `acis_version=7` for Revit interop). |
 | `inventor_export_bodies_sat` | No | Export solid bodies one SAT file per body across open parts with path preflight and `verify=true` readback. |
+| `inventor_export_bodies_stl` | No | Export solid bodies to STL with a named solid per body (OpenFOAM/CFD): one combined ASCII file or one file per body (ASCII/binary), `units=m|mm`, `tolerance_mm`; shared edges merged, triangles outward, `verify=true` reads back and checks closed surface, volume and bbox. |
 | `inventor_derive_envelope` | No | Create a derived envelope `.ipt` from a part/assembly (`derive_style`, `include_bodies`, lightweight `bounding_box` mode). |
 | `inventor_export_dxf` | No | Export a 2D DXF declaring explicit source (`sketch` or `flat_pattern`). |
 | `inventor_view_fit` | Yes | Zoom-fit the active view to model extents without modifying the document. |

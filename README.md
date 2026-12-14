@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#supported-versions"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP-153%20tools-6C47FF" alt="MCP 153 tools" /></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP-154%20tools-6C47FF" alt="MCP 154 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,7 +32,7 @@
 | Host application | Autodesk Inventor 2022-2027 (Windows) |
 | Architecture | .NET 10 MCP stdio server + in-process per-year Inventor add-in (STA marshaled) |
 | Local transport | Loopback TCP (2022-2024) and Named Pipe (2025-2027), token-authenticated |
-| Tool surface | 153 typed tools across 19 toolsets (147 with `--disable-send-code`), plus C# scripting and ToolBaker |
+| Tool surface | 154 typed tools across 19 toolsets (148 with `--disable-send-code`), plus C# scripting and ToolBaker |
 | Safety controls | `--read-only` mode (40 read-only tools), explicit PID/document pinning, output budgets, checkpoints |
 | MCP protocol | MCP stdio (Tools, Prompts, explicit permission annotations, response budgets) |
 | License | Apache-2.0 |
@@ -46,7 +46,7 @@
 | Assemblies and verification | Place single or batch occurrences, author iMates, add constraints, configure design views and appearances, and run BOM, DOF, constraint health, interference, and minimum-distance clearance checks. |
 | Native drawings | Create `.idw`/`.dwg` sheets, base/projected/section/detail views, attached dimensions, balloons, notes, symbols, custom tables, view sketches, document-local styles, PNG sheet captures, and PDF/DWG/DXF exports. |
 | Sheet fabrication and iLogic | Author sheet fabrication parts, faces, flanges, cutouts, thickness overrides, trial unwraps, and flat patterns; inspect and run internal/external iLogic rules, commands, and undo. |
-| Export and visual inspection | Control camera and view states, capture multi-angle PNGs, derive lightweight envelopes, and export STEP, STL, ACIS SAT (Revit interop), and DXF. |
+| Export and visual inspection | Control camera and view states, capture multi-angle PNGs, derive lightweight envelopes, and export STEP, STL (whole document, or named solids per body for CFD such as OpenFOAM), ACIS SAT (Revit interop), and DXF. |
 | C# scripting, ToolBaker, host UI | Execute synchronous Roslyn C# (`inventor_send_code`) with reusable code modules, bake repeated workflows via ToolBaker, and monitor live WPF activity toasts, command history, and saved task reports. |
 
 ## Showcase
@@ -138,7 +138,7 @@ Always use 4-digit calendar years (`2022-2027`), never legacy version codes. Che
 | `properties` | Yes | 3 | 4 | `inventor_get_iproperty`, `inventor_set_iproperty`, `inventor_list_iproperty_sets`, `inventor_get_mass_properties` |
 | `sketch` | Yes | 0 | 11 | `inventor_create_sketch`, `inventor_draw_rectangle`, `inventor_add_sketch_point_dimension`, `inventor_close_sketch` |
 | `feature` | Yes | 0 | 17 | `inventor_extrude`, `inventor_fillet`, `inventor_hole`, `inventor_create_part`, `inventor_build_solids`, `inventor_batch_execute` |
-| `export` | Yes | 1 | 11 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
+| `export` | Yes | 1 | 12 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
 | `assembly` | Yes | 0 | 9 | `inventor_place_occurrence`, `inventor_place_occurrences`, `inventor_add_constraint`, `inventor_create_design_view` |
 | `assembly_query` | Yes | 6 | 6 | `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
 | `drawing_query` | Yes | 2 | 2 | `inventor_get_drawing_info`, `inventor_find_view_geometry` |
@@ -151,8 +151,8 @@ Always use 4-digit calendar years (`2022-2027`), never legacy version codes. Che
 | `toolbaker` | Yes | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | Yes | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-Default startup (`--toolsets all`) exposes **153 tools** (**147** with `--disable-send-code`; **40** under `--read-only`). Use `--toolsets <csv>` to narrow exposure.
-Complete 153-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/benchmarks/README.md](docs/benchmarks/README.md).
+Default startup (`--toolsets all`) exposes **154 tools** (**148** with `--disable-send-code`; **40** under `--read-only`). Use `--toolsets <csv>` to narrow exposure.
+Complete 154-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/benchmarks/README.md](docs/benchmarks/README.md).
 
 ## Safety and Permissions
 
@@ -171,7 +171,7 @@ Complete 153-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/ben
 | [AGENTS.md](AGENTS.md) | Agent installation, update verification, and operating instructions |
 | [docs/install.md](docs/install.md) | Setup ZIP, checksums, upgrades, uninstall, build from source, Not Redistributed |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Configuration for Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Full catalog of all 153 MCP tools, document targeting, selectors, dialogs |
+| [docs/tools.md](docs/tools.md) | Full catalog of all 154 MCP tools, document targeting, selectors, dialogs |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, response budgets, spill files, call logging |
 | [docs/safety.md](docs/safety.md) | Target pinning, verified 40-tool read-only allowlist, permissions, C#/iLogic policy, health |
 | [docs/host-ui.md](docs/host-ui.md) | Smart WPF activity toasts, task reports, ribbon toggles, command history |

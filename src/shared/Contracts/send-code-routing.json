@@ -10,6 +10,14 @@
       "reason": "For per-body SAT export, consider this tool: many parts and bodies in one call, preflighted paths, per-body read-back verification and per-body errors. It writes part coordinates; transforms or other formats still need a script."
     },
     {
+      "id": "per-body-stl",
+      "all_patterns": ["\\.\\s*CalculateFacets(?:WithOptions)?\\s*\\("],
+      "any_patterns": ["\\bFile\\s*\\.\\s*(?:WriteAll|Create|Open|AppendAll)", "\\b(?:StreamWriter|BinaryWriter|FileStream)\\b"],
+      "tool": "inventor_export_bodies_stl",
+      "args_sketch": {"items": [{"document": "<open part path or name>", "names": {"body:1": "<solid name>"}}], "out_dir": "<allowed output dir>", "units": "m", "verify": true},
+      "reason": "For STL files with a named solid per body (OpenFOAM, CFD), consider this tool: shared edge points merged, triangles turned outward, every file read back and checked closed against the body's volume and bbox. It writes part coordinates; assembly positions still need a script."
+    },
+    {
       "id": "extrude-solids",
       "all_patterns": ["\\.\\s*ExtrudeFeatures\\b"],
       "any_patterns": ["\\.\\s*WorkPlanes\\s*\\.\\s*AddFixed\\s*\\(", "\\.\\s*SketchLines\\b", "\\.\\s*SketchCircles\\b"],

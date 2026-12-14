@@ -19,6 +19,8 @@ public sealed class SendCodeRoutingTests : IDisposable
     [Theory]
     [InlineData(Survey, "inventor_list_occurrences")]
     [InlineData("pd.ComponentDefinition.SurfaceBodies[1].DataIO.WriteDataToFile(\"ACIS SAT\", path);", "inventor_export_bodies_sat")]
+    [InlineData("b.CalculateFacets(0.01, out var vc, out var fc, out var v, out var n, out var ix); File.WriteAllText(path, sb.ToString());", "inventor_export_bodies_stl")]
+    [InlineData("using var w = new StreamWriter(path); body.CalculateFacetsWithOptions(0.01, opts, out var vc, out var fc, out var v, out var n, out var ix, out var tx);", "inventor_export_bodies_stl")]
     [InlineData("var wp = def.WorkPlanes.AddFixed(o, x, y); var sk = def.Sketches.Add(wp); sk.SketchLines.AddAsTwoPointRectangle(a, b); def.Features.ExtrudeFeatures.AddByDistanceExtent(p, 1, d, op);", "inventor_build_solids")]
     [InlineData("return doc.ComponentDefinition.Occurrences[1].Appearance.DisplayName;", "inventor_list_occurrences")]
     [InlineData("return doc.ComponentDefinition.AnalyzeInterference(items);", "inventor_check_interference")]
@@ -62,6 +64,10 @@ public sealed class SendCodeRoutingTests : IDisposable
         => Assert.Null(SendCodeRouting.Match(code));
 
     [Fact]
+    public void Faceting_that_writes_no_file_gets_no_stl_hint()
+        => Assert.Null(SendCodeRouting.Match("b.CalculateFacets(0.01, out var vc, out var fc, out var v, out var n, out var ix); return fc;"));
+
+    [Fact]
     public void Interpolation_expressions_remain_code_and_member_comparisons_are_not_writes()
     {
         Assert.NotNull(SendCodeRouting.Match("return $\"{doc.ComponentDefinition.Occurrences[1].RangeBox}\";"));
@@ -94,7 +100,7 @@ public sealed class SendCodeRoutingTests : IDisposable
         using var stream = typeof(CodeTools).Assembly.GetManifestResourceStream("Bimwright.Ipt.SendCodeRouting.json")!;
         using var reader = new StreamReader(stream);
         var rules = (JArray)JObject.Parse(reader.ReadToEnd())["rules"]!;
-        Assert.Equal(15, rules.Count);
+        Assert.Equal(16, rules.Count);
         Assert.Equal(rules.Count, rules.Select(r => (string?)r["id"]).Distinct().Count());
         var methods = Program.ResolveToolTypesForRegistration(new InventorMcpConfig()).SelectMany(t => t.GetMethods());
         foreach (var rule in rules)

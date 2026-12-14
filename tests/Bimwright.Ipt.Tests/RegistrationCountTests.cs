@@ -9,7 +9,7 @@ using Xunit;
 namespace Bimwright.Ipt.Tests;
 
 /// <summary>
-/// Declares the surface: 153 all-enabled, 147 code-off and 40 read-only.
+/// Declares the surface: 154 all-enabled, 148 code-off and 40 read-only.
 /// These expectations do not claim that the current source has been built or tested.
 /// </summary>
 public sealed class RegistrationCountTests
@@ -36,7 +36,7 @@ public sealed class RegistrationCountTests
     };
 
     [Fact]
-    public void All_toolsets_with_send_code_register_exactly_145_tools()
+    public void All_toolsets_with_send_code_register_exactly_146_tools()
     {
         var names = ToolNames(AllEnabled());
 
@@ -44,11 +44,11 @@ public sealed class RegistrationCountTests
         var distinct = names.Distinct(StringComparer.Ordinal).ToArray();
         Assert.Equal(distinct.Length, names.Length);
 
-        Assert.Equal(153, names.Length);
+        Assert.Equal(154, names.Length);
     }
 
     [Fact]
-    public void The_145_tools_match_the_frozen_surface()
+    public void The_146_tools_match_the_frozen_surface()
     {
         var names = new HashSet<string>(ToolNames(AllEnabled()), StringComparer.Ordinal);
 
@@ -86,10 +86,10 @@ public sealed class RegistrationCountTests
             "inventor_hole", "inventor_circular_pattern", "inventor_rectangular_pattern", "inventor_combine", "inventor_batch_execute",
             "inventor_loft", "inventor_sweep", "inventor_create_work_point", "inventor_create_bim_connector",
             "inventor_create_part", "inventor_build_solids",
-            // export (11)
+            // export (12)
             "inventor_capture_view", "inventor_export_step", "inventor_export_stl", "inventor_export_dxf",
             "inventor_view_fit", "inventor_set_view_orientation", "inventor_set_camera", "inventor_export_sat",
-            "inventor_derive_envelope", "inventor_set_view_state", "inventor_export_bodies_sat",
+            "inventor_derive_envelope", "inventor_set_view_state", "inventor_export_bodies_sat", "inventor_export_bodies_stl",
             // code (6: send_code + modules + iLogic source authoring)
             "inventor_send_code", "inventor_save_code_module", "inventor_list_code_modules", "inventor_delete_code_module",
             "inventor_ilogic_run_snippet",
@@ -114,7 +114,7 @@ public sealed class RegistrationCountTests
             "inventor_list_commands", "inventor_run_command", "inventor_undo",
         };
 
-        Assert.Equal(153, expected.Length);
+        Assert.Equal(154, expected.Length);
         foreach (var e in expected)
             Assert.True(names.Contains(e), $"missing expected tool: {e}");
         // and nothing extra beyond the expected surface
@@ -137,7 +137,7 @@ public sealed class RegistrationCountTests
     public void Disabling_source_execution_hides_upsert_but_keeps_existing_rule_execution()
     {
         var names = ToolNames(new InventorMcpConfig { Toolsets = { "all" }, EnableSendCode = false });
-        Assert.Equal(147, names.Length);
+        Assert.Equal(148, names.Length);
         Assert.DoesNotContain("inventor_ilogic_upsert_rule", names);
         Assert.DoesNotContain("inventor_ilogic_run_snippet", names);
         Assert.Contains("inventor_ilogic_run_rule", names);
@@ -213,6 +213,6 @@ public sealed class RegistrationCountTests
         var names = ToolNames(new InventorMcpConfig());
         Assert.Contains("inventor_send_code", names);
         Assert.Contains("inventor_ilogic_run_snippet", names);
-        Assert.Equal(153, names.Length);
+        Assert.Equal(154, names.Length);
     }
 }

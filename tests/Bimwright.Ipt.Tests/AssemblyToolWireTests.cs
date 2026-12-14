@@ -58,6 +58,81 @@ public sealed class AssemblyToolWireTests : IDisposable
     }
 
     [Fact]
+    public async Task Export_bodies_stl_sends_its_options_and_names_and_returns_the_add_in_summary()
+    {
+        var exports = new ExportTools(_client);
+        var items = JsonDocument.Parse("[{\"document\":\"Domain.ipt\",\"bodies\":[\"body:1\",\"Heater\"],\"names\":{\"body:1\":\"fluid\",\"Heater\":\"heater\"}}]").RootElement;
+        var outDir = Path.Combine(Path.GetTempPath(), "ipt-stl-out");
+        var summary = new JObject
+        {
+            ["ok"] = true,
+            ["file"] = Path.Combine(outDir, "domain.stl"),
+            ["units"] = "m",
+            ["exported"] = 2,
+            ["verified"] = 2,
+            ["solids"] = new JArray("fluid", "heater"),
+        };
+        var (sent, result) = await CaptureWithResultAsync(
+            () => exports.ExportBodiesStl(items, outDir, file_name: "domain.stl", tolerance_mm: 0.05, overwrite: true), summary);
+        AssertEnvelope(sent, "export_bodies_stl", "items", "out_dir", "layout", "format", "units", "file_name",
+            "tolerance_mm", "verify", "overwrite", "detail");
+        var p = sent["params"]!;
+        Assert.Equal("combined", (string?)p["layout"]);
+        Assert.Equal("ascii", (string?)p["format"]);
+        Assert.Equal("m", (string?)p["units"]);
+        Assert.Equal("domain.stl", (string?)p["file_name"]);
+        Assert.Equal(0.05, p.Value<double>("tolerance_mm"));
+        Assert.True(p.Value<bool>("verify"));
+        Assert.True(p.Value<bool>("overwrite"));
+        Assert.Equal("heater", (string?)p["items"]?[0]?["names"]?["Heater"]);
+        Assert.Equal(new[] { "fluid", "heater" }, result["solids"]!.Select(s => (string)s!));
+        Assert.Equal(2, result.Value<int>("verified"));
+
+        // per_body binary leaves file_name off the wire
+        var perBody = await CaptureAsync(() => exports.ExportBodiesStl(items, outDir, layout: "per_body", format: "binary", units: "mm"));
+        Assert.False(((JObject)perBody["params"]!).ContainsKey("file_name"));
+        Assert.Equal("per_body", (string?)perBody["params"]?["layout"]);
+    }
+
+    [Theory]
+    [InlineData("[]", null, null, null, "items must be a non-empty array")]
+    [InlineData("[1]", null, null, null, "items[0] must be an object")]
+    [InlineData("[{\"names\":{\"body:1\":\"in let\"}}]", null, null, null, "items[0].names['body:1']")]
+    [InlineData("[{}]", "combined", "binary", null, "layout=combined needs format=ascii")]
+    [InlineData("[{}]", "per_body", "ascii", "a.stl", "file_name applies to layout=combined")]
+    [InlineData("[{}]", "combined", "ascii", "..\\a.stl", "plain file name")]
+    [InlineData("[{}]", "combined", "ascii", "a.obj", "ending in .stl")]
+    public async Task Export_bodies_stl_refuses_bad_arguments_before_sending(string itemsJson, string? layout, string? format, string? fileName, string message)
+    {
+        var exports = new ExportTools(_client);
+        var json = await exports.ExportBodiesStl(JsonDocument.Parse(itemsJson).RootElement, Path.Combine(Path.GetTempPath(), "ipt-stl-out"),
+            layout: layout ?? "combined", format: format ?? "ascii", file_name: fileName);
+        Assert.Equal("INVALID_ARGUMENT", ErrorCode(json));
+        Assert.Contains(message, (string?)JObject.Parse(json)["error"]?["message"]);
+    }
+
+    [Theory]
+    [InlineData("cm", 0.1)]
+    [InlineData("m", 0.0)]
+    [InlineData("m", 20.0)]
+    public async Task Export_bodies_stl_refuses_units_and_tolerances_it_cannot_write(string units, double tolerance)
+    {
+        var exports = new ExportTools(_client);
+        var json = await exports.ExportBodiesStl(JsonDocument.Parse("[{}]").RootElement, Path.Combine(Path.GetTempPath(), "ipt-stl-out"),
+            units: units, tolerance_mm: tolerance);
+        Assert.Equal("INVALID_ARGUMENT", ErrorCode(json));
+    }
+
+    [Fact]
+    public async Task Export_bodies_stl_refuses_an_out_dir_outside_the_allowed_roots()
+    {
+        var exports = new ExportTools(_client);
+        var json = await exports.ExportBodiesStl(JsonDocument.Parse("[{}]").RootElement, @"Q:\not-allowed\stl");
+        Assert.Equal("INVALID_ARGUMENT", ErrorCode(json));
+        Assert.Contains("out_dir", (string?)JObject.Parse(json)["error"]?["message"]);
+    }
+
+    [Fact]
     public async Task Build_solids_emits_wire_keys_and_returns_every_local_validation_error()
     {
         var features = new FeatureTools(_client);

@@ -20,6 +20,7 @@ internal static class InventorTaskSupport
     {
         "inventor_check_interference",
         "inventor_export_bodies_sat",
+        "inventor_export_bodies_stl",
         "inventor_export_drawing",
         "inventor_export_step",
         "inventor_export_sat",
