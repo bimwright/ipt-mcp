@@ -13,6 +13,10 @@ public static class ReportLimits
     public const int TaskIdLength = 80;
     public const int SummaryLength = 120;
     public const int BodyBytes = 32 * 1024;
+    /// <summary>Link limits of the Markdown-lite body parser (rvt-mcp ReportLimits parity).</summary>
+    public const int Links = 300;
+    public const int IdsPerLink = 500;
+    public const int TotalIds = 2000;
 
     /// <summary>A nonempty single-line string of at most <paramref name="max"/> characters, trimmed; else null.</summary>
     public static string? SingleLine(JToken? token, int max)

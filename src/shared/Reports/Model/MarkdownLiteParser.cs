@@ -1,6 +1,7 @@
 #nullable disable
 using System.Collections.Generic;
 using System.Text;
+using Bimwright.Ipt.Shared.Contracts;
 
 namespace Bimwright.Ipt.Shared.Reports.Model
 {

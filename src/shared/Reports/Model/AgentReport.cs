@@ -42,8 +42,6 @@ namespace Bimwright.Ipt.Shared.Reports.Model
         public string TargetId { get; set; }
         [JsonProperty("pid")]
         public int Pid { get; set; }
-        [JsonProperty("acad_year")]
-        public int AcadYear { get; set; }
         [JsonProperty("process_start_utc")]
         public string ProcessStartUtc { get; set; }
     }
