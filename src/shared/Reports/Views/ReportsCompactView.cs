@@ -37,7 +37,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private readonly ComboBox _filter;
         private readonly TextBlock _count, _empty;
         private readonly ListBox _feed;
-        private readonly Button _newReportsButton;
+        private readonly Button _newReportsButton, _import;
         private readonly DispatcherTimer _calendarTimer;
         private readonly HashSet<string> _newReports = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<ReportCard> _cards = new HashSet<ReportCard>();
@@ -69,8 +69,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _filter.SelectionChanged += OnFilterSelected;
             _count = new TextBlock { FontSize = 11.5, Foreground = _palette.TextSecondary, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0) };
+            _import = ReportShareViews.ImportButton(_vm.ImportCommand, _palette);
+            DockPanel.SetDock(_import, Dock.Right);
             DockPanel.SetDock(_count, Dock.Right);
             var headPanel = new DockPanel();
+            headPanel.Children.Add(_import);
             headPanel.Children.Add(_count);
             headPanel.Children.Add(new Border { Child = _filter, HorizontalAlignment = HorizontalAlignment.Left });
             var head = new Border { Padding = new Thickness(10, 8, 10, 8), Background = _palette.Side, BorderBrush = _palette.BorderBrush,
@@ -131,6 +134,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         internal ListBox Feed => _feed;
         internal TextBlock CountText => _count;
         internal TextBlock EmptyTextBlock => _empty;
+        internal Button ImportButton => _import;
         internal CompactCardBody OpenBody => _body;
 
         internal void CaptureReadingPosition()
@@ -163,6 +167,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             IsVisibleChanged -= OnVisibleChanged;
             _feed.ItemsSource = null;
             _feed.ClearValue(OwnerProperty);
+            _import.Command = null;
             _cards.Clear();
             _body?.Dispose();
             _body = null;
@@ -607,13 +612,13 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         }
     }
 
-    /// <summary>Open card content: meta with Copy / Delete at its right, as in wide mode, then the body.</summary>
+    /// <summary>Open card content: meta with Share / Copy / Delete at its right, as in wide mode, then the body.</summary>
     internal sealed class CompactCardBody : StackPanel, IDisposable
     {
         private readonly ReportsViewModel _vm;
         private readonly ReportsPalette _palette;
         private readonly ReportBodyView _body;
-        private readonly Button _copy, _delete;
+        private readonly Button _share, _copy, _delete;
         private bool _disposed;
 
         public CompactCardBody(ReportsViewModel viewModel, ReportDetailViewModel detail, ReportsPalette palette = null)
@@ -629,11 +634,16 @@ namespace Bimwright.Ipt.Shared.Reports.Views
                 meta.Children.Add(Spaced(new TextBlock { Text = detail.DrawingName, FontSize = 11.5, Foreground = _palette.TextSecondary,
                     VerticalAlignment = VerticalAlignment.Center }));
             meta.Children.Add(Spaced(ReportsStyles.SelfReportedChip(L.T("reports.detail.unverifiedShort"), _palette)));
+            foreach (var chip in ReportShareViews.Chips(detail, _palette)) meta.Children.Add(Spaced(chip));
+            _share = ReportShareViews.ShareButton(_vm.ShareCommand, _palette);
+            _share.Width = _share.MinWidth = _share.Height = 24;
+            _share.FontSize = 12;
             _copy = ReportsStyles.CopyButton(_vm, _palette);
             _copy.Width = _copy.MinWidth = _copy.Height = 24;
             _copy.FontSize = 12;
             _delete = ReportsStyles.DeleteButton(_vm.DeleteCommand);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
+            actions.Children.Add(_share);
             actions.Children.Add(_copy);
             actions.Children.Add(_delete);
             DockPanel.SetDock(actions, Dock.Right);
@@ -641,6 +651,9 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             top.Children.Add(actions);
             top.Children.Add(meta);
             Children.Add(top);
+
+            var note = ReportShareViews.NoteBox(detail, _palette);
+            if (note != null) { note.Margin = new Thickness(0, 8, 0, 0); Children.Add(note); }
 
             _body = new ReportBodyView(_palette) { Margin = new Thickness(0, 8, 0, 0) };
             _body.SetDetail(detail);
@@ -651,6 +664,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
 
         public ReportDetailViewModel Detail { get; }
         internal ReportBodyView Body => _body;
+        internal Button ShareButton => _share;
         internal Button CopyButton => _copy;
         internal Button DeleteButton => _delete;
 
@@ -681,6 +695,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         {
             if (_disposed) return;
             _disposed = true;
+            _share.Command = null;
             _copy.Command = null;
             (_copy as IDisposable)?.Dispose();
             _delete.Command = null;

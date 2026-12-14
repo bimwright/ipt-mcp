@@ -24,6 +24,7 @@ namespace Bimwright.Ipt.Shared.Reports.Storage
                 Directory.CreateDirectory(directory);
                 _timer = new Timer(OnTimer, null, Timeout.Infinite, Timeout.Infinite);
                 _watcher = new FileSystemWatcher(directory, "*.json");
+                _watcher.IncludeSubdirectories = true;
                 _watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.Size;
                 _watcher.Created += OnFileChanged;
                 _watcher.Changed += OnFileChanged;

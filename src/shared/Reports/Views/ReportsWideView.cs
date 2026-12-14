@@ -29,8 +29,9 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         private readonly TextBlock _empty, _selectHint, _summary;
         private readonly DockPanel _detail;
         private readonly WrapPanel _meta;
-        private readonly Button _copy, _delete;
+        private readonly Button _share, _copy, _delete, _import;
         private readonly ScrollViewer _scroll;
+        private readonly Border _sharedNoteHost;
         private readonly ReportBodyView _body;
         private ReportDetailViewModel _shownDetail;
         private ReportListItemViewModel _shownSelection;
@@ -42,7 +43,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _palette = palette ?? ReportsPalette.Light;
             var dict = ReportsStyles.DictionaryFor(_palette);
-            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(264) });
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Left column: filter, list or empty text.
@@ -61,8 +62,13 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             var segmented = new Border { BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
                 Background = _palette.Surface, Child = segments };
             AutomationProperties.SetName(segmented, L.T("reports.filter.label"));
+            _import = ReportShareViews.ImportButton(_vm.ImportCommand, _palette);
+            var filterRow = new DockPanel();
+            DockPanel.SetDock(_import, Dock.Right);
+            filterRow.Children.Add(_import);
+            filterRow.Children.Add(segmented);
             var filterBar = new Border { Padding = new Thickness(8), BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = segmented };
+                Child = filterRow };
             DockPanel.SetDock(filterBar, Dock.Top);
 
             var rowFactory = new FrameworkElementFactory(typeof(ReportListRow));
@@ -90,14 +96,16 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             side.Children.Add(listArea);
             Children.Add(new Border { BorderBrush = _palette.BorderBrush, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
 
-            // Right column: a two-line header (summary with Copy / Delete, then meta), then the body in one scroll region.
+            // Right column: a two-line header (summary with Share / Copy / Delete, then meta), then the body in one scroll region.
             _summary = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
                 LineHeight = 19, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 38, Foreground = _palette.Text,
                 VerticalAlignment = VerticalAlignment.Center };
             _meta = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            _share = ReportShareViews.ShareButton(_vm.ShareCommand, _palette);
             _copy = ReportsStyles.CopyButton(_vm, _palette);
             _delete = ReportsStyles.DeleteButton(_vm.DeleteCommand);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, -2, 0, 0) };
+            buttons.Children.Add(_share);
             buttons.Children.Add(_copy);
             buttons.Children.Add(_delete);
             DockPanel.SetDock(buttons, Dock.Right);
@@ -111,8 +119,10 @@ namespace Bimwright.Ipt.Shared.Reports.Views
                 BorderThickness = new Thickness(0, 0, 0, 1), Child = headerStack };
             DockPanel.SetDock(header, Dock.Top);
 
+            _sharedNoteHost = new Border();
             _body = new ReportBodyView(_palette);
             var scrolled = new StackPanel();
+            scrolled.Children.Add(_sharedNoteHost);
             scrolled.Children.Add(_body);
             // The bar always keeps its thin overlay track: with Auto, going from a report that fits to one that does not
             // narrows the content and lays a long body out several times (one 32 KiB select went from 1 to 4 body measures).
@@ -141,8 +151,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         internal ListBox List => _list;
         internal ScrollViewer DetailScroll => _scroll;
         internal ReportBodyView Body => _body;
+        internal Button ShareButton => _share;
         internal Button CopyButton => _copy;
         internal Button DeleteButton => _delete;
+        internal Button ImportButton => _import;
+        internal Border SharedNoteHost => _sharedNoteHost;
         internal ToggleButton ActiveFilterButton => _activeFilter;
         internal ToggleButton AllFilterButton => _allFilter;
         internal TextBlock EmptyTextBlock => _empty;
@@ -168,9 +181,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             Loaded -= OnLoaded;
             BindingOperations.ClearAllBindings(_list);
             _list.ItemsSource = null;
+            _share.Command = null;
             _copy.Command = null;
             (_copy as IDisposable)?.Dispose();
             _delete.Command = null;
+            _import.Command = null;
         }
 
         private ToggleButton FilterButton(string text, ReportFilter filter)
@@ -238,6 +253,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             var keepPosition = detail != null && detail.Report.ReportId == _shownDetail?.Report.ReportId;
             var offset = _scroll.VerticalOffset;
             _shownDetail = detail;
+            _sharedNoteHost.Child = ReportShareViews.NoteBox(detail, _palette);
             _body.SetDetail(detail);
             _meta.Children.Clear();
             if (detail == null) return;
@@ -249,6 +265,7 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             var selfReported = ReportsStyles.SelfReportedChip(L.T("reports.detail.unverifiedShort"), _palette);
             selfReported.ToolTip = L.T("reports.detail.unverified");
             _meta.Children.Add(Spaced(selfReported));
+            foreach (var chip in ReportShareViews.Chips(detail, _palette)) _meta.Children.Add(Spaced(chip));
             if (!keepPosition) _scroll.ScrollToTop();
             else
             {

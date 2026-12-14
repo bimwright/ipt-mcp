@@ -20,5 +20,15 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         TimeZoneInfo LocalTimeZone { get; }
         ReportHostStatus HostStatus { get; }
         event EventHandler HostStatusChanged;
+        /// <summary>Reads, validates and stores one .bwreport file under reports\imported\ (called off the UI thread).</summary>
+        ReportImportOutcome ImportReport(string path);
+        /// <summary>Cleans, validates and writes one report as a .bwreport file (called off the UI thread).</summary>
+        ReportShareError ExportReport(AgentReport report, string sharedBy, string note, string path);
+        /// <summary>Suggested .bwreport file name for <paramref name="report"/> (RC-SHR-02).</summary>
+        string ShareFileName(AgentReport report);
+        /// <summary>Remembered "From" name for the Share dialog; blank by default (RC-UI-01).</summary>
+        string SharedBy { get; }
+        /// <summary>Saves the "From" name after a successful export (blank clears it).</summary>
+        void RememberSharedBy(string name);
     }
 }

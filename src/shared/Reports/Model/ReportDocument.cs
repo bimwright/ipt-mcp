@@ -15,5 +15,8 @@ namespace Bimwright.Ipt.Shared.Reports.Model
         /// <summary>Full file path when the document has been saved; null for an unsaved one.</summary>
         [JsonProperty("path")]
         public string Path { get; set; }
+        /// <summary>Normalized document name for matching imported reports in the Open document filter (RC-MAT-03).</summary>
+        [JsonProperty("match_name", NullValueHandling = NullValueHandling.Ignore)]
+        public string MatchName { get; set; }
     }
 }

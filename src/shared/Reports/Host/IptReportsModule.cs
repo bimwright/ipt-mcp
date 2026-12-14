@@ -3,6 +3,7 @@
 using System;
 using System.Windows;
 using System.Windows.Threading;
+using Bimwright.Ipt.Shared.Reports.Model;
 using Bimwright.Ipt.Shared.Reports.Presentation;
 using Bimwright.Ipt.Shared.Reports.Views;
 using Bimwright.Ipt.Shared.Views;
@@ -69,14 +70,20 @@ namespace Bimwright.Ipt.Shared.Reports.Host
         public void SetActiveDocument(string title, string path)
         {
             var next = string.IsNullOrEmpty(title) && string.IsNullOrEmpty(path)
-                ? null : new ActiveDocumentIdentity { Token = title, Title = title, Path = string.IsNullOrEmpty(path) ? null : path };
+                ? null : new ActiveDocumentIdentity
+                {
+                    Token = title,
+                    Title = title,
+                    Path = string.IsNullOrEmpty(path) ? null : path,
+                    MatchName = ReportMatchName.ForDocument(title, path)
+                };
             _active = next;
             _runtime?.SetActiveDocument(next);
         }
 
         private Window Create(string reportId)
         {
-            var runtime = new IptReportsRuntime(_directory, Dispatcher.CurrentDispatcher, _hostStatus, _active);
+            var runtime = new IptReportsRuntime(_directory, Dispatcher.CurrentDispatcher, _hostStatus, _active, _configPath);
             var state = _configPath == null ? new ReportsWindowState() : ToastConfigStore.LoadReportsWindow(_configPath);
             var viewModel = new ReportsViewModel(runtime, new NoReportNavigation(),
                 state.Mode == ReportsWindowMode.Compact ? DisplayMode.Compact : DisplayMode.Wide);

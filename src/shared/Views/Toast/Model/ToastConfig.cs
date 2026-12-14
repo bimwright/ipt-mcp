@@ -160,6 +160,41 @@ public static class ToastConfigStore
         });
     }
 
+    /// <summary>The "From" name the Reports Share dialog last exported with; empty when unset or invalid (BW-REPORT-001 RC-UI-01).</summary>
+    public static string LoadReportsShareFrom(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var value = TryRead(path!, out _)?["reportsShareFrom"];
+        var text = value?.Type == JTokenType.String ? ((string?)value ?? "").Trim() : "";
+        return text.Length > 0 && IsValidReportsShareFrom(text) ? text : "";
+    }
+
+    /// <summary>Writes only <c>reportsShareFrom</c>; blank removes the key; rejects multi-line or over-80-char values.</summary>
+    public static bool SaveReportsShareFrom(string? path, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var trimmed = string.IsNullOrWhiteSpace(name) ? null : name!.Trim();
+        if (trimmed != null && !IsValidReportsShareFrom(trimmed)) return false;
+        return Update(path!, root =>
+        {
+            if (trimmed == null) root.Remove("reportsShareFrom");
+            else root["reportsShareFrom"] = trimmed;
+        });
+    }
+
+    private static bool IsValidReportsShareFrom(string trimmed)
+    {
+        if (trimmed.Length > 80) return false;
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            var c = trimmed[i];
+            if (char.IsControl(c) || c == '\u2028' || c == '\u2029'
+                || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format)
+                return false;
+        }
+        return true;
+    }
+
     private static ReportsWindowBounds? ReadBounds(JToken? token)
     {
         var box = token as JObject;
@@ -195,7 +230,7 @@ public static class ToastConfigStore
                 var obj = existing ?? new JObject();
                 update(obj);
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-                var bytes = new System.Text.UTF8Encoding(false).GetBytes(obj.ToString(Formatting.Indented));
+                var bytes = new System.Text.UTF8Encoding(false).GetBytes(obj.ToString(Formatting.Indented, Array.Empty<JsonConverter>()));
                 using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(bytes, 0, bytes.Length);

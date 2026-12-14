@@ -26,6 +26,10 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         public string TimeText => ReportPresentationText.Time(Report.CreatedUtc, _now());
         public string TaskId => Report.TaskId;
         public string DrawingName => ReportPresentationText.DrawingName(Report);
+        /// <summary>Imported from a .bwreport file (RC-UI-03).</summary>
+        public bool IsImported => Report.Share != null;
+        public string SharedBy => Report.Share?.SharedBy;
+        public string SharedNote => Report.Share?.SharedNote;
         public MarkdownParseResult Body { get; }
         public IReadOnlyList<ReportLinkViewModel> Links { get; }
         // Reading state belongs to the detail, not a disposable Compact/Wide visual tree.

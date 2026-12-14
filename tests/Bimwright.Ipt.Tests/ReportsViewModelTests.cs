@@ -543,6 +543,30 @@ namespace Bimwright.Ipt.Tests.Reports
         public void RaiseHostChanged() => HostStatusChanged?.Invoke(this, EventArgs.Empty);
         public void RaiseReportsChanged() { _reportsChanged?.Invoke(this, EventArgs.Empty); }
         public void RaiseActiveChanged() { _activeChanged?.Invoke(this, EventArgs.Empty); }
+        public Func<string, ReportImportOutcome> Importer { get; set; }
+        public List<string> ImportedPaths { get; } = new List<string>();
+        public int ImportThreadId { get; private set; }
+        public ReportImportOutcome ImportReport(string path)
+        {
+            ImportThreadId = Environment.CurrentManagedThreadId;
+            lock (ImportedPaths) ImportedPaths.Add(path);
+            return Importer?.Invoke(path) ?? new ReportImportOutcome { Error = ReportShareError.ReadFailed };
+        }
+        public Action Exporter { get; set; }
+        public ReportShareError ExportResult { get; set; }
+        public List<(AgentReport Report, string SharedBy, string Note, string Path)> Exports { get; } =
+            new List<(AgentReport, string, string, string)>();
+        public int ExportThreadId { get; private set; }
+        public ReportShareError ExportReport(AgentReport report, string sharedBy, string note, string path)
+        {
+            Exporter?.Invoke();
+            ExportThreadId = Environment.CurrentManagedThreadId;
+            Exports.Add((report, sharedBy, note, path));
+            return ExportResult;
+        }
+        public string ShareFileName(AgentReport report) => "2026-12-15_" + report?.Summary + ".bwreport";
+        public string SharedBy { get; set; } = "";
+        public void RememberSharedBy(string name) => SharedBy = name;
     }
 
     internal sealed class FakeNavigation : INavigationService

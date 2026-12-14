@@ -261,4 +261,130 @@ public sealed class ReportsWindowTests : IDisposable
         }
         finally { host.Shutdown(); }
     }
+
+    // BW-REPORT-001 RC-UI-01..04: Share/Copy/Delete bar, Import button, drag-drop over body, Shared/From chips, NoteBox and Dark dialog.
+    [Fact]
+    public void Shares_imports_drags_over_body_and_themes_dark_share_dialog()
+        => Sta.Run(() =>
+        {
+            Save("20261210T090000000Z", Newer, "newer", "completed", 1, "Bracket.ipt");
+            var config = Path.Combine(_dir, ToastConfigStore.FileName);
+            var runtime = new IptReportsRuntime(_dir, Dispatcher.CurrentDispatcher, Status,
+                new ActiveDocumentIdentity { Token = "Bracket.ipt", Title = "Bracket.ipt", MatchName = "Bracket" }, config);
+            var vm = new ReportsViewModel(runtime, new NoReportNavigation(), DisplayMode.Wide);
+            var window = new ReportsWindow(vm, new ReportsWindowState(), null, new ReportsScreen(() => IntPtr.Zero));
+            try
+            {
+                window.Show();
+                Assert.True(Sta.PumpUntil(() => vm.Reports.Count == 1, 5000));
+                Assert.True(window.AllowDrop);
+                var wide = (ReportsWideView)window.View;
+                var actions = (Panel)wide.ShareButton.Parent;
+                Assert.Equal(0, actions.Children.IndexOf(wide.ShareButton));
+                Assert.Equal(1, actions.Children.IndexOf(wide.CopyButton));
+                Assert.Equal(2, actions.Children.IndexOf(wide.DeleteButton));
+                Assert.False(wide.Body.AllowDrop);
+                Assert.NotNull(window.ImportButton);
+                Assert.True(window.ImportButton.IsEnabled);
+
+                // Dark theme Share dialog: blank default From, Dark Smoked Glass TextBoxes, export omits Recorded writes.
+                window.SetDarkTheme(true);
+                Sta.Pump(50);
+                var exportedPath = Path.Combine(_dir, "shared.bwreport");
+                var dialog = window.CreateShareDialog();
+                Assert.Equal("", dialog.FromBox.Text);
+                Assert.Same(ReportsPalette.Dark.CardBackground, dialog.FromBox.Background);
+                Assert.Same(ReportsPalette.Dark.Text, dialog.FromBox.Foreground);
+                Assert.Same(ReportsPalette.Dark.CardBackground, dialog.NoteBox.Background);
+                Assert.Same(ReportsPalette.Dark.Text, dialog.NoteBox.Foreground);
+                dialog.FromBox.Text = "Lead Designer";
+                dialog.NoteBox.Text = "Please review flange fillets.";
+                var exportTask = dialog.Export(exportedPath);
+                dialog.Close();
+                Assert.True(Sta.PumpUntil(() => exportTask.IsCompleted, 5000));
+                exportTask.GetAwaiter().GetResult();
+                Assert.True(File.Exists(exportedPath));
+                var exportedText = File.ReadAllText(exportedPath);
+                Assert.DoesNotContain("Recorded writes", exportedText);
+                Assert.DoesNotContain("inventor_extrude", exportedText);
+                Assert.Equal("Lead Designer", ToastConfigStore.LoadReportsShareFrom(config));
+
+                // Drag & drop directly over ReportBodyView imports and selects the imported report.
+                wide = (ReportsWideView)window.View;
+                var over = NewDragEventArgs(DragDrop.PreviewDragOverEvent, wide.Body, new[] { exportedPath });
+                wide.Body.RaiseEvent(over);
+                Assert.True(over.Handled);
+                Assert.Equal(DragDropEffects.Copy, over.Effects);
+                var drop = NewDragEventArgs(DragDrop.PreviewDropEvent, wide.Body, new[] { exportedPath });
+                wide.Body.RaiseEvent(drop);
+                Assert.True(drop.Handled);
+                Assert.True(Sta.PumpUntil(() => vm.SelectedDetail != null && vm.SelectedDetail.IsImported, 5000));
+                Sta.Pump(150);
+                var shown = Text(window);
+                Assert.Contains("Shared", shown);
+                Assert.Contains("From Lead Designer", shown);
+                Assert.Contains("Please review flange fillets.", shown);
+                Assert.Equal(ReportFilter.ActiveDrawing, vm.Filter);
+
+                // Compact mode exposes Import, [Share] [Copy] [Delete], Shared chip and sender note.
+                vm.Mode = DisplayMode.Compact;
+                Sta.Pump(150);
+                var compact = (ReportsCompactView)window.View;
+                Assert.NotNull(window.ImportButton);
+                Assert.True(window.ImportButton.IsEnabled);
+                Assert.NotNull(compact.OpenBody?.ShareButton);
+                Assert.NotNull(compact.OpenBody?.CopyButton);
+                Assert.NotNull(compact.OpenBody?.DeleteButton);
+                var compactActions = (Panel)compact.OpenBody!.ShareButton.Parent;
+                Assert.Equal(0, compactActions.Children.IndexOf(compact.OpenBody.ShareButton));
+                Assert.Equal(1, compactActions.Children.IndexOf(compact.OpenBody.CopyButton));
+                Assert.Equal(2, compactActions.Children.IndexOf(compact.OpenBody.DeleteButton));
+                var compactShown = Text(compact.OpenBody);
+                Assert.Contains("Shared", compactShown);
+                Assert.Contains("Please review flange fillets.", compactShown);
+            }
+            finally
+            {
+                window.CloseForShutdown();
+                vm.Dispose();
+                runtime.Dispose();
+            }
+
+            // Empty list: Import button stays visible and enabled; Share dialog disables Export (RC-UI-02).
+            var emptyDir = Path.Combine(_dir, "empty");
+            Directory.CreateDirectory(emptyDir);
+            var emptyRuntime = new IptReportsRuntime(emptyDir, Dispatcher.CurrentDispatcher, Status, null);
+            var emptyVm = new ReportsViewModel(emptyRuntime, new NoReportNavigation(), DisplayMode.Wide);
+            var emptyWindow = new ReportsWindow(emptyVm, new ReportsWindowState(), null, new ReportsScreen(() => IntPtr.Zero));
+            try
+            {
+                emptyWindow.Show();
+                Sta.Pump(100);
+                Assert.NotNull(emptyWindow.ImportButton);
+                Assert.True(emptyWindow.ImportButton!.IsVisible);
+                Assert.True(emptyWindow.ImportButton.IsEnabled);
+                var emptyDialog = emptyWindow.CreateShareDialog();
+                Assert.False(emptyDialog.ExportButton.IsEnabled);
+                emptyDialog.Close();
+            }
+            finally
+            {
+                emptyWindow.CloseForShutdown();
+                emptyVm.Dispose();
+                emptyRuntime.Dispose();
+            }
+        });
+
+    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files)
+    {
+        var ctor = typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(c => c.GetParameters().Length == 5);
+        var args = (DragEventArgs)ctor.Invoke(new object[]
+        {
+            new DataObject(DataFormats.FileDrop, files), DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
+        });
+        args.RoutedEvent = routedEvent;
+        args.Source = target;
+        return args;
+    }
 }

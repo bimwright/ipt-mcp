@@ -188,9 +188,16 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _frame = new Border { BorderThickness = new Thickness(1), Child = root };
             Content = _frame;
 
+            AllowDrop = true;
+            PreviewDragEnter += OnDragOver;
+            PreviewDragOver += OnDragOver;
+            PreviewDrop += OnDrop;
+
             ApplyDefaultSize(Config(_mode));
             ApplyPaletteToChrome();
             _vm.PropertyChanged += OnViewModelChanged;
+            _vm.ShareRequested += OnShareRequested;
+            _vm.ImportRequested += OnImportRequested;
             IsVisibleChanged += OnVisibleChanged;
             Activated += OnActivated;
             StateChanged += OnFrameChanged;
@@ -211,6 +218,8 @@ namespace Bimwright.Ipt.Shared.Reports.Views
         internal Button MinimizeButton => _minimizeButton;
         internal Button MaximizeButton => _maximizeButton;
         internal Button CloseButton => _closeButton;
+        /// <summary>Import in the current view's list header.</summary>
+        internal Button ImportButton => (_view as ReportsWideView)?.ImportButton ?? (_view as ReportsCompactView)?.ImportButton;
         internal TextBlock TitleText => _title;
         internal FrameworkElement CaptionArea => _caption;
         internal string HostDetailsText => AutomationProperties.GetHelpText(this);
@@ -258,6 +267,11 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             if (_disposed) return;
             _disposed = true;
             _vm.PropertyChanged -= OnViewModelChanged;
+            _vm.ShareRequested -= OnShareRequested;
+            _vm.ImportRequested -= OnImportRequested;
+            PreviewDragEnter -= OnDragOver;
+            PreviewDragOver -= OnDragOver;
+            PreviewDrop -= OnDrop;
             IsVisibleChanged -= OnVisibleChanged;
             Activated -= OnActivated;
             StateChanged -= OnFrameChanged;
@@ -549,11 +563,54 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             _statusText.ToolTip = text;
         }
 
+        private void OnShareRequested(object sender, EventArgs e)
+        {
+            if (_disposed || _vm.SelectedReport == null) return;
+            var dialog = CreateShareDialog();
+            dialog.Owner = this;
+            dialog.ShowDialog();
+        }
+
+        internal ReportShareDialog CreateShareDialog() => new ReportShareDialog(_vm, _palette);
+
+        private void OnImportRequested(object sender, EventArgs e)
+        {
+            if (_disposed) return;
+            var open = new Microsoft.Win32.OpenFileDialog
+            {
+                Multiselect = true,
+                Filter = L.T("reports.share.fileType") + " (*.bwreport)|*.bwreport"
+            };
+            if (open.ShowDialog(this) == true) _ = _vm.ImportAsync(open.FileNames);
+        }
+
+        private static void OnDragOver(object sender, DragEventArgs e)
+        {
+            var hasFiles = false;
+            try { hasFiles = e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+            e.Effects = hasFiles ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        /// <summary>Dropped files are imported like the Import button's; the view model reads at most 20 (RC-UI-02).</summary>
+        private void OnDrop(object sender, DragEventArgs e)
+        {
+            if (_disposed || e.Data == null) return;
+            string[] files = null;
+            try { files = e.Data.GetData(DataFormats.FileDrop) as string[]; }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+            if (files == null || files.Length == 0) return;
+            e.Handled = true;
+            _ = _vm.ImportAsync(files);
+        }
+
         private void OnViewModelChanged(object sender, PropertyChangedEventArgs e)
         {
             if (_disposed) return;
             if (e.PropertyName == nameof(ReportsViewModel.Mode)) SwitchMode(_vm.Mode);
-            else if (e.PropertyName == nameof(ReportsViewModel.StatusText) || e.PropertyName == nameof(ReportsViewModel.StatusTone)) SyncStatus();
+            else if (e.PropertyName == nameof(ReportsViewModel.StatusText) || e.PropertyName == nameof(ReportsViewModel.StatusTone)
+                || e.PropertyName == nameof(ReportsViewModel.StatusSequence)) SyncStatus();
             else if (e.PropertyName == nameof(ReportsViewModel.HostStatus)) SyncHostTitle();
         }
 

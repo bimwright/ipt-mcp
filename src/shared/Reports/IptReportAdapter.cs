@@ -30,12 +30,15 @@ namespace Bimwright.Ipt.Shared.Reports
                 Outcome = item.Outcome,
                 Summary = item.Summary,
                 Body = BodyWithRecordedWrites(item, zone ?? TimeZoneInfo.Local),
+                RawBody = item.Body,
+                HasRawBody = true,
                 CreatedUtc = Utc(item.CreatedUtc),
                 UpdatedUtc = Utc(item.UpdatedUtc ?? item.CreatedUtc),
                 Source = new ReportSource { TargetId = item.TargetId },
                 Documents = titles.Select((title, i) => new ReportDocument
                 {
                     Ref = "d" + (i + 1).ToString(CultureInfo.InvariantCulture), Token = title, Title = title,
+                    MatchName = ReportMatchName.ForDocument(title)
                 }).ToList(),
             };
         }

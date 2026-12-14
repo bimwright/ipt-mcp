@@ -61,8 +61,9 @@ public static class ReportFiles
     }
 
     /// <summary>
-    /// Deletes the file of the report with this id (the user's Delete in the Reports window). A malformed id or a
-    /// missing file deletes nothing; a file that cannot be deleted throws, so the window can say so.
+    /// Deletes the local report file with this id in top-level <c>reports\</c> (imported reports live in
+    /// <see cref="Storage.ImportedReportStore"/>). A malformed id or missing file deletes nothing; an undeletable
+    /// file throws so the window can report the failure.
     /// </summary>
     public static void Delete(string directory, string reportId)
     {
@@ -174,27 +175,28 @@ public sealed class ReportFileCache
     /// <summary>Files opened and parsed since this cache was created (test counter).</summary>
     public int ParsedFileCount => Volatile.Read(ref _parsedFiles);
 
-    /// <summary>Newest first, at most <see cref="ReportFiles.MaxListed"/> files looked at. Unreadable files are skipped.</summary>
-    public IReadOnlyList<ReportItem> List(string directory)
+    /// <summary>Newest first, paired with file names so local and imported reports merge by UTC timestamp filename.</summary>
+    internal IReadOnlyList<(string FileName, ReportItem Item)> ListWithNames(string directory)
     {
-        var items = new List<ReportItem>();
+        var items = new List<(string FileName, ReportItem Item)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in ReportFiles.Files(directory).Take(ReportFiles.MaxListed))
         {
             seen.Add(path);
             FileInfo file;
+            (DateTime WriteUtc, long Length) stamp;
             try
             {
                 file = new FileInfo(path);
                 if (!file.Exists) continue;
+                stamp = (file.LastWriteTimeUtc, file.Length);
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { continue; }
-            var stamp = (file.LastWriteTimeUtc, file.Length);
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException) { continue; }
             Entry? cached;
             lock (_gate) _entries.TryGetValue(path, out cached);
             if (cached != null && cached.Stamp == stamp)
             {
-                if (cached.Item != null) items.Add(cached.Item);
+                if (cached.Item != null) items.Add((file.Name, cached.Item));
                 continue;
             }
             ReportItem? item = null;
@@ -207,9 +209,19 @@ public sealed class ReportFileCache
                     continue;
                 }
             }
-            // A file that is too large or not a report is remembered too, so it is not read again until it changes.
-            lock (_gate) _entries[path] = new Entry(stamp, item);
-            if (item != null) items.Add(item);
+            bool stable;
+            try
+            {
+                file.Refresh();
+                stable = file.Exists && (file.LastWriteTimeUtc, file.Length) == stamp;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                stable = false;
+            }
+            if (stable)
+                lock (_gate) _entries[path] = new Entry(stamp, item);
+            if (item != null) items.Add((file.Name, item));
         }
         lock (_gate)
         {
@@ -217,6 +229,9 @@ public sealed class ReportFileCache
         }
         return items;
     }
+
+    /// <summary>Newest first, at most <see cref="ReportFiles.MaxListed"/> files looked at. Unreadable files are skipped.</summary>
+    public IReadOnlyList<ReportItem> List(string directory) => ListWithNames(directory).Select(x => x.Item).ToList();
 
     private sealed record Entry((DateTime WriteUtc, long Length) Stamp, ReportItem? Item);
 }

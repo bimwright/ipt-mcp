@@ -44,6 +44,7 @@
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Shared\Views\BimwrightStyles.cs" />
     <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Shared\Reports" />
     <Compile Include="..\..\src\shared\Contracts\ReportLimits.cs" Link="Shared\Contracts\ReportLimits.cs" />
+    <Compile Include="..\..\src\shared\Logging\LogRetentionPolicy.cs" Link="Shared\Logging\LogRetentionPolicy.cs" />
   </ItemGroup>
 
 </Project>
