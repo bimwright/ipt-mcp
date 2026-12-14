@@ -155,4 +155,58 @@ public sealed class ReportFilesTests : IDisposable
         Assert.Equal("small", Assert.Single(reports).TaskId);
         Assert.Equal(1, cache.ParsedFileCount);
     }
+
+    // BW-REPORT-001 RC-PRF-01 / RC-SEC-02: direct Read enforces the 8 MiB stream cap and MaxDepth = 32.
+    [Fact]
+    public void Direct_read_refuses_files_over_8_MiB_and_deep_nesting()
+    {
+        var large = Path.Combine(_dir, Stamp(1) + "-" + Guid.NewGuid().ToString("N") + ".json");
+        using (var stream = new FileStream(large, FileMode.CreateNew)) stream.SetLength(ReportFileCache.MaxReadBytes + 1);
+        Assert.Null(ReportFiles.Read(large));
+
+        JToken deep = new JObject();
+        for (var i = 0; i < 40; i++) deep = new JObject { ["n"] = deep };
+        var nested = Report("deep");
+        nested["extra"] = deep;
+        var nestedPath = Write(Stamp(2), Guid.NewGuid().ToString("N"), nested);
+        Assert.Null(ReportFiles.Read(nestedPath));
+
+        var trailingPath = Path.Combine(_dir, Stamp(3) + "-" + Guid.NewGuid().ToString("N") + ".json");
+        var valid = Report("trailing");
+        valid["report_id"] = Guid.NewGuid().ToString("N");
+        File.WriteAllText(trailingPath, valid.ToString() + " trailing");
+        Assert.Null(ReportFiles.Read(trailingPath));
+    }
+
+    // BW-REPORT-001 RC-PRF-01: a transient IO lock is not permanently negative-cached in ReportFileCache.
+    [Fact]
+    public void Cache_retries_after_transient_io_lock()
+    {
+        var cache = new ReportFileCache();
+        var path = Write(Stamp(0), Guid.NewGuid().ToString("N"), Report("locked"));
+        using (var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty(cache.List(_dir));
+        }
+        Assert.Equal("locked", Assert.Single(cache.List(_dir)).TaskId);
+    }
+
+    // BW-REPORT-001 RC-SEC-02: server ReportStore.Get enforces 8 MiB and MaxDepth = 32 caps.
+    [Fact]
+    public void Server_report_store_refuses_files_over_8_MiB_and_deep_nesting()
+    {
+        var store = new Bimwright.Ipt.Server.Reports.ReportStore(_dir);
+        var largeId = Guid.NewGuid().ToString("N");
+        var large = Path.Combine(_dir, Stamp(1) + "-" + largeId + ".json");
+        using (var stream = new FileStream(large, FileMode.CreateNew)) stream.SetLength(Bimwright.Ipt.Server.Reports.ReportStore.MaxReadBytes + 1);
+        Assert.Null(store.Get(largeId));
+
+        JToken deep = new JObject();
+        for (var i = 0; i < 40; i++) deep = new JObject { ["n"] = deep };
+        var deepId = Guid.NewGuid().ToString("N");
+        var nested = Report("deep");
+        nested["extra"] = deep;
+        Write(Stamp(2), deepId, nested);
+        Assert.Null(store.Get(deepId));
+    }
 }

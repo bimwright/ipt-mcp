@@ -72,22 +72,33 @@ public static class ReportFiles
     }
 
     /// <summary>Parses one report file; null when it cannot be read or is not a report.</summary>
-    public static ReportItem? Read(string path)
+    public static ReportItem? Read(string path) => TryRead(path, out var item, out _) ? item : null;
+
+    internal static bool TryRead(string path, out ReportItem? item, out bool ioError)
     {
+        item = null;
+        ioError = false;
         JObject json;
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var text = new StreamReader(stream, Encoding.UTF8);
+            if (!TryReadBoundedUtf8(stream, ReportFileCache.MaxReadBytes, out var content)) return false;
             // Timestamps stay text: a culture-dependent DateTime conversion must not shift them.
-            using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
-            if (JToken.ReadFrom(reader) is not JObject obj) return null;
+            using var reader = new JsonTextReader(new StringReader(content)) { DateParseHandling = DateParseHandling.None, MaxDepth = 32 };
+            if (JToken.ReadFrom(reader) is not JObject obj) return false;
+            while (reader.Read())
+                if (reader.TokenType != JsonToken.Comment) return false;
             json = obj;
         }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException) { return null; }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+        {
+            ioError = true;
+            return false;
+        }
+        catch (JsonException) { return false; }
 
         var id = Str(json, "report_id");
-        if (!IsReportId(id)) return null;
+        if (!IsReportId(id)) return false;
         var calls = new List<ReportCall>();
         foreach (var call in json["calls"] as JArray ?? new JArray())
         {
@@ -95,7 +106,7 @@ public static class ReportFiles
             calls.Add(new ReportCall(tool, Str(c, "document_title"), Time(c, "utc"),
                 c["unconfirmed_change"] is JValue { Type: JTokenType.Boolean } u && (bool)u));
         }
-        return new ReportItem(
+        item = new ReportItem(
             id!.ToLowerInvariant(),
             Str(json, "task_id") ?? "",
             Str(json, "outcome") ?? "",
@@ -106,6 +117,26 @@ public static class ReportFiles
             Str(json["source"] as JObject, "target_id"),
             calls,
             json["calls_truncated"] is JValue { Type: JTokenType.Boolean } t && (bool)t);
+        return true;
+    }
+
+    private static bool TryReadBoundedUtf8(FileStream stream, long maxBytes, out string text)
+    {
+        if (stream.CanSeek && stream.Length > maxBytes) { text = ""; return false; }
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16384];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes) { text = ""; return false; }
+            buffer.Write(chunk, 0, read);
+        }
+        buffer.Position = 0;
+        using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        text = reader.ReadToEnd();
+        return true;
     }
 
     internal static IEnumerable<string> Files(string directory)
@@ -170,7 +201,11 @@ public sealed class ReportFileCache
             if (stamp.Length <= MaxReadBytes)
             {
                 Interlocked.Increment(ref _parsedFiles);
-                item = ReportFiles.Read(path);
+                if (!ReportFiles.TryRead(path, out item, out var ioError) && ioError)
+                {
+                    lock (_gate) _entries.Remove(path);
+                    continue;
+                }
             }
             // A file that is too large or not a report is remembered too, so it is not read again until it changes.
             lock (_gate) _entries[path] = new Entry(stamp, item);
