@@ -26,6 +26,7 @@ internal sealed class IPartAssembly : HandlerBase
         try
         {
             if (!ActiveDocumentSupport.TryGetAssembly(ctx, p, command, out var app, out var assembly, out var failure)) return failure!;
+            using var silent = SilentOperationScope.Enter(app, on: true);
             var memberName = IPartInput.Member(IPartInput.Required(p, "member")); var cd = assembly.ComponentDefinition;
             CheckConstraints(cd);
             PartDocument factory;

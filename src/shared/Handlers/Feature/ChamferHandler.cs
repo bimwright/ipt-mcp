@@ -1,5 +1,6 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json.Linq;
 using Inventor;
 using Bimwright.Ipt.Shared.Contracts;
@@ -14,6 +15,8 @@ namespace Bimwright.Ipt.Shared.Handlers.Feature;
 /// </summary>
 public sealed class ChamferHandler : HandlerBase, IInventorCommand
 {
+    private const int HResultEFail = unchecked((int)0x80004005);
+
     public string Name => "chamfer";
     public bool IsReadOnly => false;
 
@@ -30,25 +33,37 @@ public sealed class ChamferHandler : HandlerBase, IInventorCommand
         if (distanceMm <= 0)
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "distance_mm must be greater than 0");
 
-        try
+        return PartMutation.Run(ctx, app, part, Name, () =>
         {
             var def = part.ComponentDefinition;
             var edges = FeatureSupport.EdgeCollection(app, def, edgeIds);
-            var feature = def.Features.ChamferFeatures.AddUsingDistance(
-                edges,
-                UnitConvert.MmToCm(distanceMm),
-                AutomaticEdgeChain: true,
-                CornerSetback: true,
-                PreserveAllFeatures: false);
+            ChamferFeature feature;
+            try
+            {
+                feature = def.Features.ChamferFeatures.AddUsingDistance(
+                    edges,
+                    UnitConvert.MmToCm(distanceMm),
+                    AutomaticEdgeChain: true,
+                    CornerSetback: true,
+                    PreserveAllFeatures: false);
+            }
+            catch (COMException ex) when (ex.HResult == HResultEFail)
+            {
+                throw new InvalidOperationException(
+                    "Chamfer failed (E_FAIL): selected edge may already be filleted, part of an invalid tangent chain, " +
+                    $"or distance_mm ({distanceMm}) may exceed adjacent geometry ({ex.Message})", ex);
+            }
+
+            if (!part.Update2(false) || feature.HealthStatus != HealthStatusEnum.kUpToDateHealth)
+                throw new InvalidOperationException("Chamfer recompute failed");
+
             return Ok(ctx, new JObject
             {
                 ["feature_name"] = feature.Name,
                 ["distance_mm"] = distanceMm,
                 ["edge_count"] = edgeIds.Count,
             });
-        }
-        catch (ArgumentException ex) { return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, ex.Message); }
-        catch (Exception ex) { return Fail(ctx, InventorErrorCodes.API_ERROR, ex.Message); }
+        });
     }
 }
 #endif

@@ -252,6 +252,9 @@ public sealed class SketchFeatureExpressionTests : IDisposable
     [InlineData("revolve", true)]
     [InlineData("batch_execute", false)]
     [InlineData("batch_execute", true)]
+    [InlineData("circular_pattern", false)]
+    [InlineData("rectangular_pattern", false)]
+    [InlineData("chamfer", false)]
     [InlineData("sheet_fabrication_set_thickness", false)]
     [InlineData("sheet_fabrication_set_thickness", true)]
     public async Task Mutation_failures_preserve_rollback_receipts(string command, bool rollbackFailed)
@@ -271,6 +274,9 @@ public sealed class SketchFeatureExpressionTests : IDisposable
             "add_sketch_dimension" => new SketchTools(_client).AddSketchDimension("3", Json("\"Shaft_D / 2\""), timeout.Token),
             "revolve" => new FeatureTools(_client).Revolve("Sketch1", "XAxis", Json("\"sweep_angle\""), ct: timeout.Token),
             "batch_execute" => new FeatureTools(_client).BatchExecute(Json("[{\"command\":\"get_document_info\"}]"), ct: timeout.Token),
+            "circular_pattern" => new FeatureTools(_client).CircularPattern(new[] { "Hole1" }, "Z Axis", 4, ct: timeout.Token),
+            "rectangular_pattern" => new FeatureTools(_client).RectangularPattern(new[] { "Hole1" }, "X Axis", 2, 10.0, ct: timeout.Token),
+            "chamfer" => new FeatureTools(_client).Chamfer(new[] { "body:1/edge:5" }, 1.0, ct: timeout.Token),
             _ => new SheetFabricationTools(_client).SetSheetFabricationThickness(Json("2"), ct: timeout.Token),
         };
         var result = JObject.Parse(await invoke);
@@ -305,6 +311,34 @@ public sealed class SketchFeatureExpressionTests : IDisposable
         Assert.False(result.Value<bool>("ok"));
         Assert.Equal("API_ERROR", (string?)result["error"]?["code"]);
         Assert.True(JToken.DeepEquals(data, result["data"]), result.ToString());
+    }
+
+    [Theory]
+    [InlineData("create_ipart_factory", IPartTools.CreateFactoryTimeoutMs)]
+    [InlineData("generate_ipart_members", IPartTools.GenerateMembersTimeoutMs)]
+    [InlineData("update_ipart_table", IPartTools.TableWriteTimeoutMs)]
+    [InlineData("sync_ipart_excel", IPartTools.TableWriteTimeoutMs)]
+    [InlineData("set_ipart_row", IPartTools.RowSelectTimeoutMs)]
+    public async Task IPart_write_tools_send_extended_sta_timeouts(string command, int expectedTimeoutMs)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var server = new NamedPipeServerStream(
+            _pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var receive = ReceiveOnceAsync(server);
+        var tools = new IPartTools(_client);
+        var invoke = command switch
+        {
+            "create_ipart_factory" => tools.CreateFactory(@"C:\Temp\Factory.ipt", "MemberA", Json("[{\"name\":\"w\",\"kind\":\"parameter\",\"target\":\"w\"}]"), ct: timeout.Token),
+            "generate_ipart_members" => tools.GenerateMembers(new[] { "MemberA" }, dry_run: false, ct: timeout.Token),
+            "update_ipart_table" => tools.UpdateTable(Json("[{\"member\":\"MemberA\",\"values\":{\"w\":10}}]"), dry_run: false, ct: timeout.Token),
+            "sync_ipart_excel" => tools.SyncExcel(@"C:\Temp\cat.xlsx", dry_run: false, ct: timeout.Token),
+            _ => tools.SetRow("MemberA", ct: timeout.Token),
+        };
+        var result = JObject.Parse(await invoke);
+        var envelope = await receive;
+        Assert.True(result.Value<bool>("accepted"), result.ToString());
+        Assert.Equal(command, envelope.Value<string>("command"));
+        Assert.Equal(expectedTimeoutMs, envelope.Value<int>("timeout_ms"));
     }
 
     private static async Task<string> ReplyWithFailureAsync(NamedPipeServerStream server, JObject data, CancellationToken ct)

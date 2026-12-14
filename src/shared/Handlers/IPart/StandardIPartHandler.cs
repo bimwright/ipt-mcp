@@ -29,6 +29,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
             if (Name is "place_ipart_member" or "change_ipart_member") return IPartAssembly.Execute(ctx, Name, p);
             if (!ActiveDocumentSupport.TryGetPart(ctx, p, Name, out var app, out var part, out var failure)) return failure!;
             if (IsReadOnly) return Ok(ctx, Info(part, p));
+            using var silent = SilentOperationScope.Enter(app, on: true);
             var lockPath = Name == "create_ipart_factory" ? ValidateFactoryOutputPath(IPartInput.Required(p, "output_path")) : part.FullFileName;
             if (lockPath.Length == 0) throw new ArgumentException("Save the source/factory before using iPart tools");
             using var gate = IPartSupport.Lock(lockPath);
@@ -123,10 +124,12 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
         effects.Add(new JObject { ["path"] = output, ["action"] = "create_factory_copy_started" }); File.Copy(source.FullFileName, output);
         var part = (PartDocument)app.Documents.Open(output, false);
         var factory = part.ComponentDefinition.CreateFactory();
-        object? sheetObject = null, bookObject = null;
+        object? sheetObject = null, bookObject = null, excelAppObject = null;
+        bool? prevDisplayAlerts = null;
         try
         {
             dynamic sheet = sheetObject = factory.ExcelWorkSheet; dynamic book = bookObject = sheet.Parent;
+            try { dynamic excelApp = excelAppObject = book.Application; prevDisplayAlerts = (bool)excelApp.DisplayAlerts; excelApp.DisplayAlerts = false; } catch { }
             // Preserve Inventor's reserved Member header, including its filename/default-row tags.
             sheet.Cells[2, 1].Value2 = member; sheet.Cells[2, 2].Value2 = member;
             for (var i = 0; i < columns.Count; i++)
@@ -137,6 +140,11 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
         {
             if (bookObject != null) { try { ((dynamic)bookObject).Close(false); } catch { } Marshal.FinalReleaseComObject(bookObject); }
             if (sheetObject != null) Marshal.FinalReleaseComObject(sheetObject);
+            if (excelAppObject != null)
+            {
+                if (prevDisplayAlerts.HasValue) { try { ((dynamic)excelAppObject).DisplayAlerts = prevDisplayAlerts.Value; } catch { } }
+                try { Marshal.FinalReleaseComObject(excelAppObject); } catch { }
+            }
         }
         foreach (var c in columns.Where(c => (string?)c["kind"] == "material")) factory.MaterialColumn = IPartSupport.Column(factory, (string)c["heading"]!);
         var state = new JObject { ["version"] = 1, ["factory_path"] = output, ["factory_id"] = part.InternalName,
