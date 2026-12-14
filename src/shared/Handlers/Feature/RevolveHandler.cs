@@ -38,9 +38,13 @@ public sealed class RevolveHandler : HandlerBase, IInventorCommand
                 PartMutation.Evaluate(def.Parameters, expression, part.UnitsOfMeasure.AngleUnits, "angle_deg");
             if (expression is not null && (expressionRadians <= 0 || expressionRadians > 2 * Math.PI))
                 throw new ArgumentException("angle_deg expression must evaluate to an angle greater than 0 and at most 360 degrees");
+            var sketch = EntityResolver.FindSketch(def, sketchName!)
+                ?? throw new ArgumentException($"no sketch named '{sketchName}'");
             var profile = FeatureSupport.SolidProfile(def, sketchName!);
             var operation = FeatureSupport.Operation((string?)p["operation"]);
-            object axis = ResolveAxis(def, sketchName!, axisId!);
+            object axis = ResolveAxis(def, sketch, sketchName!, axisId!);
+            if (axis is WorkAxis workAxis)
+                EnsureAxisCoplanarWithSketch(sketch, sketchName!, workAxis, axisId!);
 
             RevolveFeature feature;
             if (expression is not null)
@@ -83,20 +87,74 @@ public sealed class RevolveHandler : HandlerBase, IInventorCommand
         });
     }
 
-    private static object ResolveAxis(PartComponentDefinition def, string sketchName, string axisId)
+    private static object ResolveAxis(PartComponentDefinition def, PlanarSketch sketch, string sketchName, string axisId)
     {
-        switch (axisId.Trim().ToUpperInvariant())
+        if (RevolveParams.TryResolveOriginAxisIndex(axisId, out var originIdx))
+            return ResolveOriginWorkAxis(def, originIdx);
+
+        // Named WorkAxis (user-created or localized origin work axis name) before sketch-entity index lookup.
+        var trimmed = axisId.Trim();
+        foreach (WorkAxis wa in def.WorkAxes)
         {
-            case "XAXIS": case "X": return def.WorkAxes["X Axis"];
-            case "YAXIS": case "Y": return def.WorkAxes["Y Axis"];
-            case "ZAXIS": case "Z": return def.WorkAxes["Z Axis"];
+            if (string.Equals(wa.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+                return wa;
         }
-        // sketch-line entity id within the revolved sketch
-        var sketch = EntityResolver.FindSketch(def, sketchName)
-            ?? throw new ArgumentException($"no sketch named '{sketchName}'");
-        var entity = EntityResolver.ResolveSketchEntity(sketch, axisId);
+
+        // Sketch-line entity id within the revolved sketch (e.g. "3" or "entity:3").
+        SketchEntity entity;
+        try
+        {
+            entity = EntityResolver.ResolveSketchEntity(sketch, axisId);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ArgumentException(
+                $"axis_id '{axisId}' is not a known work axis or valid sketch entity id in '{sketchName}' " +
+                $"({ex.Message}; use a sketch line id, a work axis name, or XAxis|YAxis|ZAxis / 'X Axis'|'Y Axis'|'Z Axis')");
+        }
         if (entity is SketchLine line) return line;
-        throw new ArgumentException($"axis_id '{axisId}' is not a sketch line (use a line entity id or XAxis|YAxis|ZAxis)");
+        throw new ArgumentException(
+            $"axis_id '{axisId}' is not a sketch line (use a sketch line id, a work axis name, or XAxis|YAxis|ZAxis / 'X Axis'|'Y Axis'|'Z Axis')");
+    }
+
+    private static WorkAxis ResolveOriginWorkAxis(PartComponentDefinition def, int index1Based)
+    {
+        if (index1Based >= 1 && index1Based <= def.WorkAxes.Count)
+            return def.WorkAxes[index1Based];
+        var fallbackName = index1Based == 1 ? "X Axis" : index1Based == 2 ? "Y Axis" : "Z Axis";
+        return def.WorkAxes[fallbackName];
+    }
+
+    private static void EnsureAxisCoplanarWithSketch(PlanarSketch sketch, string sketchName, WorkAxis workAxis, string axisId)
+    {
+        double ax, ay, az, dx, dy, dz, px, py, pz, nx, ny, nz;
+        try
+        {
+            var plane = sketch.PlanarEntityGeometry;
+            var line = workAxis.Line;
+            if (plane is null || line is null) return;
+            var pp = plane.RootPoint;
+            var pn = plane.Normal;
+            var lp = line.RootPoint;
+            var ld = line.Direction;
+            if (pp is null || pn is null || lp is null || ld is null) return;
+            px = pp.X; py = pp.Y; pz = pp.Z;
+            nx = pn.X; ny = pn.Y; nz = pn.Z;
+            ax = lp.X; ay = lp.Y; az = lp.Z;
+            dx = ld.X; dy = ld.Y; dz = ld.Z;
+        }
+        catch
+        {
+            // Best-effort preflight: let Inventor validate if COM geometry cannot be read.
+            return;
+        }
+
+        if (!RevolveParams.IsAxisCoplanarWithPlane(ax, ay, az, dx, dy, dz, px, py, pz, nx, ny, nz))
+        {
+            throw new ArgumentException(
+                $"axis '{axisId}' ({workAxis.Name}) does not lie in sketch '{sketchName}' plane; " +
+                "a revolve axis must be coplanar with the sketch plane (use a coplanar origin/work axis or a sketch line in the same sketch)");
+        }
     }
 }
 #endif

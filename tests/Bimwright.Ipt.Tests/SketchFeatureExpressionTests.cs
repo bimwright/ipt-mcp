@@ -86,6 +86,61 @@ public sealed class SketchFeatureExpressionTests : IDisposable
         Assert.Equal("angle_deg must be a number (degrees) or an expression string", err);
     }
 
+    [Theory]
+    [InlineData("X", 1)]
+    [InlineData("XAxis", 1)]
+    [InlineData("X Axis", 1)]
+    [InlineData("x_axis", 1)]
+    [InlineData("x-axis", 1)]
+    [InlineData("  Y   Axis  ", 2)]
+    [InlineData("YAxis", 2)]
+    [InlineData("y", 2)]
+    [InlineData("Z Axis", 3)]
+    [InlineData("ZAxis", 3)]
+    [InlineData("z", 3)]
+    public void Revolve_origin_axis_aliases_resolve_to_1_based_origin_indices(string axisId, int expectedIndex)
+    {
+        Assert.True(RevolveParams.TryResolveOriginAxisIndex(axisId, out var index));
+        Assert.Equal(expectedIndex, index);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("3")]
+    [InlineData("entity:3")]
+    [InlineData("Work Axis1")]
+    [InlineData("My_YAxis")]
+    [InlineData("XY Plane")]
+    public void Revolve_non_origin_axis_ids_do_not_match_origin_indices(string? axisId)
+    {
+        Assert.False(RevolveParams.TryResolveOriginAxisIndex(axisId, out var index));
+        Assert.Equal(0, index);
+    }
+
+    [Fact]
+    public void Revolve_coplanarity_check_accepts_axes_in_plane_and_rejects_normal_or_offset_axes()
+    {
+        // XZ plane: root (0,0,0), normal (0,1,0)
+        // X Axis (1,0,0) and Z Axis (0,0,1) lie in XZ plane.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0));
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0));
+
+        // Y Axis (0,1,0) is normal to XZ plane -> rejected (reproduces Cursor live F5).
+        Assert.False(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0));
+
+        // Parallel to XZ plane but offset 1 cm along Y -> rejected.
+        Assert.False(RevolveParams.IsAxisCoplanarWithPlane(0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0));
+
+        // XY plane (normal 0,0,1) with Y Axis (0,1,0) -> accepted.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
+
+        // Non-finite/degenerate vectors fail open so Inventor stays final authority.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(double.NaN, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0));
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0));
+    }
+
     // ---- server tools forward value/angle unchanged ------------------------------------------
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ipt-wire-" + Guid.NewGuid().ToString("N"));
