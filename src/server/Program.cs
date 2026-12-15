@@ -131,7 +131,8 @@ internal static partial class Program
             }
         }));
 
-    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup and report tools preload even under Tool Search; never send_code.
+    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup tools preload;
+    // inventor_report_task_result and inventor_send_code stay lazy.
     internal const string AlwaysLoadMetadataKey = "anthropic/alwaysLoad";
     internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
     internal static readonly string[] AlwaysLoadToolNames =
@@ -139,7 +140,6 @@ internal static partial class Program
         "inventor_health",
         "inventor_list_available_targets",
         "inventor_switch_target",
-        "inventor_report_task_result",
     };
 
     internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, IEnumerable<Type> toolTypes, bool readOnly = false,

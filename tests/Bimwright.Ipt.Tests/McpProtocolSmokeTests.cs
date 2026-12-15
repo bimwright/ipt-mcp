@@ -229,13 +229,14 @@ public sealed class McpProtocolSmokeTests
                 $"{tool["name"]} description UTF-8 bytes {System.Text.Encoding.UTF8.GetByteCount(desc)} > 4096");
         }
 
-        // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup + report tools preload; never send_code.
+        // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup tools preload;
+        // inventor_report_task_result and inventor_send_code stay lazy.
         var expectedAlwaysLoad = (readOnly, toolset) switch
         {
             (_, "meta") => new[] { "inventor_list_available_targets", "inventor_switch_target" },
-            (_, "query") => new[] { "inventor_health", "inventor_report_task_result" },
-            (true, _) => new[] { "inventor_health", "inventor_list_available_targets", "inventor_report_task_result" },
-            _ => new[] { "inventor_health", "inventor_list_available_targets", "inventor_report_task_result", "inventor_switch_target" },
+            (_, "query") => new[] { "inventor_health" },
+            (true, _) => new[] { "inventor_health", "inventor_list_available_targets" },
+            _ => new[] { "inventor_health", "inventor_list_available_targets", "inventor_switch_target" },
         };
         var alwaysLoadKeys = new[] { "anthropic/alwaysLoad", "antigravity/alwaysLoad" };
         foreach (var alwaysLoadKey in alwaysLoadKeys)
@@ -252,6 +253,9 @@ public sealed class McpProtocolSmokeTests
         {
             var health = Assert.Single(tools, t => (string?)t["name"] == "inventor_health");
             Assert.NotNull(health["_meta"]?[HealthRuntimeInfo.ClientRuntimeMetadataKey]);
+            var report = Assert.Single(tools, t => (string?)t["name"] == "inventor_report_task_result");
+            foreach (var alwaysLoadKey in alwaysLoadKeys)
+                Assert.Null(report["_meta"]?[alwaysLoadKey]);
         }
         if (!readOnly && toolset is null)
         {
