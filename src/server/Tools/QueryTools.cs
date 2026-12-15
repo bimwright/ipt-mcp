@@ -21,7 +21,9 @@ public sealed class QueryTools
     { _client = client; _updates = updates; }
 
     [McpServerTool(Name = "inventor_health", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true),
-     Description("At session start select the intended target, then call inventor_health(check_updates=true) once: it reports host connectivity, document/modal/STA state (including active display_unit_system: Metric or Imperial) and the running MCP server/add-in versions and build identities. If network access is unavailable or disallowed, keep the offline default; routine calls stay offline by default, and not_checked/unknown never means up to date. Inspect both update.components (server and loaded add-in, checked separately against one release), including release_mismatch and unknown, and report update.notification code/message according to agent_action. UPDATE_CHECK_UNAVAILABLE describes the external lookup_reason, not a local identity fault; no installation authorization is requested. LOCAL_VERSION_AHEAD is informational. Preserve protected_components and explain protected_component_reasons; unobserved_components require connection/runtime observation, not a warning about a known loaded build. Read lookup_reason, protection/unobserved fields and the full message before summarizing; notification.components is only the primary affected set. comparison_reason=release_revision_unavailable reports missing external release evidence even with RELEASE_IDENTITY_UNVERIFIED; stop the update workflow, not otherwise healthy Inventor work. Follow update_guidance.mode: only prepare_update, with bundle_update_proposal_allowed=true, contains installation steps and needs installation authorization (reuse existing permission). Other modes contain only check/review steps. A review/identity warning does not mean a new version exists. No add-in returns server identity with ok=false and host_connected=false (not a successful host connection). Matching revisions do not verify artifact bytes, compatibility or publisher trust; never downgrade an ahead_of_release component or automatically replace a development build. After an upgrade/reconnect, compare fresh initialize serverInfo and tools/list runtime metadata/schema/annotations with client_verification on that same connection; only the client can verify its cache refresh, and unavailable client evidence stays unverified. host_busy means a modal dialog waits for the user or earlier work keeps Inventor busy: a HOST_BUSY command was not started and will not run later; ask the user to answer the dialog, check host_busy here, then send it again. Read-only; never downloads packages, installs, saves documents or restarts processes.")]
+     Description("Select target, then call inventor_health(check_updates=true) once; routine calls stay offline (not_checked/unknown is not current). " +
+                 "Reports connectivity, document/modal/display_unit_system/host_busy state (check host_busy after HOST_BUSY) and server/add-in identity (no add-in: ok=false, host_connected=false). " +
+                 "Inspect update.components, update.notification, protected_components, unobserved_components, client_verification; only update_guidance.mode=prepare_update with bundle_update_proposal_allowed=true proposes install. Never auto-install/downgrade; read-only.")]
     public async Task<string> Health(bool check_updates = false, CancellationToken ct = default)
     {
         JObject data;
@@ -54,15 +56,14 @@ public sealed class QueryTools
     }
 
     [McpServerTool(Name = "inventor_report_task_result", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Report an agent task's final outcome to the user: a summary toast in Inventor and a report saved under %LOCALAPPDATA%\\Bimwright\\ipt-mcp\\reports (read back with inventor_get_report_history). " +
-                 "Call once after verifying the whole requested job is complete, failed or cancelled, when it changed a model or found something the user should check; never after each tool, merely because tools went idle or one tool succeeded, or for a chat-only answer. Activity toasts group tool calls; they do not mean the job is finished. Responses of model writes carry _report until you do. " +
-                 "task_id must be unique per agent/job (1-80 chars; resending it from this session replaces that report); outcome is completed, failed or cancelled; summary is a truthful single-line result (1-120 chars); body is optional Markdown detail, max 32 KiB UTF-8. " +
-                 "The report records the write tools this session ran since the last report. Saved even when Inventor is not reachable (toast_shown=false). Agent-reported, not independently verified. Does not change the model.")]
+     Description("Report a finished task to the Inventor user (summary toast + report in %LOCALAPPDATA%\\Bimwright\\ipt-mcp\\reports; read with inventor_get_report_history). " +
+                 "Call once after verifying the job changed a model or found items to check; never per tool, on idle, or for chat-only answers. Activity toasts group calls and do not mean the job finished; model writes carry _report until called. " +
+                 "Resending task_id in this session replaces that report. Records session writes since last report; saves offline (toast_shown=false). Agent-reported; read-only.")]
     public async Task<string> ReportTaskResult(
-        [Description("Unique per agent/job, single line, 1-80 characters.")] string task_id,
-        [Description("completed, failed or cancelled.")] string outcome,
-        [Description("One truthful line, at most 120 characters; details go in body.")] string summary,
-        [Description("Optional Markdown detail (what changed, what to check), max 32 KiB UTF-8.")] string? body = null,
+        [Description("Unique per job, 1-80 chars.")] string task_id,
+        [Description("completed|failed|cancelled.")] string outcome,
+        [Description("Truthful 1-line result, 1-120 chars.")] string summary,
+        [Description("Optional Markdown, max 32 KiB UTF-8.")] string? body = null,
         CancellationToken ct = default)
     {
         var invalid = Bimwright.Ipt.Shared.Contracts.ReportLimits.Validate(task_id, outcome, summary, body);
