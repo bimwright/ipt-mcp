@@ -63,13 +63,15 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal("config", s.EnableSource);
     }
 
+    // toastTheme is the glass theme again (v2.6.0, rvt-mcp parity); the retired env stays without effect.
     [Fact]
-    public void The_retired_theme_key_and_env_have_no_effect()
+    public void The_theme_key_sets_only_the_glass_and_the_retired_theme_env_has_no_effect()
     {
         File.WriteAllText(Cfg, """{ "enableToast": false, "toastTheme": "dark" }""");
         var s = ToastConfigStore.Load(Cfg, name => name == "BIMWRIGHT_INVENTOR_TOAST_THEME" ? "light" : null);
         Assert.False(s.EnableToast);
         Assert.Equal("config", s.EnableSource);
+        Assert.Equal("dark", ToastConfigStore.LoadTheme(Cfg));
     }
 
     [Theory]
@@ -92,7 +94,7 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
         var json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Cfg));
         Assert.Equal(1, (int)json["foo"]!);
-        Assert.Equal("light", (string?)json["toastTheme"]);   // retired, but never deleted from the user's file
+        Assert.Equal("light", (string?)json["toastTheme"]);   // another preference is never touched
         Assert.False((bool)json["enableToast"]!);
     }
 
@@ -110,7 +112,7 @@ public sealed class ToastConfigStoreTests : IDisposable
         File.WriteAllText(Cfg, "{ not json");
         Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
         Assert.Equal("{ not json", File.ReadAllText(Cfg));
-        Assert.False(File.Exists(Cfg + ".tmp"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
     [Fact]
@@ -203,6 +205,153 @@ public sealed class ToastConfigStoreTests : IDisposable
         Assert.Equal(20, ToastConfigStore.LoadIdleSeconds(Cfg));
         Assert.False(ToastConfigStore.SaveIdleSeconds(Cfg, 60));
         Assert.Equal("{ malformed", File.ReadAllText(Cfg));
-        Assert.False(File.Exists(Cfg + ".tmp"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void The_reports_window_state_round_trips_and_keeps_other_keys()
+    {
+        File.WriteAllText(Cfg, """{ "toastTheme": "dark" }""");
+        var state = new Bimwright.Ipt.Shared.Reports.ReportsWindowState(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Compact,
+            new Bimwright.Ipt.Shared.Reports.ReportsWindowBounds(10, 20.5, 900, 600),
+            new Bimwright.Ipt.Shared.Reports.ReportsWindowBounds(-1200, 40, 420, 700), textScale: 125);
+
+        Assert.True(ToastConfigStore.SaveReportsWindow(Cfg, state));
+
+        var read = ToastConfigStore.LoadReportsWindow(Cfg);
+        Assert.Equal(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Compact, read.Mode);
+        Assert.Equal(20.5, read.Wide!.Top);
+        Assert.Equal(-1200, read.Compact!.Left);
+        Assert.Equal(125, read.TextScale);
+        Assert.Equal("dark", ToastConfigStore.LoadTheme(Cfg));
+    }
+
+    [Theory]
+    [InlineData(""" "missing" """, "Wide", false, 100)]
+    [InlineData("""{ "mode": "tall", "textScale": 133 }""", "Wide", false, 100)]
+    [InlineData("""{ "mode": "compact", "wide": { "left": "x", "top": 0, "width": 10, "height": 10 }, "textScale": "125" }""", "Compact", false, 100)]
+    [InlineData("""{ "wide": { "left": 0, "top": 0, "width": 0, "height": 10 }, "textScale": 90 }""", "Wide", false, 90)]
+    [InlineData("""{ "wide": { "left": 5, "top": 6, "width": 700, "height": 500 }, "textScale": 150 }""", "Wide", true, 150)]
+    public void The_reports_window_state_reads_leniently(string box, string mode, bool hasWide, int scale)
+    {
+        File.WriteAllText(Cfg, "{ \"reportsWindow\": " + box + " }");
+        var read = ToastConfigStore.LoadReportsWindow(Cfg);
+        Assert.Equal(mode, read.Mode.ToString());
+        Assert.Equal(hasWide, read.Wide != null);
+        Assert.Null(read.Compact);
+        Assert.Equal(scale, read.TextScale);
+    }
+
+    [Fact]
+    public void A_malformed_file_gives_the_default_reports_window_and_is_never_overwritten()
+    {
+        File.WriteAllText(Cfg, "{ malformed");
+        Assert.Equal(Bimwright.Ipt.Shared.Reports.ReportsWindowMode.Wide, ToastConfigStore.LoadReportsWindow(Cfg).Mode);
+        Assert.False(ToastConfigStore.SaveReportsWindow(Cfg, null));
+        Assert.Equal("{ malformed", File.ReadAllText(Cfg));
+    }
+
+    // Swap retry (family file-swap pattern): another handle that reads the file for a moment does not fail the save.
+    [Fact]
+    public void Save_retries_the_swap_while_another_handle_briefly_holds_the_file()
+    {
+        Assert.True(ToastConfigStore.SaveEnableToast(Cfg, true));
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(Cfg, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+        finally { holder.Join(); }
+
+        Assert.Null(holderError);
+        Assert.False(ToastConfigStore.Load(Cfg, Env()).EnableToast);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Save_fails_keeps_the_file_and_removes_its_temp_when_the_file_stays_held()
+    {
+        Assert.True(ToastConfigStore.SaveEnableToast(Cfg, true));
+        var original = File.ReadAllText(Cfg);
+        using (new FileStream(Cfg, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+
+        Assert.Equal(original, File.ReadAllText(Cfg));
+        Assert.True(ToastConfigStore.Load(Cfg, Env()).EnableToast);
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Save_retries_read_and_preserves_other_keys_while_exclusive_handle_briefly_holds_the_file()
+    {
+        File.WriteAllText(Cfg, """{"enableToast":true,"toastTheme":"dark","toastOpacity":76,"enableSendCode":false}""");
+        using var held = new ManualResetEventSlim(false);
+        Exception? holderError = null;
+        var holder = new Thread(() =>
+        {
+            try
+            {
+                using (new FileStream(Cfg, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    held.Set();
+                    Thread.Sleep(30);
+                }
+            }
+            catch (Exception ex)
+            {
+                holderError = ex;
+                held.Set();
+            }
+        });
+        holder.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+        finally { holder.Join(); }
+
+        Assert.Null(holderError);
+        var saved = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Cfg));
+        Assert.Equal(false, saved.Value<bool>("enableToast"));
+        Assert.Equal("dark", saved.Value<string>("toastTheme"));
+        Assert.Equal(76, saved.Value<int>("toastOpacity"));
+        Assert.Equal(false, saved.Value<bool>("enableSendCode"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
+    [Fact]
+    public void Save_fails_without_clobbering_other_keys_when_exclusive_handle_keeps_holding_the_file()
+    {
+        const string original = """{"enableToast":true,"toastTheme":"dark","toastOpacity":76,"enableSendCode":false}""";
+        File.WriteAllText(Cfg, original);
+        using (new FileStream(Cfg, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(ToastConfigStore.SaveEnableToast(Cfg, false));
+        }
+
+        Assert.Equal(original, File.ReadAllText(Cfg));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 }

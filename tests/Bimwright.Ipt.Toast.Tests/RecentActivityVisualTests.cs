@@ -23,6 +23,131 @@ internal static class RecentActivityVisualTests
         CheckAllCallsScrollingAndVirtualization();
         CheckScrollbarMotionAndReducedMotion();
         CheckAgentTitlePidAndPause();
+        CheckPauseAndSettingsFooter();
+        CheckHeadingCountsOneCallInTheSingular();
+    }
+
+    private static void CheckHeadingCountsOneCallInTheSingular()
+    {
+        var panel = new ToastActivityPanel(() => false);
+        var heading = Field<TextBlock>(panel, "_heading");
+        panel.SetEntries(ToastActivityLog.Freeze(new[] { new ToastActivityEntry("Get Document Info", "2 loaded models", true, 90) }));
+        if (heading.Text != "Activity · 1 call")
+            throw new Exception("One call must read in the singular: " + heading.Text);
+        panel.SetEntries(ToastActivityLog.Freeze(new[]
+        {
+            new ToastActivityEntry("Get Document Info", "2 loaded models", true, 90),
+            new ToastActivityEntry("Find Items", "24 matching items", true, 830)
+        }));
+        if (heading.Text != "Activity · 2 calls")
+            throw new Exception("Two calls must read in the plural: " + heading.Text);
+        Console.WriteLine("PASS: the activity heading reads 1 call in the singular and 2 calls in the plural");
+    }
+
+    /// <summary>
+    /// Q11-Toast footer: Pause for today on the left and a Settings gear on the right of the expanded card. The gear
+    /// calls the host (which opens the Status dialog) and keeps the card open; pause never opens Settings.
+    /// </summary>
+    private static void CheckPauseAndSettingsFooter()
+    {
+        var cursor = new Point(10, 10);
+        var clicks = 0; var pauses = 0; var paused = false; var settingsOpens = 0;
+        var window = new McpToastWindow(Snapshot(), null, null, _ => clicks++, null, null,
+            () => cursor, () => true, "ipt-mcp 2027 · Claude", () => paused, value => { pauses++; paused = value; return paused; },
+            onOpenSettings: () => settingsOpens++);
+        try
+        {
+            window.SetShowBranding(false);
+            window.CapturePointerBaseline();
+            window.SetPosition(50, 50); window.Show(); window.PlayEnterAnimation();
+            Pump(350);
+            cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
+            var row = Field<Border>(window, "_detailsRow");
+            Sample(() => row.Height, () => row.Height > 0 && !row.HasAnimatedProperties);
+            var footer = Field<Grid>(window, "_detailsFooterRow");
+            var pause = Field<Border>(window, "_snoozeButton");
+            var settings = Field<Border>(window, "_settingsButton");
+            var settingsGlyph = Field<TextBlock>(window, "_settingsGlyph");
+            window.UpdateLayout();
+            var panel = Field<ToastActivityPanel>(window, "_detailsPanel");
+            if (footer.Visibility != Visibility.Visible
+                || pause.Visibility != Visibility.Visible || pause.ActualHeight <= 0
+                || settings.Visibility != Visibility.Visible || settings.ActualHeight <= 0 || settings.ActualWidth <= 0
+                || row.Height < panel.ActualHeight + footer.ActualHeight)
+                throw new Exception("The expanded card must show the whole footer row (pause + settings) below the recent results.");
+            if (pause.HorizontalAlignment != HorizontalAlignment.Left || settings.HorizontalAlignment != HorizontalAlignment.Right)
+                throw new Exception("Pause must align left and Settings must align right in the expanded footer.");
+            var pauseLeft = pause.TranslatePoint(new Point(0, 0), footer).X;
+            var pauseRight = pauseLeft + pause.ActualWidth;
+            var settingsLeft = settings.TranslatePoint(new Point(0, 0), footer).X;
+            var settingsRight = settingsLeft + settings.ActualWidth;
+            if (pauseLeft > 1.0 || pauseRight >= settingsLeft || Math.Abs(footer.ActualWidth - settingsRight) > 1.0)
+                throw new Exception($"Expected pause on left [{pauseLeft:0.#}..{pauseRight:0.#}] and settings on right [{settingsLeft:0.#}..{settingsRight:0.#}] within footer width {footer.ActualWidth:0.#}.");
+            // ipt-mcp's toast settings live in the Status dialog, so the gear is labelled for it.
+            if (settingsGlyph.Text != "\uE713" || (string)settings.ToolTip != "Status · Toast")
+                throw new Exception($"Unexpected settings glyph '{settingsGlyph.Text}' or tooltip '{settings.ToolTip}'.");
+
+            var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+            pause.RaiseEvent(click);
+            var label = Field<System.Windows.Documents.Run>(window, "_pauseText");
+            if (!click.Handled || pauses != 1 || !paused || clicks != 0 || settingsOpens != 0)
+                throw new Exception("The pause button must pause once and must not open History or Settings.");
+            if (!label.Text.Contains("Resume") || row.Visibility != Visibility.Visible || !window.IsVisible)
+                throw new Exception("After pausing, the card must stay open and offer Resume: " + label.Text);
+            var undo = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+            pause.RaiseEvent(undo);
+            if (!undo.Handled || pauses != 2 || paused || !label.Text.Contains("Pause for today") || clicks != 0 || settingsOpens != 0)
+                throw new Exception("Resume must undo the pause in place: " + label.Text);
+
+            var settingsClick = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+            settings.RaiseEvent(settingsClick);
+            if (!settingsClick.Handled || settingsOpens != 1 || pauses != 2 || clicks != 0
+                || row.Visibility != Visibility.Visible || !window.IsVisible)
+                throw new Exception("Clicking the settings icon must invoke the Settings callback once while keeping the expanded card open.");
+
+            settings.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+            if (!ReferenceEquals(settings.Background, ToastPalette.Light.CloseHoverBackground)
+                || !ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Light.Text))
+                throw new Exception("Hovering the settings icon must apply the frosted glass hover pill.");
+            settings.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+            if (!ReferenceEquals(settings.Background, Brushes.Transparent)
+                || !ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Light.TextSecondary))
+                throw new Exception("Leaving the settings icon must restore its transparent resting state.");
+
+            window.SetDarkTheme(true);
+            if (!ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Dark.TextSecondary))
+                throw new Exception("Switching to dark theme must re-theme the settings icon.");
+            window.SetDarkTheme(false);
+            if (!ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Light.TextSecondary))
+                throw new Exception("Switching back to light theme must re-theme the settings icon.");
+            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
+        }
+        finally { window.CloseImmediate(); }
+
+        var plain = new McpToastWindow(Snapshot(), null, null, null, null, null, () => new Point(10, 10), () => true);
+        try
+        {
+            if (Field<Border>(plain, "_snoozeButton").Visibility != Visibility.Collapsed
+                || Field<Border>(plain, "_settingsButton").Visibility != Visibility.Collapsed
+                || Field<Grid>(plain, "_detailsFooterRow").Visibility != Visibility.Collapsed)
+                throw new Exception("A card without pause or settings handlers must hide the entire footer row.");
+        }
+        finally { plain.CloseImmediate(); }
+
+        var settingsOnly = new McpToastWindow(Snapshot(), null, null, null, null, null, () => new Point(10, 10), () => true,
+            onOpenSettings: () => { });
+        try
+        {
+            if (Field<Border>(settingsOnly, "_snoozeButton").Visibility != Visibility.Collapsed
+                || Field<Border>(settingsOnly, "_settingsButton").Visibility != Visibility.Visible
+                || Field<Grid>(settingsOnly, "_detailsFooterRow").Visibility != Visibility.Visible)
+                throw new Exception("A card with only a settings handler must keep the footer row and settings icon visible.");
+        }
+        finally { settingsOnly.CloseImmediate(); }
+        Console.WriteLine("PASS: expanded left pause + right settings footer; the gear calls the host once and keeps the card open");
     }
 
     private static ActivitySnapshot Snapshot(string newest = "Hide Items") => new ActivitySnapshot(
@@ -190,7 +315,7 @@ internal static class RecentActivityVisualTests
                 }
                 window.CloseImmediate(); Pump(300);
                 if (row.HasAnimatedProperties || panel.HasAnimatedProperties || shift.HasAnimatedProperties
-                    || Field<ActivitySnapshot>(window, "_lastSnapshot") != null
+                    || Field<ActivitySnapshot>(Field<ToastCardViewModel>(window, "_card"), "_snapshot") != null
                     || Field<DispatcherTimer>(window, "_detailsRevealTimer") != null
                     || Field<DispatcherTimer>(window, "_detailsHideTimer") != null)
                     throw new Exception("Close during a detail animation retained clocks, timers or a snapshot.");
@@ -249,7 +374,8 @@ internal static class RecentActivityVisualTests
                 var viewer = Field<ScrollViewer>(panel, "_scrollViewer");
                 if (((StackPanel)panel.Child).Children.Count != 2)
                     throw new Exception("The activity panel must contain only its heading and list, with no scroll/refresh footer.");
-                if (list.Height != Math.Min(3, count) * 42 || window.ActualHeight - compactHeight > 160
+                // Dynamic Island expands identity (16) + 3-column dock (41) + up to 3 compact 42 DIP rows (+ optional brand row).
+                if (list.Height != Math.Min(3, count) * 42 || window.ActualHeight - compactHeight > 240
                     || Math.Abs(window.ActualWidth - width) > .1)
                     throw new Exception("Bordered activity cards must use compact 42 DIP slots without changing toast width.");
                 if (VisibleEntries(list, viewer).Length != Math.Min(3, count))
@@ -259,7 +385,7 @@ internal static class RecentActivityVisualTests
                     var container = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(i);
                     var card = VisualChildren<Border>(container).Single(b =>
                         System.Windows.Automation.AutomationProperties.GetName(b) == entries[i].Title);
-                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(4)
+                    if (card.BorderThickness != new Thickness(1) || card.CornerRadius != new CornerRadius(McpToastTheme.ActivityCardCornerRadius)
                         || card.ActualHeight > 38.1 || card.Margin != new Thickness(16, 0, 0, 4)
                         || !(card.BorderBrush is SolidColorBrush stroke)
                         || stroke.Color != (Color)ColorConverter.ConvertFromString("#D8DEE8"))

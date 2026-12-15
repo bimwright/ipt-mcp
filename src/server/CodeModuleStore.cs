@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Bimwright.Ipt.Shared.Contracts;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -50,6 +51,49 @@ public sealed class CodeModuleStore
             ? null
             : "module name must match [a-z][a-z0-9_]{0,63} (lower-case letters, digits, underscore) and cannot be a reserved device name";
 
+    /// <summary>
+    /// Optional compare-and-swap token for save/delete (Q9 9.2, rvt-mcp parity): the module's current
+    /// <c>hash</c> as <c>inventor_list_code_modules</c> shows it. Null means omitted (plain behaviour);
+    /// otherwise it must be 16 hex characters and is returned lower-case.
+    /// </summary>
+    public static bool TryNormalizeExpectedHash(string? hash, out string? normalized, out string? error)
+    {
+        normalized = null;
+        error = null;
+        if (hash is null) return true;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(hash, "\\A[0-9a-fA-F]{16}\\z"))
+        {
+            error = "expected_hash must be the module's current hash from inventor_list_code_modules (16 hex characters)";
+            return false;
+        }
+        normalized = hash.ToLowerInvariant();
+        return true;
+    }
+
+    /// <summary>The stored module does not match expected_hash; nothing was changed.</summary>
+    public sealed class ConflictException : InvalidOperationException
+    {
+        public ConflictException(string name)
+            : base($"module '{name}' does not match expected_hash; nothing was changed. List it with inventor_list_code_modules, review the current module, then retry with its hash.")
+            => Name = name;
+
+        public string Name { get; }
+    }
+
+    /// <summary>Throws <see cref="ConflictException"/> unless <paramref name="expectedHash"/> is null or equals the stored hash (a missing module never matches).</summary>
+    public void CheckExpectedHash(string name, string? expectedHash)
+    {
+        if (expectedHash is null) return;
+        lock (_gate) CheckExpectedHash(ReadIndex(), name, expectedHash);
+    }
+
+    private static void CheckExpectedHash(Dictionary<string, Entry> index, string name, string? expectedHash)
+    {
+        if (expectedHash is null) return;
+        if (!index.TryGetValue(name, out var current) || !string.Equals(current.Hash, expectedHash, StringComparison.Ordinal))
+            throw new ConflictException(name);
+    }
+
     public IReadOnlyList<Entry> List()
     {
         lock (_gate) return ReadIndex().Values.OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
@@ -68,15 +112,19 @@ public sealed class CodeModuleStore
         }
     }
 
-    public Entry Save(string name, string code, string? description, IReadOnlyList<string> requires, JToken? signatures)
+    /// <param name="expectedHash">Normalized expected_hash, or null for a plain save. Checked under the store lock right
+    /// before writing, so a module changed while the add-in compiled the candidate is not overwritten.</param>
+    public Entry Save(string name, string code, string? description, IReadOnlyList<string> requires, JToken? signatures,
+        string? expectedHash = null)
     {
         var nameError = ValidateName(name);
         if (nameError != null) throw new ArgumentException(nameError, nameof(name));
-        var privacyError = ValidateSourceForPersistence(code);
+        var privacyError = ValidateSourceForPersistence(code) ?? ValidateSourceForPersistence(description ?? "");
         if (privacyError != null) throw new ArgumentException(privacyError, nameof(code));
         lock (_gate)
         {
             var index = ReadIndex();
+            CheckExpectedHash(index, name, expectedHash);
             if (!index.ContainsKey(name) && index.Count >= MaxModules)
                 throw new InvalidOperationException($"module store is full ({MaxModules} modules); delete unused modules first");
             System.IO.Directory.CreateDirectory(_dir);
@@ -97,16 +145,49 @@ public sealed class CodeModuleStore
         }
     }
 
-    public static string? ValidateSourceForPersistence(string code)
-        => string.Equals(code, Bimwright.Ipt.Shared.Security.BakeRedactor.RedactSource(code), StringComparison.Ordinal)
-            ? null : "Code modules cannot persist credential-like values; remove embedded credentials before saving.";
+    private static readonly Regex[] PersistenceCredentialPatterns =
+    {
+        new(@"\bsk-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)\bbearer\s+[A-Za-z0-9_\-\.=]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)""(?:authorization|api[_\-]?key|password|passwd|auth[_\-]?token|token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|secret|client[_\-]?secret)""\s*:\s*""(?:\\.|[^""\\\r\n])+""", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+        new(@"(?i)\b(?:auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|client[_\-]?secret|api[_\-]?key|apikey)\b(?::(?!:)[ \t]*|=(?!=))[^\s,&;'""()\[\]{}<>\\]+", RegexOptions.Compiled | RegexOptions.CultureInvariant),
+    };
 
-    public bool Delete(string name, out string? blockedBy)
+    private static readonly Regex PersistenceCredentialAssignment = new(
+        @"(?i)\b(?:password|passwd|api[_\-]?key|apikey|auth[_\-]?token|access[_\-]?token|refresh[_\-]?token|id[_\-]?token|client[_\-]?secret|authorization)\b\s*=\s*@?(?:""""[^""\r\n]+""""|""[^""\r\n]+""|'[^'\r\n]+')",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Rejects credential-like literals before persisting code modules (rvt-mcp / dwg-mcp / nwd-mcp parity).
+    /// Decoupled from <see cref="Bimwright.Ipt.Shared.Security.SecretMasker"/>'s 24-character long-token heuristic
+    /// so ordinary Inventor/.NET type names remain storable while SecretMasker stays unchanged for logs/journals.
+    /// </summary>
+    public static string? ValidateSourceForPersistence(string code)
+    {
+        if (string.IsNullOrEmpty(code)) return null;
+        var unescapedQuotes = code.Replace("\\\"", "\"");
+        var policyText = unescapedQuotes.Replace("\"\"", "\"");
+        if (PersistenceCredentialPatterns.Any(p => p.IsMatch(policyText))
+            || PersistenceCredentialAssignment.IsMatch(code)
+            || PersistenceCredentialAssignment.IsMatch(unescapedQuotes))
+        {
+            return "Code modules cannot persist credential-like values; remove embedded credentials before saving.";
+        }
+        return null;
+    }
+
+    /// <param name="expectedHash">Normalized expected_hash, or null for a plain delete. A mismatch (or a missing module)
+    /// throws <see cref="ConflictException"/> before the dependents check, as rvt-mcp does.</param>
+    public bool Delete(string name, out string? blockedBy, string? expectedHash = null)
     {
         lock (_gate)
         {
             blockedBy = null;
             var index = ReadIndex();
+            CheckExpectedHash(index, name, expectedHash);
             if (!index.ContainsKey(name)) return false;
             var dependents = index.Values.Where(e => e.Requires.Contains(name, StringComparer.Ordinal)).Select(e => e.Name).ToList();
             if (dependents.Count > 0)

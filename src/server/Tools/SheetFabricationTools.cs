@@ -80,8 +80,8 @@ public sealed class SheetFabricationTools
         return Call("sheet_fabrication_flat_pattern", p, ct);
     }
 
-    [McpServerTool(Name = "inventor_set_sheet_fabrication_thickness", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Override the sheet thickness on a sheet fabrication part. thickness: mm number or expression ('2.5 mm', 'plate_thk'). Clears use_sheet_fabrication_style_thickness so the part stops inheriting the style, then sets the Thickness parameter expression (culture-invariant — no locale hacks). Returns the applied expression, thickness_mm and fresh topology counts.")]
+    [McpServerTool(Name = "inventor_set_sheet_fabrication_thickness", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Override the sheet thickness on a sheet fabrication part. thickness: mm number or expression ('2.5 mm', 'plate_thk'). Clears use_sheet_fabrication_style_thickness so the part stops inheriting the style, then sets the Thickness parameter expression (culture-invariant — no locale hacks). Returns the applied expression, thickness_mm and fresh topology counts. Replaces the current thickness; inventor_undo can revert it.")]
     public Task<string> SetSheetFabricationThickness(System.Text.Json.JsonElement thickness, string? document = null, CancellationToken ct = default)
     {
         var p = new JObject { ["thickness"] = WireJson.Load(thickness.GetRawText()) };

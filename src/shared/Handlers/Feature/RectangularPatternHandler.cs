@@ -90,7 +90,7 @@ public sealed class RectangularPatternHandler : HandlerBase, IInventorCommand
             }
         }
 
-        try
+        return PartMutation.Run(ctx: context, app: app, part: partDoc, name: Name, () =>
         {
             // Spike §5: the direct Add(...) throws E_FAIL on modern Inventor; use CreateDefinition +
             // AddByDefinition, and set the second-direction (Y*) properties directly on the definition.
@@ -108,23 +108,16 @@ public sealed class RectangularPatternHandler : HandlerBase, IInventorCommand
             }
 
             var pattern = rpFeatures.AddByDefinition(rpDef);
-            partDoc.Update();
-            if (pattern.HealthStatus != HealthStatusEnum.kUpToDateHealth)
-            {
-                return Fail(context, "API_ERROR",
+            if (!partDoc.Update2(false) || pattern.HealthStatus != HealthStatusEnum.kUpToDateHealth)
+                throw new InvalidOperationException(
                     "Rectangular pattern health is " + AssemblyRefResolver.HealthToString(pattern.HealthStatus));
-            }
 
             return Ok(context, new JObject
             {
                 ["pattern_name"] = pattern.Name,
                 ["total_instances"] = dirEntity2 != null ? count1 * count2!.Value : count1
             });
-        }
-        catch (Exception ex)
-        {
-            return Fail(context, "API_ERROR", "Failed to create rectangular pattern feature: " + ex.Message);
-        }
+        });
     }
 }
 #endif

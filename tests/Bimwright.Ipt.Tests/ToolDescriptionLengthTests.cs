@@ -1,8 +1,12 @@
 using System.ComponentModel;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using Bimwright.Ipt.Server;
 using Bimwright.Ipt.Server.Tools;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 namespace Bimwright.Ipt.Tests;
 
@@ -57,5 +61,66 @@ public sealed class ToolDescriptionLengthTests
         Assert.Contains("bake_hint", parameters["data"]);
         Assert.Contains("diagnostics", parameters["compile_only"]);
         Assert.Contains("TASK_RESULT_REQUIRED", parameters["result_contract"]);
+    }
+
+    // Eager (alwaysLoad) descriptor caps protect clients with shared customization budgets (e.g. Antigravity's
+    // 20,000-token pool where oversized eager tools are evicted largest-first): <= 1,200 UTF-8 bytes per eager
+    // tool (~400 tokens at 3 B/token) and <= 2,800 UTF-8 bytes total per server (~900 tokens for the 3 startup tools).
+    internal const int MaxEagerToolBytes = 1200;
+    internal const int MaxServerEagerBytes = 2800;
+
+    private static Tool[] CreateEagerProtocolTools()
+    {
+        var result = new List<Tool>();
+        foreach (var entry in ServerInstructionsTests.AllToolMethods())
+        {
+            if (!Program.AlwaysLoadToolNames.Contains(entry.Name, StringComparer.Ordinal))
+                continue;
+            var tool = McpServerTool.Create(entry.Method, _ => throw new InvalidOperationException("not invoked")).ProtocolTool;
+            tool.InputSchema = BooleanInputSchema.Normalize(tool.InputSchema);
+            result.Add(tool);
+        }
+        return result.ToArray();
+    }
+
+    private static int MeasureEagerDescriptorBytes(Tool tool)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            name = tool.Name,
+            description = tool.Description,
+            inputSchema = tool.InputSchema
+        }, McpJsonUtilities.DefaultOptions);
+        return Encoding.UTF8.GetByteCount(json);
+    }
+
+    [Fact]
+    public void Always_load_tools_each_fit_eager_descriptor_budget()
+    {
+        var eager = CreateEagerProtocolTools();
+        Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Length);
+
+        var oversized = new List<string>();
+        foreach (var tool in eager)
+        {
+            var bytes = MeasureEagerDescriptorBytes(tool);
+            if (bytes > MaxEagerToolBytes)
+                oversized.Add($"{tool.Name}={bytes}B (cap {MaxEagerToolBytes}B)");
+            if (tool.Name != "inventor_report_task_result")
+                Assert.True((tool.Description ?? "").Length <= 600,
+                    $"{tool.Name} description is {(tool.Description ?? "").Length} chars (core cap 600).");
+        }
+        Assert.True(oversized.Count == 0, "Eager tools over per-tool byte budget: " + string.Join(", ", oversized));
+    }
+
+    [Fact]
+    public void Always_load_tools_total_fits_server_eager_budget()
+    {
+        var eager = CreateEagerProtocolTools();
+        Assert.Equal(Program.AlwaysLoadToolNames.Length, eager.Length);
+
+        var totalBytes = eager.Sum(MeasureEagerDescriptorBytes);
+        Assert.True(totalBytes <= MaxServerEagerBytes,
+            $"Total eager tool descriptors = {totalBytes} UTF-8 bytes, cap is {MaxServerEagerBytes} bytes.");
     }
 }

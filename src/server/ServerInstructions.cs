@@ -9,14 +9,14 @@ namespace Bimwright.Ipt.Server;
 public static class ServerInstructions
 {
     public const string Text =
-        "ipt-mcp - Autodesk Inventor 2022-2027 MCP gateway (tools: inventor_*). " +
-        "For .ipt parts, .iam assemblies, .idw/.dwg drawings: part, sketch, extrude, constraints, BOM, " +
-        "interference, parameter, iproperty, mass, iLogic, iPart, sheet metal, STEP/STL/DXF export. Lengths are in mm. " +
-        "Use only registered tools. Auto-bind requires a unique target. On AMBIGUOUS_TARGET: " +
+        "ipt-mcp - Autodesk Inventor 2022-2027 MCP gateway (tools: inventor_*) " +
+        "for .ipt parts, .iam assemblies, .idw/.dwg drawings: sketch, extrude, constraints, BOM, " +
+        "interference, parameter, iproperty, iLogic, iPart, sheet metal, STEP/STL/DXF export. Lengths are in mm. " +
+        "Use only registered tools. Auto-bind requires a unique target. AMBIGUOUS_TARGET: " +
         "inventor_list_available_targets, ask user, then inventor_switch_target(\"pid:<n>\"). " +
-        "On TARGET_LOST confirm, switch explicitly. If switching is unavailable, restart with --target pid:<n>. " +
+        "TARGET_LOST: confirm, switch explicitly. If switching is unavailable, restart with --target pid:<n>. " +
         "Then, if available, call inventor_health(check_updates=true) once. " +
-        "Before first active-doc write, confirm via inventor_switch_target(\"pid:<n>\", verify=true); include meta in writable mode. " +
+        "Confirm before first active-doc write: inventor_switch_target(\"pid:<n>\", verify=true); include meta in writable mode. " +
         "HOST_BUSY/TARGET_BUSY: not started; resend when free. TIMEOUT: unknown outcome; inspect before retrying writes. " +
         "HOST_CRASHED: unsaved edits lost; do not resend, tell user. " +
         "If available, call inventor_report_task_result once after verifying the outcome (not chat-only). " +
@@ -24,15 +24,16 @@ public static class ServerInstructions
         "revolve, fillet, hole, create_work_*, build_solids; place_occurrence, add_constraint; " +
         "list_bodies/features, probe_brep, measure_min_distance, get_mass_properties; " +
         "set_camera, capture_view/sheet; get/set_parameter/iproperty, excel; add_drawing_*; " +
-        "ilogic_*, sheet_fabrication_*, export_*; baked; send_code if no typed tool fits. " +
-        "inventor_send_code is enabled by default; --disable-send-code or --read-only removes it. " +
+        "ilogic_*, sheet_fabrication_*, export_*; baked; inventor_get_workflow; send_code last. " +
+        "inventor_send_code is enabled by default; --disable-send-code or --read-only removes it.\n" +
+        "Problems or feedback: https://bimwright.dev/feedback\n" +
         SafetyAndPermissions;
 
     /// <summary>FC-SRV-06 / BW-PERM-001 R-C safety block; always the last part of <see cref="Text"/> (INSTR-SAFETY-BLOCK).</summary>
     public const string SafetyAndPermissions =
         "Safety & permissions: prefer read tools; preview (dry_run) destructive tools. " +
         "Before overwriting, deleting or discarding anything not created in this session, name the exact targets, " +
-        "get the user's confirmation, then pass those literal paths or names. If a permission check or auto mode denies a call, do not repeat it through inventor_batch_execute, " +
+        "get the user's confirmation, then pass those literal paths or names. If a permission check or auto mode denies a call, do not repeat it via inventor_batch_execute, " +
         "a baked tool, iLogic or inventor_send_code (full local trust); report the denial to the user. " +
-        "Work on files in the user's project folder and give full paths.";
+        "Work in the user's project folder; give full paths.";
 }

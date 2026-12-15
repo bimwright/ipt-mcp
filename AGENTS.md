@@ -9,7 +9,7 @@ This file is machine-readable install instructions for AI coding agents (Claude 
 
 - Install the client setup ZIP from GitHub Releases (`IptMcp.Setup-*-win-x64.zip`).
 - Deploy the bundled add-in bundle into `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` and the bundled server to a fixed per-user path.
-- Connect the MCP client(s) the user asks for, using each client's own method. The installer never edits client configs.
+- Connect the MCP client(s) the user asks for, with `install.ps1 -Client <names>` or the client's own method. Without `-Client` the installer changes no client config.
 - Verify the handshake and roll back on failure.
 
 **What you cannot do:**
@@ -29,7 +29,7 @@ This file is machine-readable install instructions for AI coding agents (Claude 
 3. **Two explicit approval gates — do not collapse without the user saying so:**
    - Before running `install.ps1` without `-WhatIf`.
    - Before editing any MCP client config (show the exact command or diff first).
-4. **On any failure, verify rollback.** The installer restores the previous bundle and server on any caught error and reports retained `.iptmcp-rollback-*` backups if recovery fails. It never edits MCP client configs, so back up a client config yourself before editing it. Do not use full uninstall as an upgrade rollback: upgrades replace the bundle and server in place. Personal data is only removed with `-Purge`.
+4. **On any failure, verify rollback.** The installer restores the previous bundle and server on any caught error and reports retained `.iptmcp-rollback-*` backups if recovery fails. With `-Client` it backs a client config up to `<file>.bak` before editing it and restores it if the install fails; back up a config yourself before editing it by hand. Do not use full uninstall as an upgrade rollback: upgrades replace the bundle and server in place. Personal data is only removed with `-Purge`.
 5. **Verify before claiming done.** After connecting a client, run `tools/list` and confirm the single `ipt-mcp` entry responds. Select the intended target if needed, then call `inventor_health` and verify `host_connected=true` and the running server/add-in identities. A target-registry entry alone does not verify a host connection.
 
 If the user explicitly says "skip the prompts, just install" — still do gate 1 (preview) and gate 5 (verify), but collapse gates 2 and 3 into a single upfront approval. **Never silently skip preview or verify.**
@@ -114,20 +114,38 @@ If the release, ZIP, checksum asset or manifest is unavailable, stop the install
 
 Use only the package verified in Step 1. For updates, the permitted health proposal must still apply to the intended runtime; if the target or loaded identities changed, recheck eligibility before closing Inventor. Stop when the proposal is blocked, including ahead, unresolved or unobserved components. Preview first, then obtain or reuse installation authorization before the second command; authorization alone does not make a blocked update eligible.
 
+Inspect first: it changes nothing and writes the plan (Inventor years found and packed, what is installed now, MCP clients found, `next_steps`) to a JSON result file (schema `bimwright.install/v1`). Keep result files **outside** `$dir`: a file left in the Setup folder fails the next install's package check, so the installer refuses such a path.
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -WhatIf
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -Inspect -ResultPath "$env:TEMP\ipt-mcp-plan.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -WhatIf
+powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install.ps1" -ResultPath "$env:TEMP\ipt-mcp-result.json"
 ```
+
+Add `-Years <years>` to choose Inventor years and `-Client <names>` to configure the clients the user chose (Step 3). Act on the exit code and the result file:
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 0 | Done (also `-Inspect` and `-WhatIf`) | Follow `next_steps` |
+| 1 | Unexpected error, or a parameter PowerShell could not bind (no result file: an older installer) | Run `-Inspect`, report the error |
+| 2 | Invalid arguments: `uninstall.ps1` without `-Yes` (the result lists the plan), a client named in `-Client` that cannot be configured (`CLIENT_UNAVAILABLE`), or a result path inside the Setup folder (no result file) | Fix the arguments; nothing changed |
+| 10 | Inventor is running | Ask the user to close it, then run again |
+| 11 | Blocked by the machine (machine-wide copy) | Show `errors`; nothing changed |
+| 20 | The Setup ZIP is damaged, incomplete or has extra files | Download and extract it again into an empty folder |
+| 30 | No Inventor year to install, or `-Years` names a year this package does not ship | Show `package.packed_years`; nothing changed |
+| 40 | Partly done | Show `plugins`, `clients`, `data.remaining` |
+| 50 | Failed and rolled back | Show `errors`; nothing changed |
+| 60 | Failed and the rollback was incomplete | Show `errors`; ask the user before anything else |
 
 The installer:
 
 - refuses to run while Inventor is open (close every Inventor window first);
-- installs the add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` — one bundle covers every Inventor 2022–2027 it finds at load time;
+- installs the add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` with the add-in for each detected Inventor year the package ships. When no Inventor year can be detected it installs every packed year and warns `HOST_YEARS_UNKNOWN` (Inventor loads only the add-in of its own year). A year already installed is updated with it; a year the package no longer ships is removed (`MANAGED_YEAR_DROPPED`);
 - removes stray add-in manifests that carry ipt-mcp's ClientIds (leftovers from older installers);
 - installs the server to the fixed path `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` and checks that it starts;
 - verifies the installed bundle against the package byte for byte.
 
-Any error restores the previous bundle and server. A machine-wide copy under `%ProgramData%` stops the install before anything changes (removing it needs admin rights). The installer **does not configure MCP clients** — that is Step 3.
+Any error restores the previous bundle and server. A machine-wide copy under `%ProgramData%` stops the install before anything changes (removing it needs admin rights). Without `-Client` the installer **does not configure MCP clients** — that is Step 3.
 
 Read the summary:
 
@@ -141,7 +159,7 @@ Read the summary:
 
 ## Step 3 — Connect the MCP client
 
-The installer never edits client configs. Connect the client(s) the user asks for, using that client's own method: its `mcp add` command, settings UI or config file. The contract:
+Connect the client(s) the user asks for. Either run `install.ps1 -Client <names>` (for example `-Client claude,cursor`; `-Client all` configures every detected client): it writes `<file>.bak` first, keeps the other entries, repoints an entry that starts an older server copy and leaves an entry for your own launcher unchanged. A named client that cannot be configured (not installed, CLI not on PATH, config not valid JSON) stops with exit 2 before anything changes. Claude Desktop uses the `.mcpb` extension; `-Client claude-desktop` is refused. Or connect the client yourself with its own method: its `mcp add` command, settings UI or config file. The contract:
 
 | Field | Value |
 |---|---|
@@ -189,16 +207,17 @@ If any of these fail, **do not claim the install succeeded.** Go to rollback.
 ### Full uninstall
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -WhatIf    # preview what comes off
-powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes       # apply without prompt
-powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Purge     # also delete personal data (combine -KeepLogs to keep logs)
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -WhatIf       # preview what comes off
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes          # remove
+powershell -ExecutionPolicy Bypass -File "$dir\uninstall.ps1" -Yes -Purge   # also delete personal data (combine -KeepLogs to keep logs)
 ```
 
-First remove the `ipt-mcp` entry from each client you configured; the uninstaller never touches client configs.
+It never prompts: without `-Yes` it changes nothing, lists the plan in the result file (`-ResultPath`, `dry_run: true`) and exits 2.
 
 The uninstaller removes:
 
 - the `Bimwright.Ipt.bundle` add-in bundle and stray ipt-mcp manifests;
+- the `ipt-mcp` entry in every MCP client that has one (other entries stay). An entry it cannot remove is reported as `failed` with `UNCONFIGURE_CLIENT` and exit 40;
 - server copies, discovery files and the spill cache under `%LOCALAPPDATA%\Bimwright\ipt-mcp\`.
 
 A server copy that an open MCP client still runs is kept; close the client and run the uninstaller again. Everything else under `%LOCALAPPDATA%\Bimwright\ipt-mcp\` (settings, ToolBaker data, logs, captures) is kept. `-Purge` deletes the whole folder, and `-Purge -KeepLogs` keeps logs.
@@ -206,7 +225,8 @@ A server copy that an open MCP client still runs is kept; close the client and r
 ### Partial rollback
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall   # bundle only (keeps server and client configs)
+powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall              # add-in only (keeps server and client configs)
+powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall -Years 2024  # one Inventor year only
 ```
 
 ---

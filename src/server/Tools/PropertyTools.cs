@@ -24,8 +24,8 @@ public sealed class PropertyTools
     public Task<string> GetIProperty(string setName, string propName, string? document = null, CancellationToken ct = default)
         => Call("get_iproperty", new JObject { ["set_name"] = setName, ["prop_name"] = propName, ["document"] = document }, ct);
 
-    [McpServerTool(Name = "inventor_set_iproperty", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Set an iProperty value. setName is the property set (\"Inventor \" prefix optional, same as get_iproperty), propName the property, value the new value (string). Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document.")]
+    [McpServerTool(Name = "inventor_set_iproperty", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
+     Description("Set an iProperty value. setName is the property set (\"Inventor \" prefix optional, same as get_iproperty), propName the property, value the new value (string). Optional document: full path or name of a document already open or loaded in Inventor (e.g. a part referenced by the open assembly) — never opened or activated; omit for the active document. Replaces the property's current value; inventor_undo reverts only what Inventor recorded on its undo stack.")]
     public Task<string> SetIProperty(string setName, string propName, string value, string? document = null, CancellationToken ct = default)
         => Call("set_iproperty", new JObject { ["set_name"] = setName, ["prop_name"] = propName, ["value"] = value, ["document"] = document }, ct);
 

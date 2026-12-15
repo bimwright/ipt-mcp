@@ -42,7 +42,8 @@ public sealed class ToastPositionConfigTests
         {
             File.WriteAllText(path, text);
             var loaded = ToastConfigStore.LoadPosition(path);
-            Assert.False(loaded.Right || loaded.Bottom || loaded.DragEnabled || loaded.HasOffset);
+            Assert.False(loaded.Right || loaded.Bottom || loaded.HasOffset);
+            Assert.True(loaded.DragEnabled); // the default: drag is on unless the file turns it off
             if (text == "[]" || text == "broken json")
             {
                 Assert.False(ToastConfigStore.SavePosition(path, new ToastPositionOptions(true)));

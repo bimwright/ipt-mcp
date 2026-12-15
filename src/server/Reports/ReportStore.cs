@@ -18,6 +18,8 @@ namespace Bimwright.Ipt.Server.Reports;
 internal sealed class ReportStore
 {
     internal const int Keep = 500;
+    internal const long MaxReadBytes = 8L * 1024 * 1024;
+    internal const int MaxJsonDepth = 32;
     private const int MaxListLimit = 50;
 
     private readonly string _directory;
@@ -129,10 +131,33 @@ internal sealed class ReportStore
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            return JObject.Parse(reader.ReadToEnd());
+            if (!TryReadBoundedUtf8(stream, MaxReadBytes, out var text)) return null;
+            using var reader = new JsonTextReader(new StringReader(text)) { DateParseHandling = DateParseHandling.None, MaxDepth = MaxJsonDepth };
+            if (JToken.ReadFrom(reader) is not JObject obj) return null;
+            while (reader.Read())
+                if (reader.TokenType != JsonToken.Comment) return null;
+            return obj;
         }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException) { return null; }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is JsonException) { return null; }
+    }
+
+    private static bool TryReadBoundedUtf8(FileStream stream, long maxBytes, out string text)
+    {
+        if (stream.CanSeek && stream.Length > maxBytes) { text = ""; return false; }
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16384];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            total += read;
+            if (total > maxBytes) { text = ""; return false; }
+            buffer.Write(chunk, 0, read);
+        }
+        buffer.Position = 0;
+        using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        text = reader.ReadToEnd();
+        return true;
     }
 
     private void Prune()

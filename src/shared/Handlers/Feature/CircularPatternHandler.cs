@@ -70,30 +70,23 @@ public sealed class CircularPatternHandler : HandlerBase, IInventorCommand
             return Fail(context, "INVALID_ARGUMENT", $"Axis reference '{axis}' must resolve to a work/origin axis");
         }
 
-        try
+        return PartMutation.Run(ctx: context, app: app, part: partDoc, name: Name, () =>
         {
             // Spike §5: the direct Add(...) throws E_FAIL on modern Inventor; use CreateDefinition + AddByDefinition.
             double angleRad = UnitConvert.DegToRad(angleDeg);
             var cpFeatures = def.Features.CircularPatternFeatures;
             var cpDef = cpFeatures.CreateDefinition(featuresColl, axisEntity!, naturalDirection, count, angleRad, true);
             var pattern = cpFeatures.AddByDefinition(cpDef);
-            partDoc.Update();
-            if (pattern.HealthStatus != HealthStatusEnum.kUpToDateHealth)
-            {
-                return Fail(context, "API_ERROR",
+            if (!partDoc.Update2(false) || pattern.HealthStatus != HealthStatusEnum.kUpToDateHealth)
+                throw new InvalidOperationException(
                     "Circular pattern health is " + AssemblyRefResolver.HealthToString(pattern.HealthStatus));
-            }
 
             return Ok(context, new JObject
             {
                 ["pattern_name"] = pattern.Name,
                 ["count"] = count
             });
-        }
-        catch (Exception ex)
-        {
-            return Fail(context, "API_ERROR", "Failed to create circular pattern feature: " + ex.Message);
-        }
+        });
     }
 }
 #endif

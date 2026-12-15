@@ -231,6 +231,65 @@ public sealed class TargetBindingTests : IDisposable
         Assert.Equal(_pids[1], client.SwitchTarget("pid:" + _pids[1]).ProcessId);
     }
 
+    private TargetDescriptor Live(int year, int pid)
+    {
+        _processes.TryAdd(pid, new TargetBinding.ProcessProbe(true, Started));
+        return new TargetDescriptor
+        {
+            TargetId = $"inventor-{year}-{pid}", ProcessId = pid, InventorYear = year, HostApp = "Inventor",
+            Transport = "pipe", PipeName = "BimwrightInventor-" + pid,
+        };
+    }
+
+    private TargetBinding Binding() => new(null, pid => _processes.TryGetValue(pid, out var p) ? p : new TargetBinding.ProcessProbe(false, null));
+
+    // FC-TGT-01 / FC-TGT-03 (owner decision Q2): switch_target(verify=true) first checks the switch without changing
+    // anything, then selects the target together with the document read from it.
+    [Fact]
+    public void A_dry_run_changes_nothing_and_a_verified_switch_selects_target_and_document_together_FC_TGT_01()
+    {
+        var a = Live(2026, _pids[0]);
+        var b = Live(2027, _pids[1]);
+        var live = new[] { a, b };
+        var binding = Binding();
+        binding.Switch("pid:" + _pids[0], live);
+        Assert.True(binding.PinDocument(a, "doc-a", "A.ipt"));
+
+        Assert.Equal(InventorErrorCodes.TARGET_REBIND_REQUIRED, Code(() => binding.Switch("pid:" + _pids[1], live, dryRun: true)));
+        Assert.Equal(_pids[1], binding.Switch("pid:" + _pids[1], live, rebind: true, dryRun: true).ProcessId);
+        Assert.Equal(a.TargetId, binding.SelectedTargetId);
+        Assert.Equal("doc-a", binding.PinnedDocument(a)?.Id);
+
+        Assert.Equal(_pids[1], binding.Switch("pid:" + _pids[1], live, rebind: true, verified: (b, "doc-b", "B.ipt")).ProcessId);
+        Assert.Equal(b.TargetId, binding.SelectedTargetId);
+        Assert.Equal("switch_target", binding.SelectedBy);
+        Assert.Equal(("doc-b", "B.ipt"), (binding.PinnedDocument(b)?.Id, binding.PinnedDocument(b)?.Title));
+
+        // Re-verifying the same session confirms the document that is active now.
+        binding.Switch("pid:" + _pids[1], live, verified: (b, "doc-c", "C.ipt"));
+        Assert.Equal("doc-c", binding.PinnedDocument(b)?.Id);
+    }
+
+    [Fact]
+    public void A_verified_switch_whose_selector_now_names_another_target_changes_nothing_FC_TGT_01()
+    {
+        var a = Live(2026, _pids[0]);
+        var b = Live(2027, _pids[1]);
+        var c = Live(2027, _pids[2]);
+        var binding = Binding();
+        binding.Switch("pid:" + _pids[0], new[] { a, b });
+        Assert.True(binding.PinDocument(a, "doc-a", "A.ipt"));
+        Assert.Equal(_pids[1], binding.Switch("2027", new[] { a, b }, rebind: true, dryRun: true).ProcessId);
+
+        // While b was verified it closed and another 2027 session started: the selector names c now.
+        var error = Assert.Throws<InventorGatewayException>(() => binding.Switch("2027", new[] { a, c }, rebind: true, verified: (b, "doc-b", "B.ipt")));
+
+        Assert.Equal(InventorErrorCodes.TARGET_UNAVAILABLE, error.Code);
+        Assert.Contains("unchanged", error.Message);
+        Assert.Equal(a.TargetId, binding.SelectedTargetId);
+        Assert.Equal("doc-a", binding.PinnedDocument(a)?.Id);
+    }
+
     [Fact]
     public void Get_current_target_never_binds_FC_TGT_05()
     {

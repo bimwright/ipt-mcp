@@ -66,8 +66,8 @@ public sealed class ExportTools
         return Call("capture_view", p, ct);
     }
 
-    [McpServerTool(Name = "inventor_set_view_state", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false),
-     Description("Set the active document's display state in one call: design_view = design view representation name to activate (design_view_create=true creates it when missing); object_visibility = {all_work_features, origin_work_planes, origin_work_axes, origin_work_points, user_work_planes, user_work_axes, user_work_points, sketches, sketches_3d, sketch_dimensions, ucs_triads, annotations_3d, welds: bool}; occurrence_visibility = [{selector, visible}] (assembly; any depth). Changes display only (the design view / visibility is stored with the document). capture_view accepts the same keys. " + JsonArg.SelectorDoc)]
+    [McpServerTool(Name = "inventor_set_view_state", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false),
+     Description("Set the active document's display state in one call: design_view = design view representation name to activate (design_view_create=true creates it when missing); object_visibility = {all_work_features, origin_work_planes, origin_work_axes, origin_work_points, user_work_planes, user_work_axes, user_work_points, sketches, sketches_3d, sketch_dimensions, ucs_triads, annotations_3d, welds: bool}; occurrence_visibility = [{selector, visible}] (assembly; any depth). Changes display only (the design view / visibility is stored with the document). It replaces the stored visibility; inventor_undo reverts only what Inventor recorded on its undo stack. capture_view accepts the same keys. " + JsonArg.SelectorDoc)]
     public Task<string> SetViewState(string? design_view = null, bool design_view_create = false,
         [Description("JSON object of booleans, e.g. {all_work_features:false, sketches:false}.")] System.Text.Json.JsonElement? object_visibility = null, [Description("JSON array of {selector, visible} rules (or one such object).")] System.Text.Json.JsonElement? occurrence_visibility = null,
         CancellationToken ct = default)
@@ -141,6 +141,49 @@ public sealed class ExportTools
             ["overwrite"] = overwrite,
             ["detail"] = detail,
         }, ct, timeoutMs: 300_000);
+    }
+
+    [McpServerTool(Name = "inventor_export_bodies_stl", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Can overwrite files when overwrite=true (replaced files are not restored; there is no undo); documents are not modified. Export solid bodies to STL with a name per body, for CFD meshers such as OpenFOAM snappyHexMesh, across many part documents in one call: items=[{document, bodies?, key?, names?}] (max 200 items / 2000 bodies). document: full path or name of a part already open or loaded in Inventor; omit for the active part. bodies: 1-based index, 'body:N' or names (default all solids). names: {body ref: solid name} (letters, digits, _ - .); default solid name <key>_<body name> (key defaults to the part file name). layout=combined (default) writes one ASCII file <out_dir>\\<file_name> (default bodies.stl) with a named solid per body (OpenFOAM regions); layout=per_body writes <out_dir>\\<solid>.stl per body, format ascii (default) or binary. units: m (default, what OpenFOAM reads) or mm; coordinates are each part's own. tolerance_mm (default 0.1, 0.001..10): largest gap between a facet and the surface. Shared edge points are merged and triangles face outward. out_dir must be under an allowed output root (user profile, temp or BIMWRIGHT_INVENTOR_EXPORT_ROOT). All documents, bodies, names and paths are checked before the first write; existing files are refused unless overwrite=true. combined writes nothing if any body fails; per_body reports a failing body and continues. verify=true (default) reads every file back and checks it is closed (every edge shared by two triangles), faces outward, and matches the body's volume and bbox within the tolerance. Returns requested/exported/verified/failed, triangles, solids[] (names in file order), max_volume_rel_error, max_bbox_error_mm and failures[{document, key, id, name, solid, file, triangles, volume_mm3, bbox_mm, verify?, error?}]; detail=true returns that row for every body.")]
+    public Task<string> ExportBodiesStl(
+        [Description("JSON array of {document?, bodies?, key?, names?} objects.")] System.Text.Json.JsonElement items,
+        string out_dir,
+        string layout = "combined",
+        string format = "ascii",
+        string units = "m",
+        string? file_name = null,
+        double tolerance_mm = StlExportOptions.DefaultToleranceMm,
+        bool verify = true, bool overwrite = false, bool detail = false, CancellationToken ct = default)
+    {
+        if (JsonArg.From(items) is not JArray list || list.Count == 0)
+            return Task.FromResult(Error("INVALID_ARGUMENT", "items must be a non-empty array of {document, bodies?, key?, names?}"));
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is not JObject item)
+                return Task.FromResult(Error("INVALID_ARGUMENT", $"items[{i}] must be an object"));
+            if (StlExportOptions.ValidateNames(item["names"], $"items[{i}]") is { } namesError)
+                return Task.FromResult(Error("INVALID_ARGUMENT", namesError));
+        }
+        if (string.IsNullOrWhiteSpace(out_dir))
+            return Task.FromResult(Error("INVALID_ARGUMENT", "out_dir is required"));
+        if (ExportPathPolicy.ValidateWriteFolderPath(out_dir, "out_dir") is { } rejection)
+            return Task.FromResult(Error("INVALID_ARGUMENT", rejection));
+        var p = new JObject
+        {
+            ["items"] = list,
+            ["out_dir"] = out_dir,
+            ["layout"] = layout,
+            ["format"] = format,
+            ["units"] = units,
+            ["tolerance_mm"] = tolerance_mm,
+            ["verify"] = verify,
+            ["overwrite"] = overwrite,
+            ["detail"] = detail,
+        };
+        if (file_name != null) p["file_name"] = file_name;
+        if (StlExportOptions.Parse(p, out var optionError) == null)
+            return Task.FromResult(Error("INVALID_ARGUMENT", optionError!));
+        return Call("export_bodies_stl", p, ct, timeoutMs: 300_000);
     }
 
     [McpServerTool(Name = "inventor_derive_envelope", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),

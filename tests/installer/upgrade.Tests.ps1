@@ -14,6 +14,8 @@ New-Item -ItemType Directory -Path $sandboxUserProfile, $sandboxAppData, $sandbo
 $savedUserProfile = $env:USERPROFILE
 $savedAppData = $env:APPDATA
 $savedLocalAppData = $env:LOCALAPPDATA
+$savedCodexHome = $env:CODEX_HOME
+$env:CODEX_HOME = Join-Path $sandboxUserProfile '.codex'
 $env:USERPROFILE = $sandboxUserProfile
 $env:APPDATA = $sandboxAppData
 $env:LOCALAPPDATA = $sandboxLocalAppData
@@ -28,8 +30,37 @@ if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+# Contract helpers (result file, exit codes). The main body ends with
+# Complete-BwInstall, which exits; here it only records the outcome.
+. (Join-Path $PSScriptRoot '../../scripts/install-contract.ps1')
+function Complete-BwInstall([string]$Outcome, [string]$ResultPath) { $script:lastOutcome = $Outcome }
 $results = New-Object System.Collections.Generic.List[object]
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# Stub server (IC-HST-03): with --sleep it keeps running and holds its own exe
+# open (read, share read+delete) like the .NET single-file host of ipt-mcp.exe.
+$stubExe = Join-Path $testRoot 'stub-server.exe'
+$stubSource = Join-Path $testRoot 'stub-server.cs'
+[IO.File]::WriteAllText($stubSource, 'class P { static int Main(string[] a) { if (a.Length > 0 && a[0] == "--sleep") { using (new System.IO.FileStream(System.Reflection.Assembly.GetEntryAssembly().Location, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read | System.IO.FileShare.Delete)) System.Threading.Thread.Sleep(120000); } return 0; } }')
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$stubExe" $stubSource | Out-Null
+if (-not (Test-Path -LiteralPath $stubExe)) { throw 'Could not build the stub server' }
+$script:stubs = New-Object System.Collections.Generic.List[object]
+# Runs the stub as ipt-mcp.exe in $Dir with $Dir as its working directory, the
+# way Claude Desktop starts the server: that folder then cannot be renamed.
+function Start-ServerStub([string]$Dir) {
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    $exe = Join-Path $Dir 'ipt-mcp.exe'
+    Copy-Item -LiteralPath $stubExe -Destination $exe -Force
+    $proc = Start-Process -FilePath $exe -ArgumentList '--sleep' -WorkingDirectory $Dir -WindowStyle Hidden -PassThru
+    $script:stubs.Add($proc)
+    Start-Sleep -Milliseconds 500
+    Assert (-not $proc.HasExited) 'Stub server did not keep running'
+    return $proc
+}
+# Only the stub processes this script started.
+function Stop-ServerStubs {
+    foreach ($proc in $script:stubs) { if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(10000) } }
+    $script:stubs.Clear()
+}
 function Test([string]$Name, [scriptblock]$Body) {
     try { & $Body; $results.Add([pscustomobject]@{name=$Name;passed=$true}); Write-Host "PASS $Name" }
     catch { $results.Add([pscustomobject]@{name=$Name;passed=$false;error=$_.Exception.Message}); Write-Host "FAIL $Name : $_" }
@@ -81,11 +112,11 @@ function New-SetupFixture([string]$Parent = $testRoot) {
     $manifest = [pscustomobject]@{files=@(Get-ChildItem -LiteralPath $source -File -Recurse | ForEach-Object {
         [pscustomobject]@{path=$_.FullName.Substring($source.Length+1);sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
     })}
-    return [pscustomobject]@{Root=$root;Source=$source;Running=$false;SmokeFails=$false;Manifest=$manifest}
+    return [pscustomobject]@{Root=$root;Source=$source;Running=$false;SmokeFails=$false;Manifest=$manifest;HostYears=@()}
 }
 function Invoke-FixtureSetup {
     [CmdletBinding(SupportsShouldProcess=$true)]
-    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall)
+    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall, [object[]]$Years)
     # Only OS boundaries are redirected. Main control flow, staging,
     # directory replacement and rollback are production code.
     function Get-UserBundleRoot { Join-Path $Fixture.Root 'plugins-user\Bimwright.Ipt.bundle' }
@@ -93,6 +124,8 @@ function Invoke-FixtureSetup {
     function Get-MachineScanRoots { @((Join-Path $Fixture.Root 'machine\ApplicationPlugins'), (Join-Path $Fixture.Root 'machine\InventorAddins')) | Where-Object { Test-Path -LiteralPath $_ -PathType Container } }
     function Get-Process { param($Name, $ErrorAction) if ($Fixture.Running) { [pscustomobject]@{Name='Inventor';Id=1234} } }
     function Test-ServerExecutable { param([string]$Path, [int]$TimeoutSeconds, [string]$Arguments) if ($Fixture.SmokeFails) { throw 'Server executable could not start (stub). Antivirus or policy may have blocked it.' } }
+    # Host-year detection reads the machine registry; the fixture decides instead.
+    function Get-InstalledInventorYears { @($Fixture.HostYears) }
     $SourceDir=$Fixture.Source; $bundleSourceDir=Join-Path $SourceDir 'bundle'; $serverSourceDir=Join-Path $SourceDir 'server'
     $ServerInstallRoot=Join-Path $Fixture.Root 'server\current'; $manifest=$Fixture.Manifest; $setupVersion='0.2.0'
     & $mainBody
@@ -144,21 +177,36 @@ try {
         Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/dev/ipt-mcp.exe" -Raw).Trim() -eq 'dev-build') 'Non-version server dir was cleaned'
         Assert (@(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Filter '*.iptmcp-rollback-*').Count -eq 0) 'Transaction backups leaked after success'
     }
-    Test 'Server copy still running is kept whole and swept once free' {
+    Test 'IC-HST-03 Server copy a client runs from server\current is kept whole and swept once free' {
         $fixture = New-SetupFixture
-        Copy-Item -LiteralPath "$env:WINDIR\System32\PING.EXE" -Destination "$($fixture.Root)/server/current/ipt-mcp.exe" -Force
-        $proc = Start-Process -FilePath "$($fixture.Root)\server\current\ipt-mcp.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
         try {
-            Start-Sleep -Milliseconds 500
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash
             $output = Invoke-FixtureSetup $fixture 3>&1 6>&1 | Out-String -Width 4096
             Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Raw).Trim() -eq 'new-server') 'Server not upgraded'
             $kept = @(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.iptmcp-rollback-*')
             Assert ($kept.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $kept[0].FullName 'ipt-mcp.exe'))) 'Running copy was not kept whole'
+            Assert ((Get-FileHash -LiteralPath (Join-Path $kept[0].FullName 'ipt-mcp.exe') -Algorithm SHA256).Hash -eq $oldHash) 'Kept copy is not the running server'
             Assert ($output -match 'In use\s*:') 'In-use copy not reported'
-        } finally { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $null = $proc.WaitForExit(5000) }
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
         Start-Sleep -Milliseconds 300
         Invoke-FixtureSetup $fixture | Out-Null
         Assert (@(Get-ChildItem -LiteralPath "$($fixture.Root)/server" -Directory | Where-Object Name -like 'current.iptmcp-rollback-*').Count -eq 0) 'Leftover not swept after the process exited'
+    }
+    Test 'IC-HST-03 A failed upgrade while the old server runs from server\current puts it back in place' {
+        $fixture = New-SetupFixture; $fixture.SmokeFails = $true
+        $proc = Start-ServerStub "$($fixture.Root)\server\current"
+        try {
+            $oldHash = (Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash
+            $before = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert-Throws { Invoke-FixtureSetup $fixture } 'could not start'
+            $after = @(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Force | Where-Object { $_.FullName -notlike "$($fixture.Source)*" } | ForEach-Object { $_.FullName.Substring($fixture.Root.Length) } | Sort-Object)
+            Assert (($after -join '|') -eq ($before -join '|')) "Rollback did not restore the tree: $(Compare-Object $before $after | Out-String)"
+            Assert ((Get-FileHash -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Algorithm SHA256).Hash -eq $oldHash) 'Old server not back in server\current'
+            Assert (@(Get-ChildItem -LiteralPath $fixture.Root -Recurse -Filter '*.iptmcp-rollback-*').Count -eq 0) 'Rollback left backups behind'
+            Assert (-not $proc.HasExited) 'The running server stopped'
+        } finally { Stop-ServerStubs }
     }
     Test 'Leftover sweep only touches exact rollback names' {
         $fixture = New-SetupFixture
@@ -330,10 +378,60 @@ try {
         Assert-OldInstall $fixture
         Assert (@(Get-ChildItem -LiteralPath $parent -Directory | Where-Object Name -like 'Bimwright.Ipt.bundle.iptmcp-rollback-*').Count -eq 0) 'Partial backup left behind'
     }
+    Test 'IC-YRS-06 No detected Inventor installs every packed year and warns HOST_YEARS_UNKNOWN' {
+        $fixture = New-SetupFixture
+        Remove-Item -LiteralPath "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle" -Recurse -Force
+        $script:bwResult = New-BwInstallResult 'ipt-mcp' 'install'
+        try { Invoke-FixtureSetup $fixture 3>$null | Out-Null; $result = $script:bwResult } finally { $script:bwResult = $null }
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        foreach ($year in 2025, 2027) { Assert (Test-Path -LiteralPath "$installed/Contents/$year") "Inventor $year not installed" }
+        Assert (@($result.warnings | Where-Object { $_.code -eq 'HOST_YEARS_UNKNOWN' }).Count -eq 1) 'No HOST_YEARS_UNKNOWN warning'
+        Assert ($script:lastOutcome -eq 'ok') "Outcome $script:lastOutcome"
+    }
+    Test 'IC-YRS-01 Detected years install only those years and PackageContents.xml lists only them' {
+        $fixture = New-SetupFixture; $fixture.HostYears = @(2027)
+        Remove-Item -LiteralPath "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle" -Recurse -Force
+        $pc = '<?xml version="1.0" encoding="utf-8"?><ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Inventor" Name="Bimwright Inventor MCP" AppVersion="0.2.0" ProductType="Application" ProductCode="{B1MW0001-0000-0000-0000-000000000001}"><RuntimeRequirements OS="Win64" Platform="Inventor" />' +
+            '<Components Description="Inventor 2025"><RuntimeRequirements OS="Win64" Platform="Inventor" SeriesMin="I29" SeriesMax="I29" /><ComponentEntry AppName="Bimwright Inventor MCP 2025" ModuleName="./Contents/2025/Bimwright.Ipt.Inv25.addin" /></Components>' +
+            '<Components Description="Inventor 2027"><RuntimeRequirements OS="Win64" Platform="Inventor" SeriesMin="I31" SeriesMax="I31" /><ComponentEntry AppName="Bimwright Inventor MCP 2027" ModuleName="./Contents/2027/Bimwright.Ipt.Inv27.addin" /></Components></ApplicationPackage>'
+        Set-Content -LiteralPath "$($fixture.Source)/bundle/PackageContents.xml" $pc
+        $fixture.Manifest = $null # The edited PackageContents.xml is not in the fixture checksums.
+        Invoke-FixtureSetup $fixture | Out-Null
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Assert (Test-Path -LiteralPath "$installed/Contents/2027/Bimwright.Ipt.Inv27.addin") 'Detected year not installed'
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025")) 'A year without Inventor was installed'
+        [xml]$xml = [IO.File]::ReadAllText("$installed/PackageContents.xml")
+        $modules = @($xml.ApplicationPackage.Components | ForEach-Object { [string]$_.ComponentEntry.ModuleName })
+        Assert ($modules.Count -eq 1 -and $modules[0] -eq './Contents/2027/Bimwright.Ipt.Inv27.addin') "PackageContents.xml lists $($modules -join ', ')"
+    }
+    Test 'IC-YRS-02 An installed year that was not detected is refreshed from the package' {
+        $fixture = New-SetupFixture; $fixture.HostYears = @(2027)
+        Invoke-FixtureSetup $fixture | Out-Null
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Assert ((Get-Content -LiteralPath "$installed/Contents/2025/Bimwright.Ipt.Plugin.Inv25.dll" -Raw).Trim() -eq 'new-plugin-2025') 'Installed 2025 plug-in not refreshed'
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025/old-only.dll")) 'Stale 2025 dependency survived'
+    }
+    Test 'IC-YRS-04 -Uninstall -Years removes one year and keeps the others' {
+        $fixture = New-SetupFixture
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        Invoke-FixtureSetup $fixture -Uninstall -Years 2025 3>$null | Out-Null
+        Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025")) '2025 not removed'
+        Assert (Test-Path -LiteralPath "$installed/Contents/2027/Bimwright.Ipt.Inv27.addin") '2027 removed'
+        Assert ((Get-Content -LiteralPath "$($fixture.Root)/server/current/ipt-mcp.exe" -Raw).Trim() -eq 'old-server-current') 'Uninstall touched the server'
+    }
+    Test 'Get-InstalledInventorYears counts a year only when Inventor.exe exists' {
+        $programFiles = Join-Path $testRoot ('pf-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path "$programFiles/Autodesk/Inventor 2026/Bin", "$programFiles/Autodesk/Inventor 2025/Bin" -Force | Out-Null
+        Set-Content -LiteralPath "$programFiles/Autodesk/Inventor 2026/Bin/Inventor.exe" 'exe'
+        $years = @(Get-InstalledInventorYears -RegistryRoot 'HKLM:\SOFTWARE\Bimwright-no-such-key' -ProgramFilesRoot $programFiles)
+        Assert (($years -join ',') -eq '2026') "Detected $($years -join ',')"
+    }
 } finally {
+    Stop-ServerStubs
     $env:USERPROFILE = $savedUserProfile
     $env:APPDATA = $savedAppData
     $env:LOCALAPPDATA = $savedLocalAppData
+    $env:CODEX_HOME = $savedCodexHome
     $report = [ordered]@{powershell=$PSVersionTable.PSVersion.ToString();installerSha256=(Get-FileHash $installer -Algorithm SHA256).Hash;results=@($results.ToArray())}
     if ($ResultPath) { $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $ResultPath -Encoding UTF8 }
     # Only remove the uniquely created test directory under the resolved temp root.

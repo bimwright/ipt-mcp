@@ -4,7 +4,7 @@ After running `install.ps1`, the gateway executable lives at a fixed per-user pa
 
 `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`
 
-Because `install.ps1` never reads or modifies MCP client configs, point each client you want to use at that fixed executable path.
+`install.ps1 -Client <names>` (or `-Client all` for every detected client) adds this entry for you: Claude Code (`claude mcp add -s user`), Codex, Grok (`grok mcp add --scope user`), Cursor, VS Code, Cline, Gemini, Windsurf and others. Each edit keeps the other entries and comments and writes a `.bak` first; an entry that starts an older `ipt-mcp` server copy is repointed, and one that starts your own launcher is left unchanged. A client named in `-Client` that cannot be configured stops the install with exit 2 before anything changes; `-Client all` skips it and reports it. Without `-Client` no client config changes, so point each client you want to use at that fixed executable path. A project or local entry that may shadow the user entry is reported, never removed. Claude Desktop uses the `.mcpb` extension; `-Client claude-desktop` is refused.
 
 ## Standard MCP Client Configuration
 

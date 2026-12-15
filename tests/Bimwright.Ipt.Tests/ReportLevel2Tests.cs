@@ -1,6 +1,9 @@
+using System.IO.Pipes;
 using Bimwright.Ipt.Server;
 using Bimwright.Ipt.Server.Reports;
 using Bimwright.Ipt.Server.Tools;
+using Bimwright.Ipt.Shared.Contracts;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Tests;
@@ -45,6 +48,40 @@ public sealed class ReportLevel2Tests : IDisposable
         Assert.Equal("## Changed\n- Flange thickness 8 mm", (string?)saved["body"]);
         Assert.Equal(1, (int)saved["schema"]!);
         Assert.NotNull(saved["source"]!["server_session"]);
+    }
+
+    // The card row opens the saved report, so the server saves first and sends the add-in the saved report_id.
+    [Fact]
+    public async Task The_report_is_saved_before_the_card_and_the_card_names_the_saved_report()
+    {
+        var pipe = "ipt-report-card-" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        File.WriteAllText(Path.Combine(_root, "target.json"), JsonConvert.SerializeObject(new TargetDescriptor
+        {
+            TargetId = "inventor-2027-" + Environment.ProcessId, ProcessId = Environment.ProcessId,
+            InventorYear = 2027, HostApp = "Inventor", Transport = "pipe", PipeName = pipe,
+            AuthToken = "test-token", LastHeartbeatUtc = DateTimeOffset.UtcNow,
+        }));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connected = server.WaitForConnectionAsync(timeout.Token);
+        var call = _tools.ReportTaskResult("job-card", "completed", "Checked bracket", "## Done", timeout.Token);
+        await connected;
+        using var input = new StreamReader(server, leaveOpen: true);
+        using var output = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
+        var request = JObject.Parse((await input.ReadLineAsync(timeout.Token))!);
+        Assert.Equal("report_task_result", (string?)request["command"]);
+        var sentId = (string?)request["params"]!["report_id"];
+        Assert.Matches("^[0-9a-f]{32}$", sentId);
+        Assert.EndsWith("-" + sentId + ".json", Assert.Single(Files()));   // already on disk when the card is asked for
+        await output.WriteLineAsync(new JObject
+        {
+            ["id"] = request["id"], ["ok"] = true,
+            ["data"] = new JObject { ["task_id"] = "job-card", ["outcome"] = "completed", ["summary"] = "Checked bracket", ["agent_reported"] = true, ["report_id"] = sentId },
+        }.ToString(Formatting.None));
+        var result = JObject.Parse(await call);
+        Assert.Equal(sentId, (string?)result["report_id"]);
+        Assert.True((bool)result["report_saved"]!);
+        Assert.Null(result["toast_error"]);
     }
 
     [Fact]

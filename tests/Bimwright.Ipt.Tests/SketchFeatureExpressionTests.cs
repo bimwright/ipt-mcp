@@ -86,6 +86,61 @@ public sealed class SketchFeatureExpressionTests : IDisposable
         Assert.Equal("angle_deg must be a number (degrees) or an expression string", err);
     }
 
+    [Theory]
+    [InlineData("X", 1)]
+    [InlineData("XAxis", 1)]
+    [InlineData("X Axis", 1)]
+    [InlineData("x_axis", 1)]
+    [InlineData("x-axis", 1)]
+    [InlineData("  Y   Axis  ", 2)]
+    [InlineData("YAxis", 2)]
+    [InlineData("y", 2)]
+    [InlineData("Z Axis", 3)]
+    [InlineData("ZAxis", 3)]
+    [InlineData("z", 3)]
+    public void Revolve_origin_axis_aliases_resolve_to_1_based_origin_indices(string axisId, int expectedIndex)
+    {
+        Assert.True(RevolveParams.TryResolveOriginAxisIndex(axisId, out var index));
+        Assert.Equal(expectedIndex, index);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("3")]
+    [InlineData("entity:3")]
+    [InlineData("Work Axis1")]
+    [InlineData("My_YAxis")]
+    [InlineData("XY Plane")]
+    public void Revolve_non_origin_axis_ids_do_not_match_origin_indices(string? axisId)
+    {
+        Assert.False(RevolveParams.TryResolveOriginAxisIndex(axisId, out var index));
+        Assert.Equal(0, index);
+    }
+
+    [Fact]
+    public void Revolve_coplanarity_check_accepts_axes_in_plane_and_rejects_normal_or_offset_axes()
+    {
+        // XZ plane: root (0,0,0), normal (0,1,0)
+        // X Axis (1,0,0) and Z Axis (0,0,1) lie in XZ plane.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0));
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0));
+
+        // Y Axis (0,1,0) is normal to XZ plane -> rejected (reproduces Cursor live F5).
+        Assert.False(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0));
+
+        // Parallel to XZ plane but offset 1 cm along Y -> rejected.
+        Assert.False(RevolveParams.IsAxisCoplanarWithPlane(0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0));
+
+        // XY plane (normal 0,0,1) with Y Axis (0,1,0) -> accepted.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
+
+        // Non-finite/degenerate vectors fail open so Inventor stays final authority.
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(double.NaN, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0));
+        Assert.True(RevolveParams.IsAxisCoplanarWithPlane(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0));
+    }
+
     // ---- server tools forward value/angle unchanged ------------------------------------------
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ipt-wire-" + Guid.NewGuid().ToString("N"));
@@ -197,6 +252,9 @@ public sealed class SketchFeatureExpressionTests : IDisposable
     [InlineData("revolve", true)]
     [InlineData("batch_execute", false)]
     [InlineData("batch_execute", true)]
+    [InlineData("circular_pattern", false)]
+    [InlineData("rectangular_pattern", false)]
+    [InlineData("chamfer", false)]
     [InlineData("sheet_fabrication_set_thickness", false)]
     [InlineData("sheet_fabrication_set_thickness", true)]
     public async Task Mutation_failures_preserve_rollback_receipts(string command, bool rollbackFailed)
@@ -216,6 +274,9 @@ public sealed class SketchFeatureExpressionTests : IDisposable
             "add_sketch_dimension" => new SketchTools(_client).AddSketchDimension("3", Json("\"Shaft_D / 2\""), timeout.Token),
             "revolve" => new FeatureTools(_client).Revolve("Sketch1", "XAxis", Json("\"sweep_angle\""), ct: timeout.Token),
             "batch_execute" => new FeatureTools(_client).BatchExecute(Json("[{\"command\":\"get_document_info\"}]"), ct: timeout.Token),
+            "circular_pattern" => new FeatureTools(_client).CircularPattern(new[] { "Hole1" }, "Z Axis", 4, ct: timeout.Token),
+            "rectangular_pattern" => new FeatureTools(_client).RectangularPattern(new[] { "Hole1" }, "X Axis", 2, 10.0, ct: timeout.Token),
+            "chamfer" => new FeatureTools(_client).Chamfer(new[] { "body:1/edge:5" }, 1.0, ct: timeout.Token),
             _ => new SheetFabricationTools(_client).SetSheetFabricationThickness(Json("2"), ct: timeout.Token),
         };
         var result = JObject.Parse(await invoke);
@@ -250,6 +311,34 @@ public sealed class SketchFeatureExpressionTests : IDisposable
         Assert.False(result.Value<bool>("ok"));
         Assert.Equal("API_ERROR", (string?)result["error"]?["code"]);
         Assert.True(JToken.DeepEquals(data, result["data"]), result.ToString());
+    }
+
+    [Theory]
+    [InlineData("create_ipart_factory", IPartTools.CreateFactoryTimeoutMs)]
+    [InlineData("generate_ipart_members", IPartTools.GenerateMembersTimeoutMs)]
+    [InlineData("update_ipart_table", IPartTools.TableWriteTimeoutMs)]
+    [InlineData("sync_ipart_excel", IPartTools.TableWriteTimeoutMs)]
+    [InlineData("set_ipart_row", IPartTools.RowSelectTimeoutMs)]
+    public async Task IPart_write_tools_send_extended_sta_timeouts(string command, int expectedTimeoutMs)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var server = new NamedPipeServerStream(
+            _pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var receive = ReceiveOnceAsync(server);
+        var tools = new IPartTools(_client);
+        var invoke = command switch
+        {
+            "create_ipart_factory" => tools.CreateFactory(@"C:\Temp\Factory.ipt", "MemberA", Json("[{\"name\":\"w\",\"kind\":\"parameter\",\"target\":\"w\"}]"), ct: timeout.Token),
+            "generate_ipart_members" => tools.GenerateMembers(new[] { "MemberA" }, dry_run: false, ct: timeout.Token),
+            "update_ipart_table" => tools.UpdateTable(Json("[{\"member\":\"MemberA\",\"values\":{\"w\":10}}]"), dry_run: false, ct: timeout.Token),
+            "sync_ipart_excel" => tools.SyncExcel(@"C:\Temp\cat.xlsx", dry_run: false, ct: timeout.Token),
+            _ => tools.SetRow("MemberA", ct: timeout.Token),
+        };
+        var result = JObject.Parse(await invoke);
+        var envelope = await receive;
+        Assert.True(result.Value<bool>("accepted"), result.ToString());
+        Assert.Equal(command, envelope.Value<string>("command"));
+        Assert.Equal(expectedTimeoutMs, envelope.Value<int>("timeout_ms"));
     }
 
     private static async Task<string> ReplyWithFailureAsync(NamedPipeServerStream server, JObject data, CancellationToken ct)

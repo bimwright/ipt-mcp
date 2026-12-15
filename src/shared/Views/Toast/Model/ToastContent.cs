@@ -37,6 +37,9 @@ public sealed record ToastModel(
 
     /// <summary>The agent-reported outcome (completed, failed, cancelled); null for tool results.</summary>
     public string? Outcome { get; init; }
+
+    /// <summary>The saved report the server named (32 hex digits); its card row opens it. Null when unknown.</summary>
+    public string? ReportId { get; init; }
 }
 
 /// <summary>Turns an Inventor command result into toast copy. Cheap: never serializes large payloads.</summary>
@@ -59,7 +62,7 @@ public static class ToastContentBuilder
             return new ToastModel(command, title, "MCP · Task",
                 Truncate(FirstLine(Str(data, "summary")) ?? "Agent reported a result", SummaryMax),
                 Truncate("Agent reported · " + taskId, DetailMax), null,
-                ToolActivityKind.Read, outcome != "failed", 0) { TaskId = taskId, Outcome = outcome };
+                ToolActivityKind.Read, outcome != "failed", 0) { TaskId = taskId, Outcome = outcome, ReportId = SavedReportId(data) };
         }
         var softError = SoftError(command, data);
         var success = e.Ok && softError == null;
@@ -88,6 +91,10 @@ public static class ToastContentBuilder
             success,
             e.DurationMs);
     }
+
+    /// <summary>A server-saved report id ("N" format GUID, as the report store names files); anything else is null.</summary>
+    private static string? SavedReportId(JObject? data)
+        => Str(data, "report_id") is { } id && id.Length == 32 && Guid.TryParseExact(id, "N", out _) ? id.ToLowerInvariant() : null;
 
     /// <summary>
     /// Envelope ok, payload failed: send_code / run_baked_tool <c>"ok": false</c>, or a rolled-back batch.
@@ -136,19 +143,19 @@ public static class ToastContentBuilder
             case "get_drawing_info":
                 return ("Drawing " + (Str(data,"document") ?? "") + " · " + (Int(data?["sheets"] as JObject,"total") ?? 0) + " sheets", "", null);
             case "new_drawing":
-                return ((data?.Value<bool?>("created") == false ? "Reused " : "Created ") + (Str(data,"document") ?? "drawing"), "Unsaved drawing", null);
+                return ((Bool(data, "created") == false ? "Reused " : "Created ") + (Str(data,"document") ?? "drawing"), "Unsaved drawing", null);
             case "add_sheet":
-                return ((data?.Value<bool?>("created") == false ? "Reused sheet " : "Added sheet ") + (Str(data,"name") ?? ""), Str(data,"code") ?? "", null);
+                return ((Bool(data, "created") == false ? "Reused sheet " : "Added sheet ") + (Str(data,"name") ?? ""), Str(data,"code") ?? "", null);
             case "set_title_block":
                 return ("Updated " + (Str(data,"title_block") ?? "title block"), Str(data,"sheet") ?? "", null);
             case "add_drawing_view": case "add_section_view": case "edit_drawing_view":
-                return ((command == "edit_drawing_view" ? "Updated view " : data?.Value<bool?>("created") == false ? "Reused view " : "Added view ") + (Str(data,"name") ?? ""), "Scale " + Num(Dbl(data,"scale"),"0.###"), null);
+                return ((command == "edit_drawing_view" ? "Updated view " : Bool(data, "created") == false ? "Reused view " : "Added view ") + (Str(data,"name") ?? ""), "Scale " + Num(Dbl(data,"scale"),"0.###"), null);
             case "add_drawing_dimension": case "add_balloon":
                 return ((Int(data,"created_count") ?? 0) + " created · " + (Int(data,"count") ?? 0) + (command == "add_balloon" ? " balloons" : " dimensions"), "", null);
             case "export_drawing":
                 return ((Int(data,"completed_count") ?? 0) + " files exported", Str(data,"format") ?? "", null);
             case "add_drawing_note": case "add_drawing_table":
-                return ((data?.Value<bool?>("created") == false ? "Reused " : "Added ") + (command == "add_drawing_note" ? "note " : "table ") + (Str(data,"name") ?? ""), command == "add_drawing_note" ? Str(data,"kind") ?? "" : Str(data,"title") ?? "", null);
+                return ((Bool(data, "created") == false ? "Reused " : "Added ") + (command == "add_drawing_note" ? "note " : "table ") + (Str(data,"name") ?? ""), command == "add_drawing_note" ? Str(data,"kind") ?? "" : Str(data,"title") ?? "", null);
             case "send_code":
                 return (Preview(data?["result"]) ?? Preview(data?["stdout"]) ?? "Script finished", "C# script ran in Inventor", null);
             case "run_baked_tool":
@@ -242,7 +249,16 @@ public static class ToastContentBuilder
     }
 
     private static string? Str(JObject? o, string key) => o?[key] is JValue { Type: JTokenType.String } v ? (string?)v : null;
-    private static int? Int(JObject? o, string key) => o?[key] is JValue { Type: JTokenType.Integer } v ? (int?)v : null;
+    private static bool? Bool(JObject? o, string key) => o?[key] is JValue { Type: JTokenType.Boolean } v ? (bool?)v : null;
+    private static int? Int(JObject? o, string key)
+    {
+        if (o?[key] is JValue { Type: JTokenType.Integer } v)
+        {
+            try { return Convert.ToInt32(v.Value, Inv); }
+            catch (OverflowException) { return null; }
+        }
+        return null;
+    }
     private static double Dbl(JObject? o, string key)
         => o?[key] is JValue { Type: JTokenType.Float or JTokenType.Integer } v ? (double)v : 0;
     private static string Num(double d, string format) => d.ToString(format, Inv);

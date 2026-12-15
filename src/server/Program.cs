@@ -24,6 +24,8 @@ if (layout is not null) cfg.BindRuntimeLayout(layout);
 ServerLogger.Configure(cfg.EnableCallLog,
     cfg.LocalAppDataRoot is null ? null : layout?.GatewayLogPath ?? ServerLayout.Fallback(cfg.LocalAppDataRoot).GatewayLogPath);
 ServerLogger.RunMaintenance();
+McpFeatureLogging.Configure(System.IO.Path.Combine(cfg.DataDirectory, McpFeatureLogging.LogFileName));
+McpFeatureLogging.RunMaintenance();
 // stderr is the server's diagnostic channel; stdout carries the MCP stream.
 if (Bimwright.Ipt.Shared.Logging.LogRetentionPolicy.KeepAll)
     Console.Error.WriteLine("ipt-mcp: BIMWRIGHT_KEEP_ALL_LOGS is on; logs, journals and reports are never deleted automatically.");
@@ -37,24 +39,13 @@ builder.Services.AddSingleton<ServerState>();
 var pluginClient = new PluginClient(cfg);
 builder.Services.AddSingleton(pluginClient);
 builder.Services.AddSingleton(_ => new CodeModuleStore(System.IO.Path.Combine(cfg.DataDirectory, "modules")));
+// User-saved MCP skills (Q9 9.3): <data>\skills\<name>\SKILL.md, read on demand.
+builder.Services.AddSingleton(_ => new Bimwright.Ipt.Server.Prompts.UserSkillStore(System.IO.Path.Combine(cfg.DataDirectory, "skills")));
 
 var mcp = builder.Services
-    .AddMcpServer(o =>
-    {
-        o.ServerInstructions = ServerInstructions.Text;
-        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
-        {
-            Name = "ipt-mcp",
-            Title = "Inventor MCP",
-            Version = Program.ServerInformationalVersion,
-            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
-            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
-        };
-    })
+    .AddMcpServer(Program.ConfigureMcpServerOptions)
     .WithStdioServerTransport();
-mcp = Program.RegisterCallToolFilter(mcp, cfg);
-mcp = Program.RegisterToolsets(mcp, Program.ResolveToolTypesForRegistration(cfg), cfg.ReadOnly, pluginClient.GatewayIdentity);
-mcp.WithPrompts<Bimwright.Ipt.Server.Prompts.InventorPrompts>();
+mcp = Program.RegisterMcpSurface(mcp, cfg, pluginClient.GatewayIdentity);
 
 await builder.Build().RunAsync();
 
@@ -67,18 +58,46 @@ internal static partial class Program
             ?.InformationalVersion ?? "0.0.0");
     internal static readonly string ServerVersion = ServerInformationalVersion.Split('+')[0];
 
+    internal static void ConfigureMcpServerOptions(McpServerOptions o)
+    {
+        o.ServerInstructions = ServerInstructions.Text;
+        o.ServerInfo = new ModelContextProtocol.Protocol.Implementation
+        {
+            Name = "ipt-mcp",
+            Title = "Inventor MCP",
+            Version = ServerInformationalVersion,
+            Description = "Model Context Protocol gateway for Autodesk Inventor 2022-2027",
+            WebsiteUrl = "https://github.com/bimwright/ipt-mcp"
+        };
+    }
+
+    internal static IMcpServerBuilder RegisterMcpSurface(
+        IMcpServerBuilder mcp, InventorMcpConfig cfg, Newtonsoft.Json.Linq.JObject? gatewayIdentity = null,
+        InventorTaskStore? taskStore = null)
+    {
+        var sessionObserver = new McpSessionObserver("stdio");
+        mcp = McpFeatureLogging.Register(mcp, sessionObserver);
+        mcp = RegisterCallToolFilter(mcp, cfg);
+        mcp = InventorTaskSupport.Register(mcp, taskStore);
+        mcp = RegisterToolsets(mcp, ResolveToolTypesForRegistration(cfg), cfg.ReadOnly, gatewayIdentity);
+        mcp.WithPrompts<Bimwright.Ipt.Server.Prompts.InventorPrompts>();
+        mcp = InventorSkills.Register(mcp, cfg, sessionObserver);
+        return mcp;
+    }
+
     internal static IMcpServerBuilder RegisterCallToolFilter(IMcpServerBuilder mcp, InventorMcpConfig cfg)
         => mcp.WithRequestFilters(f => f.AddCallToolFilter(next => async (ctx, ct) =>
         {
-            // Stamp clientInfo.name for every call so the toast title follows the latest caller;
+            // SDK-CLIENT-NAME / FC-TST-03: SDK 2.4.0 updates ctx.Server.ClientInfo from per-request
+            // _meta[io.modelcontextprotocol/clientInfo] on 2026-07-28 as well as from initialize on legacy clients.
+            // Track per-request via AsyncLocal and stamp PluginClient.ClientName so each call carries its own caller;
             // journal v3 stamps its session metadata once.
-            if (ctx.Server.ClientInfo is { } ci)
-            {
-                if (!string.IsNullOrWhiteSpace(ci.Name))
-                    PluginClient.ClientName = ci.Name;
-                if (ServerLogger.ClientName is null)
-                    ServerLogger.SetClient(ci.Name, ci.Version);
-            }
+            var clientInfo = ctx.Server.ClientInfo;
+            var normalizedClient = string.IsNullOrWhiteSpace(clientInfo?.Name) ? null : clientInfo!.Name;
+            PluginClient.ClientName = normalizedClient;
+            if (clientInfo is not null && ServerLogger.ClientName is null)
+                ServerLogger.SetClient(clientInfo.Name, clientInfo.Version);
+            using var clientScope = PluginClient.BeginClientContext(normalizedClient);
             var journaled = ServerLogger.BeginCall();
             var forwarded = PluginClient.BeginActivity(ctx.Params?.Name);
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -98,6 +117,7 @@ internal static partial class Program
             }
             finally
             {
+                InventorTaskContext.Current = null;
                 var loggedArguments = rejectedArguments ?? ctx.Params?.Arguments;
                 var activityArguments = rejectedArguments is not null
                     ? (object)Newtonsoft.Json.Linq.JObject.Parse(System.Text.Json.JsonSerializer.Serialize(rejectedArguments))
@@ -111,7 +131,8 @@ internal static partial class Program
             }
         }));
 
-    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001): startup and report tools preload even under Tool Search; never send_code.
+    // TOOL-ALWAYSLOAD (BW-MCP-UPGRADE-001 / TOOL-ALWAYSLOAD-BUDGET): only the 3 startup tools preload;
+    // inventor_report_task_result and inventor_send_code stay lazy.
     internal const string AlwaysLoadMetadataKey = "anthropic/alwaysLoad";
     internal const string AntigravityAlwaysLoadMetadataKey = "antigravity/alwaysLoad";
     internal static readonly string[] AlwaysLoadToolNames =
@@ -119,7 +140,6 @@ internal static partial class Program
         "inventor_health",
         "inventor_list_available_targets",
         "inventor_switch_target",
-        "inventor_report_task_result",
     };
 
     internal static IMcpServerBuilder RegisterToolsets(IMcpServerBuilder mcp, IEnumerable<Type> toolTypes, bool readOnly = false,
@@ -157,9 +177,11 @@ internal static partial class Program
         return mcp;
     }
 
-    internal static void PrintHelp()
+    internal static void PrintHelp() => Console.WriteLine(HelpText());
+
+    internal static string HelpText()
     {
-        var usage = string.Join("\n", new[]
+        return string.Join("\n", new[]
         {
             "ipt-mcp — Inventor MCP server (bimwright)",
             "",
@@ -174,7 +196,7 @@ internal static partial class Program
             "Tool exposure (progressive disclosure):",
             "  --toolsets <csv>        Comma list of toolsets to enable. 'all' exposes every",
             "                          known toolset.",
-            "  --read-only             Register only tools annotated read-only (39 tools).",
+            "  --read-only             Register only tools annotated read-only (40 tools).",
             "",
             "ToolBaker:",
             "  --disable-toolbaker     Disable ToolBaker tools (default ON).",
@@ -215,7 +237,6 @@ internal static partial class Program
             "  -h, --help              Show this help and exit.",
             "  BIMWRIGHT_KEEP_ALL_LOGS=1  Never delete logs, journals or reports automatically (env only).",
         });
-        Console.WriteLine(usage);
     }
 
     internal static IReadOnlyList<Type> ResolveToolTypesForRegistration(InventorMcpConfig cfg)

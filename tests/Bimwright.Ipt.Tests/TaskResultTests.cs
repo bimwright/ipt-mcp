@@ -66,4 +66,22 @@ public sealed class TaskResultTests
         Assert.Equal(outcome, (string?)result.Data?["outcome"]);
         Assert.True((bool?)result.Data?["agent_reported"]);
     }
+
+    [Fact]
+    public void A_report_id_from_the_server_is_echoed_for_the_card_row_and_anything_else_is_dropped()
+    {
+        JToken? Echo(JToken? id)
+        {
+            var p = new JObject { ["task_id"] = "task-42", ["outcome"] = "failed", ["summary"] = "Checked model" };
+            if (id != null) p["report_id"] = id;
+            var result = new ReportTaskResultHandler().Execute(new InventorCommandContext(), p);
+            Assert.True(result.Ok);
+            return result.Data?["report_id"];
+        }
+        Assert.Equal("0123456789abcdef0123456789abcdef", (string?)Echo("0123456789ABCDEF0123456789ABCDEF"));
+        Assert.Null(Echo(null));                                   // an older server names no report
+        Assert.Null(Echo("not-a-report"));
+        Assert.Null(Echo("0123456789abcdef0123456789abcde"));      // 31 digits
+        Assert.Null(Echo(42));
+    }
 }

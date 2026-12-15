@@ -1,7 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Build the end-user ipt-mcp setup ZIP. Ships only Inventor years with a real interop (no shape-only DLLs).
+  Build the end-user ipt-mcp setup ZIP. Builds every Inventor year in -Years against a real
+  interop (no shape-only DLLs) and stops before packaging if any of them is missing or fails.
+.PARAMETER Years
+  Inventor years to package. Default: 2022-2027, which a release ZIP must contain. Pass only the
+  years installed on this machine (for example -Years 2026) for a local build.
 #>
 [CmdletBinding()]
 param(
@@ -10,6 +14,10 @@ param(
     [string]$RepoRoot,
     [string]$Version,
     [string]$OutputDir,
+
+    [ValidateNotNullOrEmpty()]
+    [ValidateRange(2022, 2027)]
+    [int[]]$Years = @(2022, 2023, 2024, 2025, 2026, 2027),
 
     # Package an uncommitted working tree for a throwaway test build.
     [switch]$AllowDirty
@@ -48,12 +56,12 @@ $contentsStage = Join-Path $bundleStage 'Contents'
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $serverStage, $contentsStage -Force | Out-Null
 
-function Find-InventorInteropDir([int]$year) {
+function Find-InventorInteropDir([int]$year, [string]$ProgramFiles) {
     $candidates = @(
-        "C:\Program Files\Common Files\Autodesk Shared\Extensions $year\Framework\Interop",
-        "C:\Program Files\Common Files\Autodesk Shared\Inventor Interoperability $year\Bin",
-        "C:\Program Files\Autodesk\Inventor $year\Bin\Public Assemblies",
-        "C:\Program Files\Autodesk\Inventor $year\Bin"
+        "$ProgramFiles\Common Files\Autodesk Shared\Extensions $year\Framework\Interop",
+        "$ProgramFiles\Common Files\Autodesk Shared\Inventor Interoperability $year\Bin",
+        "$ProgramFiles\Autodesk\Inventor $year\Bin\Public Assemblies",
+        "$ProgramFiles\Autodesk\Inventor $year\Bin"
     )
     foreach ($dir in $candidates) {
         if (Test-Path (Join-Path $dir 'Autodesk.Inventor.Interop.dll')) { return $dir }
@@ -61,11 +69,33 @@ function Find-InventorInteropDir([int]$year) {
     return $null
 }
 
+# A setup ZIP never drops a requested year silently (#22): every year needs its
+# interop before anything is built. Returns year -> interop folder.
+function Resolve-InteropDirs([int[]]$Years, [string]$ProgramFiles) {
+    $dirs = @{}
+    $missing = @()
+    foreach ($year in $Years) {
+        $dir = Find-InventorInteropDir $year $ProgramFiles
+        if ($dir) { $dirs[$year] = $dir } else { $missing += $year }
+    }
+    if ($missing.Count) {
+        $found = @($Years | Where-Object { $dirs.ContainsKey($_) })
+        $hint = if ($found.Count) { " For a local build, pass -Years $($found -join ',')." } else { '' }
+        throw "No Autodesk.Inventor.Interop.dll for Inventor $($missing -join ', '). Install the interop for those years, or leave them out of -Years.$hint"
+    }
+    return $dirs
+}
+
 function TfmFor([int]$year) {
     if ($year -le 2024) { return 'net48' }
     if ($year -le 2026) { return 'net8.0-windows7.0' }
     return 'net10.0-windows7.0'
 }
+
+$Years = @($Years | Sort-Object -Unique)
+# ProgramW6432 is the 64-bit Program Files folder, also from a 32-bit shell.
+$programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { 'C:\Program Files' }
+$interopDirs = Resolve-InteropDirs $Years $programFiles
 
 Write-Host "=== ipt-mcp package-client-setup ($displayVersion) ==="
 
@@ -79,21 +109,14 @@ if (-not (Test-Path $published)) { throw "Missing $published" }
 Move-Item $published $friendly -Force
 
 $packed = @()
-foreach ($year in 2022..2027) {
+foreach ($year in $Years) {
     $nn = '{0:00}' -f ($year - 2000)
-    $interopDir = Find-InventorInteropDir $year
-    if (-not $interopDir) {
-        Write-Warning "Skipping Inventor $year (no Autodesk.Inventor.Interop.dll)."
-        continue
-    }
+    $interopDir = $interopDirs[$year]
     $csproj = Join-Path $RepoRoot "src\plugin-inv$nn\Bimwright.Ipt.Plugin.Inv$nn.csproj"
     $addin = Join-Path $RepoRoot "src\plugin-inv$nn\Bimwright.Ipt.Inv$nn.addin"
     Write-Host "[plugin] Inventor $year ($interopDir)"
     & dotnet build $csproj -c $Config --nologo -v q /p:InventorInteropDir="$interopDir"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Skipping Inventor $year (build failed)."
-        continue
-    }
+    if ($LASTEXITCODE -ne 0) { throw "Inventor $year add-in build failed: $LASTEXITCODE" }
     $tfm = TfmFor $year
     $outDir = Join-Path $RepoRoot "src\plugin-inv$nn\bin\$Config\$tfm"
     $asm = "Bimwright.Ipt.Plugin.Inv$nn"
@@ -110,8 +133,6 @@ foreach ($year in 2022..2027) {
     Copy-Item $addin (Join-Path $dest "Bimwright.Ipt.Inv$nn.addin") -Force
     $packed += [pscustomobject]@{ Year = $year; Addin = "Bimwright.Ipt.Inv$nn.addin" }
 }
-
-if ($packed.Count -eq 0) { throw 'No Inventor plugin years compiled against real interop. Cannot ship an empty ZIP.' }
 
 $nl = [Environment]::NewLine
 $sb = [System.Text.StringBuilder]::new()
@@ -132,9 +153,11 @@ foreach ($e in ($packed | Sort-Object Year)) {
 Set-Content -Path (Join-Path $bundleStage 'PackageContents.xml') -Value $sb.ToString() -Encoding UTF8
 
 Copy-Item (Join-Path $RepoRoot 'scripts\install.ps1') (Join-Path $stageRoot 'install.ps1') -Force
+# Shared installer contract helpers (BW-INSTALL-001): result file and exit codes.
+Copy-Item (Join-Path $RepoRoot 'scripts\install-contract.ps1') (Join-Path $stageRoot 'install-contract.ps1') -Force
 # The shipped uninstaller is the full sweep (keeps personal data unless -Purge);
-# it is packaged under both names so either entry point works.
-Copy-Item (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') (Join-Path $stageRoot 'uninstall.ps1') -Force
+# uninstall.ps1 passes its arguments to uninstall-all.ps1.
+Copy-Item (Join-Path $RepoRoot 'scripts\uninstall.ps1') (Join-Path $stageRoot 'uninstall.ps1') -Force
 Copy-Item (Join-Path $RepoRoot 'scripts\uninstall-all.ps1') (Join-Path $stageRoot 'uninstall-all.ps1') -Force
 # Agent install guide / docs are shipped when present so client wiring is documented offline.
 foreach ($doc in 'AGENTS.md', 'README.md') {
@@ -165,6 +188,8 @@ $manifest = [ordered]@{
     commit = $commit
     dirty = $dirty
     platform = 'win-x64'
+    packedYears = $years
+    supportedYears = $years
     packedInventorYears = $years
     supportedInventorYears = @(2022, 2023, 2024, 2025, 2026, 2027)
     server = [ordered]@{ command = 'server/ipt-mcp.exe'; selfContained = $true; requiresDotnet = $false }

@@ -94,8 +94,8 @@ public sealed class FeatureTools
         return Call("combine", p, ct);
     }
 
-    [McpServerTool(Name = "inventor_batch_execute", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
-     Description("Run up to 20 commands in one Inventor transaction (a single undo step). commands=[{command, params}] using WIRE command names — unprefixed snake_case like extrude, create_work_plane, create_sketch, draw_rectangle, close_sketch, list_bodies (the wire names inside each tool's params, not inventor_* names). Stops at the first error and rolls the batch back unless continue_on_error=true. send_code/run_baked_tool/apply_bake/batch_execute and document-lifecycle commands (new_part/new_assembly/open_document/close_document/save_document/derive_envelope) are not allowed inside. Per-step ok is wire-level — data payloads with their own ok/health fields (e.g. constraint health) still need checking. Returns per-step {index, ok, data|error}, executed count, rolled_back.")]
+    [McpServerTool(Name = "inventor_batch_execute", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false),
+     Description("Run up to 20 commands in one Inventor transaction (a single undo step). commands=[{command, params}] using WIRE command names — unprefixed snake_case like extrude, create_work_plane, create_sketch, draw_rectangle, close_sketch, list_bodies (the wire names inside each tool's params, not inventor_* names). Stops at the first error and rolls the batch back unless continue_on_error=true. send_code/run_baked_tool/apply_bake/batch_execute and document-lifecycle commands (new_part/new_assembly/open_document/close_document/save_document/derive_envelope) are not allowed inside. Per-step ok is wire-level — data payloads with their own ok/health fields (e.g. constraint health) still need checking. Returns per-step {index, ok, data|error}, executed count, rolled_back. Any failed step makes the call fail (isError) with ok:false and error BATCH_ROLLED_BACK, or BATCH_STEP_FAILED when continue_on_error kept the other steps; every step result stays in the response.")]
     public Task<string> BatchExecute(System.Text.Json.JsonElement commands, bool continue_on_error = false, CancellationToken ct = default)
     {
         if (commands.ValueKind != System.Text.Json.JsonValueKind.Array)
@@ -145,7 +145,9 @@ public sealed class FeatureTools
         {
             ["commands"] = parsed,
             ["continue_on_error"] = continue_on_error,
-        }, ct, timeoutMs: 120_000);   // 20 steps share one budget — raise over the 30 s default
+        }, ct, timeoutMs: 120_000,   // 20 steps share one budget — raise over the 30 s default
+            // Q1/A2: also for an add-in that does not mark a failed step itself; nothing is sent again.
+            onResult: data => { if (data is JObject batch) BatchCommandPolicy.MarkFailedStep(batch, parsed); });
     }
 
     [McpServerTool(Name = "inventor_loft", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
@@ -379,15 +381,20 @@ public sealed class FeatureTools
 
     [McpServerTool(Name = "inventor_create_part", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
      Description("Build a complete part from a JSON recipe in ONE call (new part -> parameters -> sketches -> extrude/hole/fillet/chamfer -> material + iProperties -> silent save_as), instead of a C# script. Any failing step closes the new part unsaved and names the recipe path (e.g. features[2].extrude.distance). dry_run=true validates and returns the step plan without touching Inventor. " +
-                 "recipe = {template?, save_as? (absolute .ipt; overwrite?:false), close_after?, material?, iproperties?: {\"Part Number\": \"...\", \"Description\": \"...\", \"Set:Prop\": \"...\"}, parameters?: [{name, expression, unit?='mm'}], features: [ " +
+                 "recipe = {template?, save_as? (absolute path of a new .ipt; create_part never overwrites, so an existing file and overwrite:true are refused), close_after?, material?, iproperties?: {\"Part Number\": \"...\", \"Description\": \"...\", \"Set:Prop\": \"...\"}, parameters?: [{name, expression, unit?='mm'}], features: [ " +
                  "{sketch: {name?, plane: 'XY'|'XZ'|'YZ'|<work plane name>|{origin_mm, x_axis, y_axis}, profile: shape | [shape...]}}, " +
                  "{extrude: {sketch? (default: last sketch), distance: mm | 'expression', direction?: positive|negative|symmetric, operation?: join|cut|intersect|new_body, name?}}, " +
                  "{hole: {face: {normal: +X|-X|+Y|-Y|+Z|-Z, extreme?: max|min, near_mm?}, at: [[x,y,z]...] on that face, diameter, through: true | depth, kind?: drilled}}, " +
                  "{fillet: {radius, edges: [ids] | selector}}, {chamfer: {distance, edges: [ids]}} ]}. " +
                  "shape = {rect: {w, h, center?:[x,y]} | {from:[x,y], to:[x,y]} | [w,h]} | {circle: {d | r, center?}} | {polyline: [[x,y] | [x,y,bulge]...]} (auto-closed; bulge = tan(arc sweep/4) on the segment leaving that vertex, + = counter-clockwise), each with optional inner: [shape...] for voids. " +
                  "Sketch coordinates are the plane's local x/y in mm. Returns title, path, volume_mm3, mass_g, bbox, bodies, per-feature results and unhealthy_features (should be absent). Out of scope: revolve/loft/sweep/patterns/sheet fabrication - use send_code with modules for those.")]
-    public Task<string> CreatePart([Description("JSON object: the part recipe {features:[...], save_as?, material?, iproperties?, parameters?, template?, overwrite?, close_after?}.")] System.Text.Json.JsonElement recipe, bool dry_run = false, int? timeout_ms = null, CancellationToken ct = default)
-        => Call("create_part", new JObject { ["recipe"] = JsonArg.From(recipe), ["dry_run"] = dry_run }, ct, timeout_ms);
+    public Task<string> CreatePart([Description("JSON object: the part recipe {features:[...], save_as? (new file only, never overwritten), material?, iproperties?, parameters?, template?, close_after?}.")] System.Text.Json.JsonElement recipe, bool dry_run = false, int? timeout_ms = null, CancellationToken ct = default)
+    {
+        var p = JsonArg.From(recipe);
+        // #20: create_part never overwrites (Save-As refuses an existing file); refuse overwrite:true before anything is sent.
+        if (PartRecipe.OverwriteRefusal(p) is { } refusal) return Task.FromResult(Err(refusal));
+        return Call("create_part", new JObject { ["recipe"] = p, ["dry_run"] = dry_run }, ct, timeout_ms);
+    }
 
     [McpServerTool(Name = "inventor_build_solids", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false),
      Description("Build many extruded solids in an EXISTING part in one call, from data instead of a C# script (frames, plates, beams, pipes, stair stringers, cut-outs). document: part path or name already open (default: active part). " +
@@ -429,11 +436,13 @@ public sealed class FeatureTools
     private static string Err(string message)
         => ToolResponse.Error("INVALID_ARGUMENT", message);
 
-    private async Task<string> Call(string command, JObject p, CancellationToken ct, int? timeoutMs = null)
+    private async Task<string> Call(string command, JObject p, CancellationToken ct, int? timeoutMs = null,
+        System.Action<JToken>? onResult = null)
     {
         try
         {
             var data = await _client.SendAsync(command, p, ct, timeoutMs);
+            onResult?.Invoke(data);
             return ToolResponse.Serialize(data);
         }
         catch (InventorGatewayException ex)

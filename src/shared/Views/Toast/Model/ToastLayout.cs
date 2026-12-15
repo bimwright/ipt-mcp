@@ -91,7 +91,10 @@ public static class ToastVisibility
         => ShouldCreate(appVisible, mainHwnd) && live.Exists && live.Visible;
 }
 
-/// <summary>What the toast thread knows about Inventor. Read on the Inventor STA after each command.</summary>
+/// <summary>
+/// What the toast thread knows about Inventor. Read on the Inventor STA after each command, so the toast thread
+/// never calls Inventor COM. Inventor's UI theme is not read: the glass follows the toastTheme preference only.
+/// </summary>
 public sealed record InventorUiSnapshot(bool AppVisible, long MainHwnd, long ViewHwnd)
 {
     public static readonly InventorUiSnapshot Empty = new(false, 0, 0);

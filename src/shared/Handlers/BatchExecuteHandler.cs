@@ -77,6 +77,9 @@ public sealed class BatchExecuteHandler : HandlerBase, IInventorCommand
                 ["rolled_back"] = rolledBack,
             };
             ResponseSpillWriter.AttachResults("batch_execute", data, outcome.Results, ResponseSpillWriterFactory.ForContext(ctx));
+            // Q1/A2: a failed step makes the batch ok:false with an error code. Decided from every step result,
+            // also when they went to a spill file; the command still succeeded on the wire, so results stay.
+            BatchCommandPolicy.MarkFailedStep(data, commands, outcome.Results);
             return Ok(ctx, data);
         }
         catch (Exception ex)

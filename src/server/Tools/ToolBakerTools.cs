@@ -1,11 +1,15 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using Bimwright.Ipt.Server.Bake;
 using Bimwright.Ipt.Server.Handlers;
 using Bimwright.Ipt.Shared.Contracts;
+using Bimwright.Ipt.Shared.Security;
 using ModelContextProtocol.Server;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Server.Tools;
 
@@ -68,11 +72,15 @@ public sealed class ToolBakerTools
             return JsonConvert.SerializeObject(new { ok = false, error_code = "not_found", message = "Bake suggestion was not found." });
         }
 
-        var title = "[ToolBaker] " + (suggestion.Title ?? suggestion.Id);
+        var title = "[ToolBaker] " + BakeRedactor.RedactForBake(suggestion.Title ?? suggestion.Id, maskLongTokens: false);
+        var description = BakeRedactor.RedactForBake(
+            suggestion.Description ?? "Repeated Inventor workflow detected.",
+            maskLongTokens: false);
+        var payload = RedactPayloadJson(suggestion.PayloadJson ?? "{}");
         var body = string.Join("\n", new[]
         {
             "## Summary",
-            suggestion.Description ?? "Repeated Inventor workflow detected.",
+            description,
             "",
             "## Suggestion",
             "- id: `" + suggestion.Id + "`",
@@ -81,7 +89,7 @@ public sealed class ToolBakerTools
             "",
             "## Payload",
             "```json",
-            suggestion.PayloadJson ?? "{}",
+            payload,
             "```"
         });
 
@@ -90,5 +98,57 @@ public sealed class ToolBakerTools
             ok = true,
             issue = new { title, body }
         });
+    }
+
+    private static readonly HashSet<string> SecretPayloadPropertyNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "authorization", "api_key", "api-key", "apikey", "password", "passwd", "pwd",
+        "auth_token", "access_token", "refresh_token", "id_token", "client_secret", "secret", "token",
+    };
+
+    private static string RedactPayloadJson(string payloadJson)
+    {
+        if (string.IsNullOrEmpty(payloadJson)) return "{}";
+        try
+        {
+            var token = JToken.Parse(payloadJson);
+            RedactPayloadToken(token);
+            return token.ToString(Formatting.None);
+        }
+        catch (JsonException)
+        {
+            return BakeRedactor.RedactForBake(payloadJson, maskLongTokens: false);
+        }
+    }
+
+    private static void RedactPayloadToken(JToken token)
+    {
+        if (token is JObject obj)
+        {
+            foreach (var property in obj.Properties().ToArray())
+            {
+                if (SecretPayloadPropertyNames.Contains(property.Name) && property.Value is JValue secretVal)
+                {
+                    if (secretVal.Type != JTokenType.Null
+                        && !(secretVal.Type == JTokenType.String && string.IsNullOrEmpty(secretVal.Value<string>())))
+                    {
+                        property.Value = "***";
+                    }
+                }
+                else
+                {
+                    RedactPayloadToken(property.Value);
+                }
+            }
+        }
+        else if (token is JArray array)
+        {
+            foreach (var item in array)
+                RedactPayloadToken(item);
+        }
+        else if (token is JValue value && value.Type == JTokenType.String)
+        {
+            value.Value = BakeRedactor.RedactForBake(value.Value<string>(), maskLongTokens: false);
+        }
     }
 }

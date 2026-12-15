@@ -21,6 +21,14 @@ public static class SecretMasker
     // Authorization: Bearer <token> — require 8+ token chars so "Bearer tokens" prose survives.
     private static readonly Regex BearerToken = new(
         "\\bBearer\\s+[A-Za-z0-9._~+/=-]{8,}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Known prefixed provider tokens and PEM private key headers (always masked, even when MaskLongTokens=false).
+    private static readonly Regex PrefixedTokenSecret = new(
+        @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    // Quoted or unquoted key-value credentials for prose masking (used by MaskStructured).
+    private static readonly Regex StructuredKeyValueSecret = new(
+        @"(?i)\b(auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|secret|client[_-]?secret|authorization|token)\b['""]?\s*[:=]\s*['""]?[^'""\s,;}]+['""]?",
+        RegexOptions.Compiled);
     private static readonly Regex LongSecret = new("\\b[A-Za-z0-9+/=]{24,}\\b", RegexOptions.Compiled);
 
     /// <summary>Whether the long-token heuristic runs. Defaults from <see cref="LongTokenEnvVar"/>; tests may set it.</summary>
@@ -37,7 +45,21 @@ public static class SecretMasker
         if (string.IsNullOrEmpty(input)) return input ?? "";
         var s = KeyValueSecret.Replace(input, "$1***$3");
         s = BearerToken.Replace(s, "Bearer ***");
+        s = PrefixedTokenSecret.Replace(s, "***");
         if (MaskLongTokens) s = LongSecret.Replace(s, "***");
         return s;
+    }
+
+    /// <summary>
+    /// Masks structured credentials (Bearer tokens, prefixed provider keys, PEM headers, and quoted/unquoted key-value secrets)
+    /// with <c>[REDACTED]</c> without running the <see cref="LongSecret"/> heuristic, so prose identifiers
+    /// (e.g. 24+ char PascalCase Inventor/COM names) stay intact and over-limit fields are not shrunk past validation.
+    /// </summary>
+    public static string MaskStructured(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return input ?? "";
+        var s = BearerToken.Replace(input, "Bearer [REDACTED]");
+        s = PrefixedTokenSecret.Replace(s, "[REDACTED]");
+        return StructuredKeyValueSecret.Replace(s, match => match.Groups[1].Value + "=[REDACTED]");
     }
 }
