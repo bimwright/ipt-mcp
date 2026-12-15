@@ -63,7 +63,7 @@ async def run_mode(server, flags, output, label, sweep=False):
                 assert "error" in denied or denied.get("result", {}).get("isError") is True
             if "inventor_send_code" in by_name:
                 assert not by_name["inventor_send_code"].get("annotations"), by_name["inventor_send_code"]
-            always_load = {"inventor_health", "inventor_list_available_targets", "inventor_switch_target", "inventor_report_task_result"}
+            always_load = {"inventor_health", "inventor_list_available_targets", "inventor_switch_target"}
             for tool in tools:
                 desc = tool.get("description")
                 assert desc, tool["name"]

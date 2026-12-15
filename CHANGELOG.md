@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.0] - Unreleased
+## [2.6.0] - 2026-12-15
 
 First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.
 
@@ -76,6 +76,7 @@ Catalog counts: **154** tools by default (`--toolsets all`), **148** with `--dis
 
 - Update `ModelContextProtocol` from `1.4.2` to `2.4.1` (with `ModelContextProtocol.Extensions.Tasks` and `.Skills` 2.4.1) and `Microsoft.Extensions.Hosting` from `10.0.15` to `10.0.16`, the same versions as rvt-mcp. The server now negotiates MCP `2026-07-28` (`server/discover`) while still accepting older clients (`initialize`).
 - Server instructions and every README carry a static feedback link (`https://bimwright.dev/feedback`). No tool and no network code were added.
+- Tighten eager startup tool descriptions (`inventor_list_available_targets`, `inventor_switch_target`, `inventor_health`) and move `inventor_report_task_result` to lazy loading (`alwaysLoad` off) with automated byte-budget tests (`<= 1,200 B` per eager tool, `<= 2,800 B` total eager metadata) so multi-gateway clients with tight startup budgets never evict startup tools.
 - **Behavior change:** tools that delete or overwrite existing data now advertise `destructiveHint=true`, even when Inventor undo can restore the change: `inventor_delete_occurrences`, `inventor_batch_execute`, `inventor_set_units`, `inventor_set_material`, `inventor_set_parameter`, `inventor_reload_excel_table`, `inventor_set_iproperty`, `inventor_set_view_state`, `inventor_set_occurrence_state`, `inventor_set_appearance`, `inventor_reset_appearance`, `inventor_set_sheet_fabrication_thickness`, `inventor_update_ipart_table`, `inventor_set_ipart_row`, `inventor_generate_ipart_members`, `inventor_sync_ipart_excel`, `inventor_change_ipart_member`, `inventor_run_baked_tool` (a script baked tool runs like `inventor_send_code`), `inventor_accept_bake_suggestion` and `inventor_dismiss_bake_suggestion` (no tool restores the suggestion's state). Their descriptions say what they replace and what undo restores. `inventor_send_code` still carries no annotations, which MCP clients treat as destructive. MCP clients may ask for confirmation more often.
 
 ## 2.5.3 - not published (shipped in 2.6.0)
