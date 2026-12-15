@@ -315,6 +315,13 @@ public sealed class ReportsWindowTests : IDisposable
                 wide.Body.RaiseEvent(over);
                 Assert.True(over.Handled);
                 Assert.Equal(DragDropEffects.Copy, over.Effects);
+                var textPreview = NewDataDragEventArgs(DragDrop.PreviewDragOverEvent, wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+                wide.Body.RaiseEvent(textPreview);
+                Assert.False(textPreview.Handled);
+                var textBubble = NewDataDragEventArgs(DragDrop.DragOverEvent, wide.Body, new DataObject(DataFormats.UnicodeText, "note"));
+                wide.Body.RaiseEvent(textBubble);
+                Assert.True(textBubble.Handled);
+                Assert.Equal(DragDropEffects.None, textBubble.Effects);
                 var drop = NewDragEventArgs(DragDrop.PreviewDropEvent, wide.Body, new[] { exportedPath });
                 wide.Body.RaiseEvent(drop);
                 Assert.True(drop.Handled);
@@ -375,13 +382,16 @@ public sealed class ReportsWindowTests : IDisposable
             }
         });
 
-    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files)
+    private static DragEventArgs NewDragEventArgs(RoutedEvent routedEvent, DependencyObject target, string[] files) =>
+        NewDataDragEventArgs(routedEvent, target, new DataObject(DataFormats.FileDrop, files));
+
+    private static DragEventArgs NewDataDragEventArgs(RoutedEvent routedEvent, DependencyObject target, IDataObject data)
     {
         var ctor = typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(c => c.GetParameters().Length == 5);
         var args = (DragEventArgs)ctor.Invoke(new object[]
         {
-            new DataObject(DataFormats.FileDrop, files), DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
+            data, DragDropKeyStates.None, DragDropEffects.Copy, target, new Point(10, 10)
         });
         args.RoutedEvent = routedEvent;
         args.Source = target;

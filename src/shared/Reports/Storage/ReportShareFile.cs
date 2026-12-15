@@ -5,9 +5,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Reports.Model;
+using Bimwright.Ipt.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -62,18 +62,6 @@ namespace Bimwright.Ipt.Shared.Reports.Storage
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
-
-        // Structured secret masking for report prose (matches rvt-mcp / dwg-mcp): avoids LongSecret corrupting
-        // legitimate PascalCase CAD identifiers, file paths, or formulas and avoids shrinking over-limit inputs.
-        private static readonly Regex BearerSecret = new Regex(
-            @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
-            RegexOptions.Compiled);
-        private static readonly Regex PrefixedTokenSecret = new Regex(
-            @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----)",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-        private static readonly Regex KeyValueSecret = new Regex(
-            @"(?i)\b(auth[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|password|passwd|secret|client[_-]?secret|authorization|token)\b['""]?\s*[:=]\s*['""]?[^'""\s,;}]+['""]?",
-            RegexOptions.Compiled);
 
         /// <summary>Cleans, masks, validates and packs one Inventor report into a .bwreport file (RC-SHR-01..03).</summary>
         public static ReportExportResult Export(AgentReport report, string sharedBy, string sharedNote, DateTime utcNow)
@@ -381,13 +369,8 @@ namespace Bimwright.Ipt.Shared.Reports.Storage
             return localDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "_" + slug + Extension;
         }
 
-        internal static string MaskSecretText(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return text;
-            text = BearerSecret.Replace(text, "Bearer [REDACTED]");
-            text = PrefixedTokenSecret.Replace(text, "[REDACTED]");
-            return KeyValueSecret.Replace(text, match => match.Groups[1].Value + "=[REDACTED]");
-        }
+        internal static string MaskSecretText(string text) =>
+            string.IsNullOrEmpty(text) ? text : SecretMasker.MaskStructured(text);
 
         internal static string MaskBody(string body) =>
             body == null ? null : MaskSecretText(body).Replace("[REDACTED](", @"\[REDACTED\](");

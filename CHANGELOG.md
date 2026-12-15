@@ -26,6 +26,10 @@ Catalog counts: **154** tools by default (`--toolsets all`), **148** with `--dis
 - Capture thumbnails sit in a taller 156 px slot with a hairline rounded frame, without dark side bars or cropping; the card keeps its width.
 - Saving a toast preference retries when another reader or Inventor holds `iptmcp.config.json` for a moment, and each save uses its own temporary file.
 
+### Report sharing
+
+- The Reports window can **Share** a report as a `.bwreport` file (sender, optional note) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files keep only the agent-written body (omitting the adapter-appended `Recorded writes` section and raw `calls[]`), derive normalized document match names without local directories/tokens, set `source` and `changes` to `null` and `links` to `[]`, and mask structured credentials (`SecretMasker.MaskStructured`) in summary, body, sender and note. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show `Shared` / `From` chips and the plain-text sender note, match the active model by normalized filename for the **Open document** filter, and are never read by `inventor_get_report_history` or deleted by server `Prune()`. Inventor reports do not carry element deep links in v1, so no rebind skill is added. See [docs/host-ui.md](docs/host-ui.md).
+
 ### Installer (BW-INSTALL-001)
 
 - The Setup ZIP installer follows the family installer contract, like dwg-mcp and nwd-mcp. New `-Inspect` (report the machine state and the install plan, change nothing) and `-ResultPath <file>` (JSON result, schema `bimwright.install/v1`) with fixed exit codes: 0 ok, 1 error, 2 invalid arguments, 10 Inventor running, 11 blocked, 20 package invalid, 30 no compatible Inventor year, 40 partial, 50 failed and rolled back, 60 needs repair. `-ResultPath` inside the Setup folder is refused with exit 2.
