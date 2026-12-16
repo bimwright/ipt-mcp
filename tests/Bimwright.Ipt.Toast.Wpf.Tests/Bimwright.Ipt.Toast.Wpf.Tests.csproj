@@ -29,10 +29,15 @@
     <Using Include="Xunit" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
-    <Compile Include="..\..\src\shared\Infrastructure\IsExternalInitPolyfill.cs" LinkBase="Shared\Infrastructure" />
+    <Compile Include="..\..\src\shared\Infrastructure\*.cs" LinkBase="Shared\Infrastructure" />
+    <Compile Include="..\..\src\shared\Infrastructure\UI\HistoryRuntime.cs" Link="Shared\Infrastructure\UI\HistoryRuntime.cs" />
+    <Compile Include="..\..\src\shared\Contracts\*.cs" LinkBase="Shared\Contracts" />
+    <Compile Include="..\..\src\shared\Setup\RuntimeLayout.cs" Link="Shared\Setup\RuntimeLayout.cs" />
+    <Compile Include="..\..\src\shared\ToolCatalog\*.cs" LinkBase="Shared\ToolCatalog" />
+    <Compile Include="..\..\src\shared\Presentation\**\*.cs" LinkBase="Shared\Presentation" />
     <Compile Include="..\..\src\shared\Views\BrandAssets.cs" LinkBase="Shared\Views" />
     <Compile Include="..\..\src\shared\Localization\L.cs" LinkBase="Shared\Localization" />
-    <Compile Include="..\..\src\shared\Security\SecretMasker.cs" Link="Shared\Security\SecretMasker.cs" />
+    <Compile Include="..\..\src\shared\Security\*.cs" LinkBase="Shared\Security" />
     <Compile Include="..\..\src\shared\Plugin\ToastPositionForm.cs" Link="Shared\Plugin\ToastPositionForm.cs" />
     <Compile Include="..\..\src\shared\Plugin\RibbonIconArt.cs" Link="Shared\Plugin\RibbonIconArt.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\*.cs" LinkBase="Shared\Views\Toast" />
@@ -41,10 +46,11 @@
     <Compile Include="..\..\src\shared\Views\ReportAssets.cs" Link="Shared\Views\ReportAssets.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryHost.cs" Link="Shared\Views\HistoryHost.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryChrome.cs" Link="Shared\Views\HistoryChrome.cs" />
+    <Compile Include="..\..\src\shared\Views\ActivityHistoryView.cs" Link="Shared\Views\ActivityHistoryView.cs" />
+    <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Shared\Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Shared\Views\BimwrightStyles.cs" />
     <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Shared\Reports" />
-    <Compile Include="..\..\src\shared\Contracts\ReportLimits.cs" Link="Shared\Contracts\ReportLimits.cs" />
-    <Compile Include="..\..\src\shared\Logging\LogRetentionPolicy.cs" Link="Shared\Logging\LogRetentionPolicy.cs" />
+    <Compile Include="..\..\src\shared\Logging\*.cs" LinkBase="Shared\Logging" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,7 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
 using InvApi = global::Inventor;      // Autodesk.Inventor.Interop (aliased to avoid the Bimwright.Ipt collision)
@@ -8,10 +9,13 @@ using Newtonsoft.Json;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Handlers.Core;
 using Bimwright.Ipt.Shared.Infrastructure;
+using Bimwright.Ipt.Shared.Infrastructure.UI;
 using Bimwright.Ipt.Shared.Logging;
+using Bimwright.Ipt.Shared.Presentation.History;
 using Bimwright.Ipt.Shared.Reports;
 using Bimwright.Ipt.Shared.Reports.Host;
 using Bimwright.Ipt.Shared.Reports.Presentation;
+using Bimwright.Ipt.Shared.ToolCatalog;
 using Bimwright.Ipt.Shared.Transport;
 using Bimwright.Ipt.Shared.Views;
 using Bimwright.Ipt.Shared.Views.Toast;
@@ -102,6 +106,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _sessionLog = new McpSessionLog(_historyHost is { } hh ? hh.Post : (Action<Action>?)null);
         _sessionLog.EntryAdded += OnSessionEntryAdded;
         _sessionLog.Cleared += PostHistoryCount;
+        _sessionLog.Refreshed += PostHistoryCount;
 
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
@@ -125,7 +130,13 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _server = server;
         _descriptor = descriptor;
         _descriptor.SetupIdentity = setupIdentity;
-        _descriptor.Capabilities = new[] { DocumentTargetPolicy.Protocol, Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.Capability, Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.CapabilityV2 };
+        _descriptor.Capabilities = new[]
+        {
+            DocumentTargetPolicy.Protocol,
+            Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.Capability,
+            Bimwright.Ipt.Shared.Handlers.Code.SendCodeHelpers.CapabilityV2,
+            ToolMetadata.ToolCatalogCapability
+        };
         try { using var self = System.Diagnostics.Process.GetCurrentProcess(); _descriptor.ProcessStartUtc = self.StartTime.ToUniversalTime(); } catch { }
         server.Start((line, tcs, disconnected) => HandleLine(line, dispatcher, options, descriptor, tcs, server.Stopping, disconnected));
         if (server is TcpTransportServer tcp) descriptor.Port = tcp.Port;
@@ -401,6 +412,13 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 return;
             }
 
+            if (env.Command == "set_tool_catalog")
+            {
+                var accepted = ToolCatalogStore.AcceptCatalogJson(env.Params != null ? JsonConvert.SerializeObject(env.Params, Formatting.None) : null);
+                tcs.TrySetResult(JsonConvert.SerializeObject(InventorCommandResult.Success(env.Id, new JObject { ["accepted"] = accepted }, meta)));
+                return;
+            }
+
             var ctx = new InventorCommandContext
             {
                 ReadOnly = o.ReadOnly || env.ReadOnly,
@@ -584,8 +602,11 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     {
         try
         {
+            if (env.Tool != null)
+                ToolCatalogStore.RecordFromToolMetadata(env.Tool);
+
             var tool = env.Command ?? "";
-            var paramsJson = env.Params?.ToString(Formatting.None);
+            var paramsJson = env.Params != null ? JsonConvert.SerializeObject(env.Params, Formatting.None) : null;
             var handler = dispatcher.Commands.TryGetValue(tool, out var h) ? h : null;
             var error = ok ? null : (message ?? code ?? "failed");
             string? codeSnippet = null;
@@ -594,15 +615,48 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 try { codeSnippet = env.Params?.Value<string>("code"); } catch { }
             }
             string? resultJson = null;
-            try { resultJson = data?.ToString(Formatting.None); } catch { }
+            try { resultJson = data != null ? JsonConvert.SerializeObject(data, Formatting.None) : null; } catch { }
+
+            var rawSpillPath = ActivityCodeFormatter.ExtractSpillPath(data as JObject);
+            var outputSpilled = !string.IsNullOrWhiteSpace(rawSpillPath);
+            var inputBytes = Encoding.UTF8.GetByteCount(paramsJson ?? string.Empty);
+            int outputBytes;
+            if (outputSpilled && data is JObject spillObj)
+            {
+                var origToken = spillObj["result_bytes"] ?? spillObj["original_response_byte_count"];
+                if (origToken != null && origToken.Type == JTokenType.Integer)
+                {
+                    var rawCount = origToken.Value<long>();
+                    outputBytes = rawCount < 0 ? 0 : rawCount > int.MaxValue ? int.MaxValue : (int)rawCount;
+                }
+                else
+                {
+                    var safeSpill = ActivityCodeFormatter.TryResolveSafeSpillPath(rawSpillPath);
+                    if (!string.IsNullOrEmpty(safeSpill) && File.Exists(safeSpill))
+                        outputBytes = (int)Math.Min(int.MaxValue, new FileInfo(safeSpill).Length);
+                    else
+                        outputBytes = Encoding.UTF8.GetByteCount(resultJson ?? string.Empty);
+                }
+            }
+            else
+            {
+                outputBytes = Encoding.UTF8.GetByteCount((ok ? resultJson : error) ?? string.Empty);
+            }
+
+            var outputTruncated = ok && !outputSpilled && resultJson != null && resultJson.Length > 10240;
             var sessionResult = resultJson != null && resultJson.Length > 10240
                 ? resultJson.Substring(0, 10240) : resultJson;
+            var callId = env.Id != Guid.Empty ? env.Id.ToString("N") : Guid.NewGuid().ToString("N");
+            var catalogTool = ToolCatalogStore.FindTool(tool);
 
             var recordCalls = env.RecordCalls && !EnvFlag("BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_CALL_LOG");
-            McpLogger.Log(tool, paramsJson, ok, ms, error, codeSnippet, resultJson, enabled: recordCalls);
+            McpLogger.Log(tool, paramsJson, ok, ms, error, codeSnippet, resultJson, enabled: recordCalls,
+                callId: callId, inputBytes: inputBytes, outputBytes: outputBytes,
+                outputTruncated: outputTruncated, outputSpilled: outputSpilled);
             if (recordCalls) SendCodeJournalGate.OnSendCodeLogged(tool, paramsJson, codeSnippet, ok, ms, error, resultJson);
             _sessionLog?.Add(new McpCallEntry
             {
+                CallId = callId,
                 ToolName = tool,
                 ParamsJson = paramsJson,
                 Success = ok,
@@ -610,6 +664,13 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 ErrorMessage = error,
                 CodeSnippet = codeSnippet,
                 ResultJson = sessionResult,
+                ToolDescription = env.Tool?.Description ?? catalogTool?.ShortDescriptionEn,
+                ServerDescription = env.Tool?.FullDescriptionEn ?? catalogTool?.FullDescriptionEn,
+                InputBytes = inputBytes,
+                OutputBytes = outputBytes,
+                OutputTruncated = outputTruncated,
+                OutputSpilled = outputSpilled,
+                SpillPath = rawSpillPath,
                 IsReadOnly = env.Tool?.ReadOnly ?? handler?.IsReadOnly,
                 Summary = SummaryGenerator.Generate(tool, paramsJson, sessionResult, ok, error),
             });
@@ -660,7 +721,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         var log = _sessionLog;
         var dispatcher = _dispatcher;
         if (host == null || log == null || dispatcher == null) return;
-        host.ShowOrFocus(() => new HistoryWindow(log, dispatcher, ReRunCommandAsync));
+        host.ShowOrFocus(() => new HistoryWindow(new HistoryRuntime(log, dispatcher, ReRunCommandAsync)));
     }
 
     /// <summary>
@@ -843,6 +904,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         {
             _sessionLog.EntryAdded -= OnSessionEntryAdded;
             _sessionLog.Cleared -= PostHistoryCount;
+            _sessionLog.Refreshed -= PostHistoryCount;
         }
         _server = null;
         _connectionWatch = null;
