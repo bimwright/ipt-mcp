@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Server.Tools;
 using ModelContextProtocol.Server;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Server;
 
@@ -78,24 +81,183 @@ internal static class ToolCatalog
     internal static IReadOnlyDictionary<string, ToolMetadata> Build(IEnumerable<Type> types)
     {
         var catalog = new Dictionary<string, ToolMetadata>(StringComparer.OrdinalIgnoreCase);
+        var nullability = new NullabilityInfoContext();
         foreach (var type in types)
             foreach (var method in type.GetMethods())
             {
                 var attr = method.GetCustomAttribute<McpServerToolAttribute>(); if (attr?.Name == null) continue;
-                var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+                var rawDescription = method.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+                var fullDescription = NormalizeFullDescription(rawDescription);
+                var description = rawDescription;
                 var dot = description.IndexOf(". ", StringComparison.Ordinal);
                 if (dot >= 0) description = description.Substring(0, dot + 1);
                 if (description.Length > 200) description = description.Substring(0, 197) + "...";
                 var name = attr.Name.StartsWith("inventor_", StringComparison.Ordinal) ? attr.Name.Substring(9) : attr.Name;
-                catalog.Add(name, new ToolMetadata { Name = attr.Name, Toolset = type.GetCustomAttribute<ToolsetAttribute>()?.Name ?? "", Description = description, ReadOnly = attr.ReadOnly, Destructive = attr.Destructive, Idempotent = attr.Idempotent, OpenWorld = attr.OpenWorld });
+                catalog.Add(name, new ToolMetadata
+                {
+                    Name = attr.Name,
+                    Toolset = type.GetCustomAttribute<ToolsetAttribute>()?.Name ?? "",
+                    Description = description,
+                    FullDescriptionEn = fullDescription,
+                    ParametersSchema = BuildParametersSchema(method, nullability),
+                    ReadOnly = attr.ReadOnly,
+                    Destructive = attr.Destructive,
+                    Idempotent = attr.Idempotent,
+                    OpenWorld = attr.OpenWorld
+                });
             }
         return catalog;
     }
 
+    internal static IReadOnlyList<ToolMetadata> AllTools()
+        => Explicit.Values.OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
+
     internal static ToolMetadata? ForCommand(string command, int timeout)
     {
         if (!TryResolve(command, out var entry)) return null;
-        return new ToolMetadata { Name = entry.Name, Toolset = entry.Toolset, Description = entry.Description, TimeoutMs = timeout, ReadOnly = entry.ReadOnly, Destructive = entry.Destructive, Idempotent = entry.Idempotent, OpenWorld = entry.OpenWorld };
+        return new ToolMetadata
+        {
+            Name = entry.Name,
+            Toolset = entry.Toolset,
+            Description = entry.Description,
+            FullDescriptionEn = entry.FullDescriptionEn,
+            ParametersSchema = entry.ParametersSchema,
+            TimeoutMs = timeout,
+            ReadOnly = entry.ReadOnly,
+            Destructive = entry.Destructive,
+            Idempotent = entry.Idempotent,
+            OpenWorld = entry.OpenWorld
+        };
+    }
+
+    private static string? NormalizeFullDescription(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var normalized = raw!.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        if (normalized.Length > 4096)
+            normalized = normalized.Substring(0, 4093) + "...";
+        return normalized;
+    }
+
+    private static string BuildParametersSchema(MethodInfo method, NullabilityInfoContext nullability)
+    {
+        var properties = new JObject();
+        var required = new JArray();
+
+        foreach (var param in method.GetParameters())
+        {
+            var paramType = param.ParameterType;
+            if (paramType == typeof(CancellationToken)
+                || paramType == typeof(McpServer)
+                || string.Equals(paramType.FullName, "ModelContextProtocol.Server.McpServer", StringComparison.Ordinal))
+                continue;
+
+            var paramName = param.Name ?? string.Empty;
+            if (string.IsNullOrEmpty(paramName)) continue;
+
+            var propSchema = BuildParameterPropertySchema(paramType);
+            var desc = param.GetCustomAttribute<DescriptionAttribute>()?.Description;
+            if (!string.IsNullOrWhiteSpace(desc))
+                propSchema["description"] = desc;
+
+            if (param.HasDefaultValue && param.DefaultValue != null && param.DefaultValue != DBNull.Value)
+            {
+                var coreType = Nullable.GetUnderlyingType(paramType) ?? paramType;
+                propSchema["default"] = coreType.IsEnum
+                    ? new JValue(param.DefaultValue.ToString())
+                    : JToken.FromObject(param.DefaultValue);
+            }
+
+            var isNullableValue = Nullable.GetUnderlyingType(paramType) != null;
+            var isNullableRef = !paramType.IsValueType && nullability.Create(param).ReadState == NullabilityState.Nullable;
+            if (!param.HasDefaultValue && !param.IsOptional && !isNullableValue && !isNullableRef)
+                required.Add(paramName);
+
+            properties[paramName] = propSchema;
+        }
+
+        var root = new JObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+        };
+        if (required.Count > 0)
+            root["required"] = required;
+        return root.ToString(Formatting.None);
+    }
+
+    private static JObject BuildParameterPropertySchema(Type paramType)
+    {
+        var core = Nullable.GetUnderlyingType(paramType) ?? paramType;
+        var schema = new JObject();
+
+        if (core.IsEnum)
+        {
+            schema["type"] = "string";
+            schema["enum"] = new JArray(Enum.GetNames(core));
+            return schema;
+        }
+
+        if (core == typeof(string))
+        {
+            schema["type"] = "string";
+            return schema;
+        }
+
+        if (core == typeof(bool))
+        {
+            schema["type"] = "boolean";
+            return schema;
+        }
+
+        if (core == typeof(int) || core == typeof(long) || core == typeof(short) || core == typeof(byte)
+            || core == typeof(sbyte) || core == typeof(uint) || core == typeof(ulong) || core == typeof(ushort))
+        {
+            schema["type"] = "integer";
+            return schema;
+        }
+
+        if (core == typeof(double) || core == typeof(float) || core == typeof(decimal))
+        {
+            schema["type"] = "number";
+            return schema;
+        }
+
+        if (core == typeof(JObject))
+        {
+            schema["type"] = "object";
+            return schema;
+        }
+
+        if (core == typeof(JArray))
+        {
+            schema["type"] = "array";
+            return schema;
+        }
+
+        if (core.IsArray)
+        {
+            schema["type"] = "array";
+            var elem = core.GetElementType();
+            if (elem != null)
+                schema["items"] = BuildParameterPropertySchema(elem);
+            return schema;
+        }
+
+        if (core.IsGenericType)
+        {
+            var enumerable = core.GetInterfaces()
+                .Prepend(core)
+                .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+            if (enumerable != null && core != typeof(string))
+            {
+                schema["type"] = "array";
+                schema["items"] = BuildParameterPropertySchema(enumerable.GetGenericArguments()[0]);
+                return schema;
+            }
+        }
+
+        return schema;
     }
 
     internal static HashSet<string> ActiveWireCommands(InventorMcpConfig config)

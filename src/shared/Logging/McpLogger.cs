@@ -89,7 +89,9 @@ namespace Bimwright.Ipt.Shared.Logging
 
         public static void Log(string toolName, string? paramsJson, bool success,
                                 long durationMs, string? errorMsg = null,
-                                string? code = null, string? resultJson = null, bool? enabled = null)
+                                string? code = null, string? resultJson = null, bool? enabled = null,
+                                string? callId = null, int? inputBytes = null, int? outputBytes = null,
+                                bool outputTruncated = false, bool outputSpilled = false)
         {
             if (enabled == false) return;
             if (enabled == true && _logPath == null) Initialize();
@@ -98,18 +100,23 @@ namespace Bimwright.Ipt.Shared.Logging
             {
                 var safePayload = BuildLogSafePayload(toolName, paramsJson, code);
 
-                var entry = new
+                var entry = new JObject
                 {
-                    timestamp = DateTime.UtcNow.ToString("o"),
-                    session_id = _sessionId,
-                    tool = toolName,
-                    success,
-                    duration_ms = durationMs,
-                    error = RedactAndTruncate(errorMsg, MaxLoggedErrorLength),
-                    code = safePayload.Code,
-                    @params = safePayload.Params,
-                    result = BuildLogSafeResult(toolName, resultJson)
+                    ["timestamp"] = DateTime.UtcNow.ToString("o"),
+                    ["session_id"] = _sessionId,
+                    ["call_id"] = string.IsNullOrEmpty(callId) ? Guid.NewGuid().ToString("N") : callId,
+                    ["tool"] = toolName,
+                    ["success"] = success,
+                    ["duration_ms"] = durationMs,
+                    ["error"] = RedactAndTruncate(errorMsg, MaxLoggedErrorLength),
+                    ["code"] = safePayload.Code,
+                    ["params"] = safePayload.Params == null ? JValue.CreateNull() : JToken.FromObject(safePayload.Params),
+                    ["result"] = BuildLogSafeResult(toolName, resultJson)
                 };
+                if (inputBytes.HasValue && inputBytes.Value >= 0) entry["input_bytes"] = inputBytes.Value;
+                if (outputBytes.HasValue && outputBytes.Value >= 0) entry["output_bytes"] = outputBytes.Value;
+                if (outputTruncated) entry["output_truncated"] = true;
+                if (outputSpilled) entry["output_spilled"] = true;
                 var line = JsonConvert.SerializeObject(entry, Formatting.None);
                 AppendLineLocked(_logPath, line);
             }
@@ -126,7 +133,7 @@ namespace Bimwright.Ipt.Shared.Logging
             if (_logPath == null) return;
             try
             {
-                AppendLineLocked(_logPath, BuildCrashSuspectedEntry(marker).ToString(Formatting.None));
+                AppendLineLocked(_logPath, JsonConvert.SerializeObject(BuildCrashSuspectedEntry(marker), Formatting.None));
             }
             catch { }
         }
@@ -159,7 +166,7 @@ namespace Bimwright.Ipt.Shared.Logging
                     if (paramsJson != null)
                     {
                         var redacted = CallLogPrivacy.Redact(JToken.Parse(paramsJson));
-                        var text = redacted.ToString(Formatting.None);
+                        var text = JsonConvert.SerializeObject(redacted, Formatting.None);
                         safeParams = text.Length <= MaxLoggedParamsLength ? redacted : new JObject {
                             ["truncated"] = true, ["preview"] = text.Substring(0, MaxLoggedParamsLength)
                         };
@@ -225,7 +232,7 @@ namespace Bimwright.Ipt.Shared.Logging
                 if (token.Type == JTokenType.String)
                     return token.Value<string>() ?? string.Empty;
 
-                return token.ToString(Formatting.None);
+                return JsonConvert.SerializeObject(token, Formatting.None);
             }
             catch
             {

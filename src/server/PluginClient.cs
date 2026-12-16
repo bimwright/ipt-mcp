@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -99,6 +100,7 @@ public sealed class PluginClient
             };
             using var timeout = new CancellationTokenSource(300);
             await SendLineAsync(target, JsonConvert.SerializeObject(envelope) + "\n", timeout.Token, 300);
+            await TryPushToolCatalogAsync(target);
         }
         catch { /* Activity delivery must not change a server-only tool's result. */ }
     }
@@ -109,6 +111,7 @@ public sealed class PluginClient
     private readonly TargetRegistry _registry;
     private readonly TargetBinding _binding;
     private readonly SemaphoreSlim _sendSlots = new(32, 32);
+    private readonly ConcurrentDictionary<string, byte> _pushedCatalogTargets = new(StringComparer.Ordinal);
 
     /// <summary>Writes since the last agent report and the _report reminder (FC-RPT-05).</summary>
     internal Reports.ReportTracker Reports { get; } = new(command => ToolCatalog.ForCommand(command, 0)?.ReadOnly);
@@ -264,6 +267,7 @@ public sealed class PluginClient
             var line = JsonConvert.SerializeObject(env) + "\n";
             var response = await SendLineAsync(target, line, ct, effectiveTimeoutMs, taskCtx, command);
             responseBytes = Encoding.UTF8.GetByteCount(response);
+            await TryPushToolCatalogAsync(target);
 
             InventorCommandResult result;
             try
@@ -322,6 +326,41 @@ public sealed class PluginClient
 
     internal static bool SupportsDocumentTarget(TargetDescriptor target) =>
         target.Capabilities?.Contains(DocumentTargetPolicy.Protocol, StringComparer.Ordinal) == true;
+
+    internal static bool SupportsToolCatalog(TargetDescriptor target) =>
+        target.Capabilities?.Contains(ToolMetadata.ToolCatalogCapability, StringComparer.Ordinal) == true;
+
+    private async Task TryPushToolCatalogAsync(TargetDescriptor target)
+    {
+        if (!SupportsToolCatalog(target)) return;
+        var key = (target.TargetId ?? string.Empty) + "|" + (target.ProcessStartUtc?.ToString("o") ?? target.ProcessId.ToString());
+        if (!_pushedCatalogTargets.TryAdd(key, 0)) return;
+        try
+        {
+            var envelope = new InventorCommandEnvelope
+            {
+                Id = Guid.NewGuid(),
+                Command = "set_tool_catalog",
+                AuthToken = target.AuthToken,
+                TimeoutMs = 1500,
+                ReadOnly = _config.ReadOnly,
+                EnableSendCode = _config.EnableSendCode,
+                EnableToolBaker = _config.EnableToolBaker,
+                RecordCalls = false,
+                Params = new JObject
+                {
+                    ["tools"] = JArray.FromObject(ToolCatalog.AllTools())
+                }
+            };
+            using var timeout = new CancellationTokenSource(1500);
+            await SendLineAsync(target, JsonConvert.SerializeObject(envelope) + "\n", timeout.Token, 1500);
+        }
+        catch
+        {
+            // Best-effort catalog delivery must never affect tool execution; allow retry on next call.
+            _pushedCatalogTargets.TryRemove(key, out _);
+        }
+    }
 
     /// <summary>
     /// Family contract FC-PAIR-01 / FC-DOC-03: a write is not sent to an add-in without document_target_v1,

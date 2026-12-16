@@ -1,10 +1,8 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
+#nullable disable
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,838 +10,188 @@ using System.Windows.Data;
 using System.Windows.Media;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Infrastructure;
+using Bimwright.Ipt.Shared.Infrastructure.UI;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
-using Newtonsoft.Json.Linq;
+using Bimwright.Ipt.Shared.Presentation;
+using Bimwright.Ipt.Shared.Presentation.History;
 
 namespace Bimwright.Ipt.Shared.Views
 {
     /// <summary>
-    /// "BIMwright · MCP Command History" — per-session view of every wire command this
-    /// add-in ran: tool, params, result, status, duration. Ported from rvt-mcp's
-    /// HistoryWindow. Two ipt adaptations:
-    ///   * re-run marshals through <see cref="InventorStaDispatcher"/> (Inventor has no
-    ///     ExternalEvent), injected as a delegate so this window stays API-free;
-    ///   * the Read/Write kind filter uses the handler's IsReadOnly captured on the entry
-    ///     (authoritative) instead of rvt's name-prefix table.
-    /// Lives on the dedicated history UI thread (<see cref="HistoryHost"/>), never on
-    /// Inventor's STA.
+    /// "BIMwright · MCP Command History" — slim host around <see cref="ActivityHistoryView"/>.
+    /// Lives on the dedicated history UI thread (<see cref="HistoryHost"/>), never on Inventor's STA.
     /// </summary>
-    public class HistoryWindow : Window
+    public sealed class HistoryWindow : Window, IDisposable
     {
-        private const string SendCodeCommand = "send_code";
-
-        private readonly McpSessionLog _sessionLog;
-        private readonly DataGrid _grid;
-        private TextBox _searchBox = null!;
-        private ComboBox _filterCombo = null!;
-        private ComboBox _kindCombo = null!;
-        private readonly CollectionViewSource _viewSource;
-
-        // Detail panel fields
-        private readonly Grid _detailPanel;
-        private readonly TextBlock _whatName;
-        private readonly TextBlock _whatDesc;
-        private readonly TextBlock _warningLabel;
-        private readonly ContentControl _inputContent;
-        private readonly StackPanel _outputContainer;
-        private readonly TextBlock _footerText;
-        private readonly CommandDispatcher _dispatcher;
-        private readonly Func<string, string?, Task<InventorCommandResult>> _rerunAsync;
-        private readonly Button _rerunButton;
-        private Button _loadHistoryButton = null!;
-        private McpCallEntry? _selectedEntry;
-        private Dictionary<string, string>? _journalBodyCache;
+        private readonly ActivityHistoryViewModel _vm;
+        private readonly ActivityHistoryView _activitiesView;
+        private readonly TextBlock _shellStatus;
+        private readonly Button _closeButton;
+        private bool _shutdown, _disposed;
 
         public HistoryWindow(McpSessionLog sessionLog, CommandDispatcher dispatcher,
-                             Func<string, string?, Task<InventorCommandResult>> rerunAsync)
+                             Func<string, string, Task<InventorCommandResult>> rerunAsync)
+            : this(new HistoryRuntime(sessionLog, dispatcher, rerunAsync))
         {
-            _sessionLog = sessionLog;
-            _dispatcher = dispatcher;
-            _rerunAsync = rerunAsync;
+        }
 
-            Title = BrandAssets.Wordmark + " · MCP Command History";
-            Width = 900;
-            Height = 600;
-            MinWidth = 720;
-            MinHeight = 420;
-            MaxWidth = SystemParameters.WorkArea.Width;
-            MaxHeight = SystemParameters.WorkArea.Height;
+        public HistoryWindow(IHistoryRuntime runtime, IHistoryDialogs dialogs = null)
+        {
+            if (runtime == null) throw new ArgumentNullException(nameof(runtime));
+            _vm = new ActivityHistoryViewModel(runtime, dialogs ?? new HistoryDialogs(this));
+            DataContext = _vm;
+
+            var area = SystemParameters.WorkArea;
+            MinWidth = Math.Min(720, area.Width);
+            MinHeight = Math.Min(480, area.Height);
+            MaxWidth = Math.Max(MinWidth, area.Width);
+            MaxHeight = Math.Max(MinHeight, area.Height);
+            Width = Math.Min(Math.Max(960, MinWidth), MaxWidth);
+            Height = Math.Min(Math.Max(660, MinHeight), MaxHeight);
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = new FontFamily("Segoe UI");
             Resources.MergedDictionaries.Add(BimwrightStyles.Dictionary);
             ScrollBarFadeBehavior.SetIsEnabled(this, true);
 
-            var mainGrid = new Grid();
-            mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            mainGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            mainGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(300) });
+            _activitiesView = new ActivityHistoryView(_vm);
 
-            // Row 0: Toolbar
-            var toolbar = CreateToolbar();
-            Grid.SetRow(toolbar, 0);
-            mainGrid.Children.Add(toolbar);
-
-            // Row 1: DataGrid
-            _viewSource = new CollectionViewSource { Source = _sessionLog.Entries };
-            _viewSource.Filter += OnFilter;
-
-            _grid = new DataGrid
+            _shellStatus = new TextBlock
             {
-                IsReadOnly = true,
-                AutoGenerateColumns = false,
-                SelectionMode = DataGridSelectionMode.Single,
-                HeadersVisibility = DataGridHeadersVisibility.Column,
-                GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
-                ItemsSource = _viewSource.View,
-                Margin = new Thickness(4)
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                Margin = new Thickness(0, 0, 12, 0)
             };
-            _grid.Columns.Add(new DataGridTextColumn { Header = "#", Binding = new Binding("Index"), Width = 40 });
-            _grid.Columns.Add(new DataGridTextColumn { Header = "Time", Binding = new Binding("TimeLabel"), Width = 92 });
-            _grid.Columns.Add(new DataGridTextColumn { Header = "Tool", Binding = new Binding("ToolName"), Width = 160 });
-            _grid.Columns.Add(new DataGridTextColumn
+            _shellStatus.SetBinding(TextBlock.TextProperty, new Binding(nameof(ActivityHistoryViewModel.StatusText)) { Source = _vm });
+            _shellStatus.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(ActivityHistoryViewModel.StatusTone))
             {
-                Header = "Summary",
-                Binding = new Binding("Summary"),
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                ElementStyle = CreateTrimStyle()
+                Source = _vm,
+                Converter = new ToneConverter()
             });
-            _grid.Columns.Add(new DataGridTextColumn
-            {
-                Header = "Status",
-                Binding = new Binding("Success") { Converter = new BoolToStatusConverter() },
-                Width = 50
-            });
-            _grid.Columns.Add(new DataGridTextColumn { Header = "ms", Binding = new Binding("DurationMs"), Width = 55 });
-            _grid.SelectionChanged += OnSelectionChanged;
 
-            Grid.SetRow(_grid, 1);
-            mainGrid.Children.Add(_grid);
+            _closeButton = new Button { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            _closeButton.Click += (s, e) => Close();
 
-            // Row 2: Detail panel
-            var detailBorder = new Border
+            var closePanel = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(_closeButton, Dock.Right);
+            closePanel.Children.Add(_closeButton);
+            closePanel.Children.Add(_shellStatus);
+
+            var closeBar = new Border
             {
+                Background = FrozenBrush(0xF7, 0xF8, 0xFA),
+                BorderBrush = FrozenBrush(0xE0, 0xE0, 0xE0),
                 BorderThickness = new Thickness(0, 1, 0, 0),
-                BorderBrush = Brushes.LightGray,
-                Margin = new Thickness(4)
-            };
-            var detailScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            _detailPanel = new Grid { Margin = new Thickness(4) };
-            _detailPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _detailPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            for (var r = 0; r < 6; r++)
-                _detailPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            void Add(UIElement el, int row, int col)
-            {
-                Grid.SetRow(el, row);
-                Grid.SetColumn(el, col);
-                _detailPanel.Children.Add(el);
-            }
-            TextBlock SectionLabel(string text) => new TextBlock
-            {
-                Text = text,
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.Gray,
-                FontSize = 10,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 2, 10, 0)
+                Padding = new Thickness(8, 6, 8, 8),
+                Child = closePanel
             };
 
-            // WHAT section
-            var whatHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-            _whatName = new TextBlock { FontWeight = FontWeights.Bold, FontSize = 14 };
-            _rerunButton = new Button
-            {
-                Content = "▶ Re-run",
-                Style = (Style)FindResource(BimwrightStyles.PrimaryButtonKey),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                IsEnabled = false
-            };
-            _rerunButton.Click += OnRerunClick;
-            DockPanel.SetDock(_rerunButton, Dock.Right);
-            whatHeader.Children.Add(_rerunButton);
-            whatHeader.Children.Add(_whatName);
-            _whatDesc = new TextBlock { FontStyle = FontStyles.Italic, Foreground = Brushes.Gray, FontSize = 11, Margin = new Thickness(0, 0, 0, 2), TextWrapping = TextWrapping.Wrap };
-            _warningLabel = new TextBlock { Foreground = Brushes.OrangeRed, FontSize = 11, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
-            Add(SectionLabel("WHAT"), 0, 0);
-            Add(whatHeader, 0, 1);
-            Add(_whatDesc, 1, 1);
-            Add(_warningLabel, 2, 1);
+            var shell = new Grid();
+            shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            shell.Children.Add(_activitiesView);
+            Grid.SetRow(closeBar, 1);
+            shell.Children.Add(closeBar);
 
-            // INPUT section
-            _inputContent = new ContentControl { Margin = new Thickness(0, 0, 0, 8) };
-            Add(SectionLabel("INPUT"), 3, 0);
-            Add(_inputContent, 3, 1);
-
-            // OUTPUT section
-            _outputContainer = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-            Add(SectionLabel("OUTPUT"), 4, 0);
-            Add(_outputContainer, 4, 1);
-
-            // Footer
-            _footerText = new TextBlock { Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 8, 0, 0) };
-            Add(_footerText, 5, 1);
-
-            detailScroll.Content = _detailPanel;
-            detailBorder.Child = detailScroll;
-            Grid.SetRow(detailBorder, 2);
-            mainGrid.Children.Add(detailBorder);
-
-            // Splitter between grid and detail
-            var splitter = new GridSplitter
-            {
-                Height = 4,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Background = Brushes.Transparent
-            };
-            Grid.SetRow(splitter, 1);
-            mainGrid.Children.Add(splitter);
-
-            Content = mainGrid;
+            Content = shell;
+            _vm.PropertyChanged += OnViewModelChanged;
+            IsVisibleChanged += OnVisibleChanged;
+            Closed += (s, e) => Dispose();
+            ApplyLocalization();
         }
 
-        private StackPanel CreateToolbar()
+        private void OnViewModelChanged(object sender, PropertyChangedEventArgs e)
         {
-            var panel = new StackPanel
+            if (_disposed) return;
+            if (e.PropertyName == nameof(ActivityHistoryViewModel.StatusText))
             {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(4)
-            };
-
-            panel.Children.Add(new TextBlock
-            {
-                Text = "Search:",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 4, 0)
-            });
-
-            _searchBox = new TextBox { Width = 150, Margin = new Thickness(0, 0, 8, 0) };
-            _searchBox.TextChanged += (s, e) => _viewSource.View.Refresh();
-            panel.Children.Add(_searchBox);
-
-            panel.Children.Add(new TextBlock
-            {
-                Text = "Filter:",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 4, 0)
-            });
-
-            _filterCombo = new ComboBox { Width = 90, Margin = new Thickness(0, 0, 8, 0) };
-            _filterCombo.Items.Add("All");
-            _filterCombo.Items.Add("Success");
-            _filterCombo.Items.Add("Failed");
-            _filterCombo.SelectedIndex = 0;
-            _filterCombo.SelectionChanged += (s, e) => _viewSource.View.Refresh();
-            panel.Children.Add(_filterCombo);
-
-            panel.Children.Add(new TextBlock
-            {
-                Text = "Kind:",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 4, 0)
-            });
-
-            _kindCombo = new ComboBox { Width = 70, Margin = new Thickness(0, 0, 8, 0) };
-            _kindCombo.Items.Add("All");
-            _kindCombo.Items.Add("Read");
-            _kindCombo.Items.Add("Write");
-            _kindCombo.SelectedIndex = 0;
-            _kindCombo.SelectionChanged += (s, e) => _viewSource.View.Refresh();
-            panel.Children.Add(_kindCombo);
-
-            var toolbarStyle = (Style)FindResource(BimwrightStyles.ToolbarButtonKey);
-
-            var logsBtn = new Button { Content = "Open logs", Style = toolbarStyle };
-            logsBtn.Click += (s, e) => OpenLogFolder();
-            panel.Children.Add(logsBtn);
-
-            _loadHistoryButton = new Button { Content = "Load past sessions", Style = toolbarStyle };
-            _loadHistoryButton.Click += (s, e) => LoadPastSessions();
-            panel.Children.Add(_loadHistoryButton);
-
-            var clearBtn = new Button { Content = "Clear Session", Style = toolbarStyle };
-            clearBtn.Click += (s, e) =>
-            {
-                _sessionLog.Clear();
-                _whatName.Text = "";
-                _whatDesc.Text = "Select a command to view details";
-                _warningLabel.Visibility = Visibility.Collapsed;
-                _inputContent.Content = null;
-                _outputContainer.Children.Clear();
-                _footerText.Text = "";
-            };
-            panel.Children.Add(clearBtn);
-
-            return panel;
-        }
-
-        private void OnFilter(object sender, FilterEventArgs e)
-        {
-            var entry = e.Item as McpCallEntry;
-            if (entry == null) { e.Accepted = false; return; }
-
-            var search = _searchBox?.Text;
-            if (!string.IsNullOrEmpty(search) && !MatchesSearch(entry, search))
-            {
-                e.Accepted = false;
-                return;
+                if (string.IsNullOrEmpty(_vm.StatusText)) _shellStatus.ToolTip = null;
+                else HistoryChrome.Guide(_shellStatus, _vm.StatusText);
             }
-
-            var filter = _filterCombo?.SelectedItem as string;
-            if (filter == "Success" && !entry.Success) { e.Accepted = false; return; }
-            if (filter == "Failed" && entry.Success) { e.Accepted = false; return; }
-
-            var kind = _kindCombo?.SelectedItem as string;
-            if (kind == "Read" && KindOf(entry) != ToolActivityKind.Read) { e.Accepted = false; return; }
-            if (kind == "Write" && KindOf(entry) != ToolActivityKind.Write) { e.Accepted = false; return; }
-
-            e.Accepted = true;
-        }
-
-        private enum ToolActivityKind { Read, Write }
-
-        /// <summary>
-        /// Read/Write bucket for the Kind filter: the handler's IsReadOnly captured on the
-        /// entry, else a live dispatcher lookup (historical rows), else Read for unknowns.
-        /// </summary>
-        private ToolActivityKind KindOf(McpCallEntry entry)
-        {
-            var isReadOnly = entry.IsReadOnly;
-            if (isReadOnly == null &&
-                _dispatcher.Commands.TryGetValue(entry.ToolName ?? "", out var cmd))
+            else if (e.PropertyName == nameof(ActivityHistoryViewModel.LanguageVersion))
             {
-                isReadOnly = cmd.IsReadOnly;
-            }
-            return isReadOnly == false ? ToolActivityKind.Write : ToolActivityKind.Read;
-        }
-
-        private static bool MatchesSearch(McpCallEntry entry, string search)
-        {
-            return Contains(entry.ToolName, search)
-                || Contains(entry.Summary, search)
-                || Contains(entry.ParamsJson, search)
-                || Contains(entry.ErrorMessage, search);
-        }
-
-        private static bool Contains(string? haystack, string needle)
-        {
-            return haystack != null && haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        private void LoadPastSessions()
-        {
-            var logDir = !string.IsNullOrEmpty(McpLogger.CurrentLogPath)
-                ? Path.GetDirectoryName(McpLogger.CurrentLogPath)!
-                : McpLogger.LogDir;
-
-            var liveCount = _sessionLog.Entries.Count(e => !e.IsHistorical);
-            var entries = SessionLogHistoryLoader.LoadPastSessions(logDir, McpLogger.CurrentSessionId, liveCount);
-            for (var i = 0; i < entries.Count; i++)
-            {
-                var entry = entries[i];
-                entry.ToolDescription = DescriptionOf(entry.ToolName);
-                _sessionLog.Entries.Insert(i, entry);
-            }
-
-            _loadHistoryButton.IsEnabled = false;
-            _loadHistoryButton.Content = entries.Count == 0 ? "No past entries" : $"Loaded {entries.Count} past";
-        }
-
-        private static void OpenLogFolder()
-        {
-            var dir = McpLogger.LogDir;
-            try
-            {
-                Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
-            }
-            catch { }
-        }
-
-        private string? DescriptionOf(string? toolName)
-        {
-            // ipt handlers carry no description metadata (it lives server-side on the MCP
-            // attributes); keep the column for parity — the WHAT section just stays empty.
-            return null;
-        }
-
-        private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Guard: event fires during construction before detail panel fields exist
-            if (_whatName == null) return;
-
-            var entry = _grid.SelectedItem as McpCallEntry;
-            _selectedEntry = entry;
-            _rerunButton.IsEnabled = IsRerunPossible(entry);
-
-            if (entry == null)
-            {
-                _whatName.Text = "";
-                _whatDesc.Text = "Select a command to view details";
-                _warningLabel.Visibility = Visibility.Collapsed;
-                _inputContent.Content = null;
-                _outputContainer.Children.Clear();
-                _footerText.Text = "";
-                return;
-            }
-
-            // WHAT
-            _whatName.Text = entry.ToolName;
-            _whatDesc.Text = entry.ToolDescription ?? "";
-            _warningLabel.Foreground = Brushes.OrangeRed;
-            if (entry.IsHistorical)
-            {
-                _warningLabel.Text = "From a previous session — view only";
-                _warningLabel.Foreground = Brushes.Gray;
-                _warningLabel.Visibility = Visibility.Visible;
-            }
-            else if (entry.SourceBodyRedacted && entry.ToolName != SendCodeCommand)
-            {
-                _warningLabel.Text = "⚠ Source body redacted from history — re-run unavailable";
-                _warningLabel.Visibility = Visibility.Visible;
-            }
-            else if (entry.ToolName == SendCodeCommand && string.IsNullOrEmpty(entry.CodeSnippet))
-            {
-                _warningLabel.Text = IsRerunPossible(entry)
-                    ? "⚠ send_code body recovered from journal is bake-redacted (paths/secrets → placeholders) — verify before re-run"
-                    : "⚠ send_code body redacted from history (code_hash only) — re-run unavailable";
-                _warningLabel.Visibility = Visibility.Visible;
-            }
-            else if (entry.ParamsTruncated)
-            {
-                _warningLabel.Text = "⚠ Params truncated in history (large payload) — re-run unavailable";
-                _warningLabel.Visibility = Visibility.Visible;
-            }
-            else if (entry.ToolName == SendCodeCommand)
-            {
-                _warningLabel.Text = "⚠ Compile + execute C# inside Inventor (dangerous)";
-                _warningLabel.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                _warningLabel.Visibility = Visibility.Collapsed;
-            }
-
-            // INPUT
-            _inputContent.Content = BuildInputControl(entry);
-
-            // OUTPUT
-            _outputContainer.Children.Clear();
-            FormatOutput(entry, _outputContainer);
-
-            // Footer
-            var rerunNote = entry.RerunOfIndex.HasValue ? $" · re-run of #{entry.RerunOfIndex}" : "";
-            var sessionNote = entry.IsHistorical ? $" · session {entry.SessionTag}" : "";
-            _footerText.Text = $"{entry.DurationMs}ms · {(entry.Success ? "OK" : "FAIL")} · {entry.TimeLabel}{rerunNote}{sessionNote}";
-        }
-
-        private UIElement BuildInputControl(McpCallEntry entry)
-        {
-            if (entry.ToolName == SendCodeCommand && !string.IsNullOrEmpty(entry.CodeSnippet))
-            {
-                var lines = entry.CodeSnippet.Split('\n');
-                var sb = new System.Text.StringBuilder();
-                for (int i = 0; i < lines.Length; i++)
-                    sb.AppendLine($"{i + 1,3} | {lines[i]}");
-
-                var codeBox = new TextBox
-                {
-                    Text = sb.ToString(),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11,
-                    IsReadOnly = true,
-                    TextWrapping = TextWrapping.NoWrap,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = 250,
-                    BorderThickness = new Thickness(1),
-                    BorderBrush = Brushes.LightGray,
-                    Background = new SolidColorBrush(Color.FromRgb(245, 245, 245))
-                };
-
-                if (lines.Length > 15)
-                {
-                    codeBox.MaxHeight = 300;
-                    return new Expander
-                    {
-                        Header = $"Code ({lines.Length} lines)",
-                        IsExpanded = false,
-                        Content = codeBox
-                    };
-                }
-                return codeBox;
-            }
-
-            if (string.IsNullOrEmpty(entry.ParamsJson))
-                return new TextBlock { Text = "(no parameters)", Foreground = Brushes.Gray };
-
-            try
-            {
-                var obj = JObject.Parse(entry.ParamsJson);
-                var sb = new System.Text.StringBuilder();
-                string? sqlValue = null;
-                foreach (var prop in obj.Properties())
-                {
-                    var val = prop.Value.ToString();
-                    if (prop.Name == "sql" && val.Length > 40)
-                    {
-                        sqlValue = val;
-                        sb.AppendLine($"{prop.Name}:");
-                        sb.AppendLine(FormatSql(val));
-                    }
-                    else
-                    {
-                        sb.AppendLine($"{prop.Name}: {Truncate(val, 200)}");
-                    }
-                }
-
-                if (sqlValue != null)
-                {
-                    return new TextBox
-                    {
-                        Text = sb.ToString(),
-                        FontFamily = new FontFamily("Consolas"),
-                        FontSize = 11,
-                        IsReadOnly = true,
-                        TextWrapping = TextWrapping.Wrap,
-                        BorderThickness = new Thickness(1),
-                        BorderBrush = Brushes.LightGray,
-                        Background = new SolidColorBrush(Color.FromRgb(245, 245, 245)),
-                        MaxHeight = 200
-                    };
-                }
-                return new TextBlock
-                {
-                    Text = sb.ToString(),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11,
-                    TextWrapping = TextWrapping.Wrap
-                };
-            }
-            catch
-            {
-                return new TextBlock { Text = entry.ParamsJson, TextWrapping = TextWrapping.Wrap };
+                ApplyLocalization();
             }
         }
 
-        private static string FormatSql(string sql)
+        private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
-            var keywords = new[] { "SELECT ", "FROM ", "LEFT JOIN ", "INNER JOIN ", "JOIN ",
-                                   "WHERE ", "GROUP BY ", "ORDER BY ", "HAVING ", "LIMIT ", "UNION " };
-            foreach (var kw in keywords)
-                sql = sql.Replace(kw, "\n  " + kw);
-            return sql.TrimStart('\n');
+            if (_disposed) return;
+            if (IsVisible) { _vm.Activate(); ApplyLocalization(); }
+            else _vm.Deactivate();
         }
 
-        internal void FormatOutput(McpCallEntry entry, StackPanel container)
+        private void ApplyLocalization()
         {
-            if (!entry.Success)
-            {
-                container.Children.Add(new TextBlock
-                {
-                    Text = entry.ErrorMessage ?? "Unknown error",
-                    Foreground = Brushes.Red,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11,
-                    TextWrapping = TextWrapping.Wrap
-                });
-                return;
-            }
-
-            if (string.IsNullOrEmpty(entry.ResultJson))
-            {
-                container.Children.Add(new TextBlock { Text = "(no output)", Foreground = Brushes.Gray });
-                return;
-            }
-
-            try
-            {
-                var result = JObject.Parse(entry.ResultJson);
-                var rows = result["rows"] as JArray;
-
-                if (rows != null && rows.Count > 0)
-                {
-                    var tableGrid = new DataGrid
-                    {
-                        IsReadOnly = true,
-                        AutoGenerateColumns = false,
-                        MaxHeight = 200,
-                        FontSize = 11,
-                        HeadersVisibility = DataGridHeadersVisibility.Column,
-                        GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
-                        CanUserResizeColumns = true,
-                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
-                    };
-
-                    var firstRow = rows[0] as JObject;
-                    if (firstRow != null)
-                    {
-                        foreach (var col in firstRow.Properties())
-                        {
-                            var binding = new Binding($"[{col.Name}]");
-                            var column = new DataGridTextColumn { Header = col.Name, Binding = binding, MaxWidth = 250 };
-                            var cellStyle = new Style(typeof(TextBlock));
-                            cellStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-                            cellStyle.Setters.Add(new Setter(ToolTipProperty, new Binding($"[{col.Name}]")));
-                            column.ElementStyle = cellStyle;
-                            tableGrid.Columns.Add(column);
-                        }
-                    }
-
-                    var items = new List<Dictionary<string, string>>();
-                    int maxRows = Math.Min(rows.Count, 10);
-                    for (int i = 0; i < maxRows; i++)
-                    {
-                        var row = rows[i] as JObject;
-                        if (row == null) continue;
-                        var dict = new Dictionary<string, string>();
-                        foreach (var prop in row.Properties())
-                            dict[prop.Name] = prop.Value.ToString();
-                        items.Add(dict);
-                    }
-                    tableGrid.ItemsSource = items;
-                    container.Children.Add(tableGrid);
-
-                    if (rows.Count > 10)
-                    {
-                        container.Children.Add(new TextBlock
-                        {
-                            Text = $"Showing 10 of {rows.Count} rows",
-                            Foreground = Brushes.Gray,
-                            FontSize = 10,
-                            Margin = new Thickness(0, 2, 0, 0)
-                        });
-                    }
-                }
-                else
-                {
-                    var sb = new System.Text.StringBuilder();
-                    foreach (var prop in result.Properties())
-                    {
-                        if (prop.Name == "rows") continue;
-                        sb.AppendLine($"{prop.Name}: {Truncate(prop.Value.ToString(), 200)}");
-                    }
-                    container.Children.Add(new TextBlock
-                    {
-                        Text = sb.ToString(),
-                        FontFamily = new FontFamily("Consolas"),
-                        FontSize = 11,
-                        TextWrapping = TextWrapping.Wrap
-                    });
-                }
-            }
-            catch
-            {
-                container.Children.Add(new TextBlock
-                {
-                    Text = entry.ResultJson,
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 11,
-                    TextWrapping = TextWrapping.Wrap
-                });
-            }
+            Title = L.T("history.window.title", ("brand", BrandAssets.Wordmark));
+            _closeButton.Content = L.T("update.close");
         }
 
-        private bool IsRerunPossible(McpCallEntry? entry)
+        public void CloseForShutdown()
         {
-            if (entry == null || entry.IsHistorical || entry.ParamsTruncated)
-                return false;
-            // iLogic has no body-recovery journal; never replay its hash-only parameters.
-            if (entry.SourceBodyRedacted && entry.ToolName != SendCodeCommand)
-                return false;
-            // send_code bodies are redacted to {code_hash, code_length} unless
-            // CacheSendCodeBodies is on — fall back to the send-code journal.
-            if (entry.ToolName == SendCodeCommand && string.IsNullOrEmpty(entry.CodeSnippet))
-                return ResolveRedactedSendCodeBody(entry) != null;
-            return true;
-        }
-
-        /// <summary>Journal body for a redacted send_code entry, or null (cached per hash).</summary>
-        private string? ResolveRedactedSendCodeBody(McpCallEntry entry)
-        {
-            try
-            {
-                var hash = JObject.Parse(entry.ParamsJson ?? "{}")?.Value<string>("code_hash");
-                if (string.IsNullOrEmpty(hash)) return null;
-                _journalBodyCache ??= new Dictionary<string, string>(StringComparer.Ordinal);
-                if (_journalBodyCache.TryGetValue(hash!, out var cached))
-                    return cached;
-                var body = SendCodeJournal.TryFindCodeByHash(hash);
-                if (body != null)
-                    _journalBodyCache[hash!] = body;
-                return body;
-            }
-            catch { return null; }
-        }
-
-        private async void OnRerunClick(object sender, RoutedEventArgs e)
-        {
-            if (!IsRerunPossible(_selectedEntry)) return;
-
-            string? paramsOverride = null;
-            if (_selectedEntry!.ToolName == SendCodeCommand)
-            {
-                var redacted = string.IsNullOrEmpty(_selectedEntry.CodeSnippet);
-                if (redacted)
-                {
-                    var body = ResolveRedactedSendCodeBody(_selectedEntry);
-                    if (body == null) return; // IsRerunPossible already gated; defensive
-                    paramsOverride = new JObject { ["code"] = body }
-                        .ToString(Newtonsoft.Json.Formatting.None);
-                }
-                var prompt = redacted
-                    ? "Body recovered from the send-code journal is redacted (paths/secrets → placeholders) — it may behave differently than the original. Execute anyway?"
-                    : "This will execute C# code in Inventor. Continue?";
-                var confirm = MessageBox.Show(
-                    this,
-                    prompt,
-                    "Re-run Confirmation",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
-                if (confirm != MessageBoxResult.Yes) return;
-            }
-
-            _rerunButton.Content = "Running...";
-            _rerunButton.IsEnabled = false;
-
-            try
-            {
-                var toolName = _selectedEntry!.ToolName;
-                var paramsJson = paramsOverride ?? _selectedEntry.ParamsJson;
-                var originalIndex = _selectedEntry.Index;
-                var originalResultJson = _selectedEntry.ResultJson;
-
-                // Carry the actual body onto the re-run entry: with body caching on, the
-                // numbered code view and IsRerunPossible key off CodeSnippet — without it
-                // the fresh row looks redacted (params hold {code}, not {code_hash}).
-                string? rerunSnippet = null;
-                if (toolName == SendCodeCommand)
-                    try { rerunSnippet = JObject.Parse(paramsJson ?? "{}").Value<string>("code"); } catch { }
-
-                var sw = Stopwatch.StartNew();
-                var result = await _rerunAsync(toolName, paramsJson);
-                sw.Stop();
-
-                string? resultJson = null;
-                try { resultJson = result.Data != null ? Newtonsoft.Json.JsonConvert.SerializeObject(result.Data) : null; }
-                catch { }
-                string? sessionResult = resultJson != null && resultJson.Length > 10240
-                    ? resultJson.Substring(0, 10240) : resultJson;
-
-                _sessionLog.Add(new McpCallEntry
-                {
-                    ToolName = toolName,
-                    ParamsJson = paramsJson,
-                    Success = result.Ok,
-                    DurationMs = sw.ElapsedMilliseconds,
-                    ErrorMessage = result.Error?.Message,
-                    CodeSnippet = rerunSnippet,
-                    ResultJson = sessionResult,
-                    ToolDescription = DescriptionOf(toolName),
-                    IsReadOnly = _dispatcher.Commands.TryGetValue(toolName ?? "", out var cmd) ? cmd.IsReadOnly : (bool?)null,
-                    Summary = SummaryGenerator.Generate(toolName ?? "", paramsJson,
-                                                         sessionResult, result.Ok, result.Error?.Message),
-                    RerunOfIndex = originalIndex
-                });
-
-                // Show re-run result in output panel
-                _outputContainer.Children.Clear();
-                _outputContainer.Children.Add(new TextBlock
-                {
-                    Text = $"Re-run result ({DateTime.Now:HH:mm:ss})",
-                    FontWeight = FontWeights.Bold,
-                    FontSize = 11,
-                    Margin = new Thickness(0, 0, 0, 4)
-                });
-
-                // Diff hints for numeric fields
-                if (originalResultJson != null && sessionResult != null)
-                {
-                    try
-                    {
-                        var oldResult = JObject.Parse(originalResultJson);
-                        var newResult = JObject.Parse(sessionResult);
-                        foreach (var prop in newResult.Properties())
-                        {
-                            if (prop.Value.Type == JTokenType.Integer &&
-                                oldResult[prop.Name]?.Type == JTokenType.Integer)
-                            {
-                                var oldVal = oldResult[prop.Name]!.Value<long>();
-                                var newVal = prop.Value.Value<long>();
-                                if (oldVal != newVal)
-                                {
-                                    var delta = newVal - oldVal;
-                                    var sign = delta > 0 ? "+" : "";
-                                    _outputContainer.Children.Add(new TextBlock
-                                    {
-                                        Text = $"  {prop.Name}: {newVal} (was {oldVal} — {sign}{delta})",
-                                        Foreground = Brushes.DarkCyan,
-                                        FontFamily = new FontFamily("Consolas"),
-                                        FontSize = 11
-                                    });
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
-
-                var rerunEntry = new McpCallEntry
-                {
-                    Success = result.Ok,
-                    ResultJson = sessionResult,
-                    ErrorMessage = result.Error?.Message,
-                    ToolName = toolName
-                };
-                FormatOutput(rerunEntry, _outputContainer);
-
-                _footerText.Text = $"{sw.ElapsedMilliseconds}ms · {(result.Ok ? "OK" : "FAIL")} · re-run of #{originalIndex}";
-            }
-            catch (Exception ex)
-            {
-                _outputContainer.Children.Clear();
-                _outputContainer.Children.Add(new TextBlock
-                {
-                    Text = $"Re-run failed: {ex.Message}",
-                    Foreground = Brushes.Red,
-                    TextWrapping = TextWrapping.Wrap
-                });
-            }
-            finally
-            {
-                _rerunButton.Content = "▶ Re-run";
-                _rerunButton.IsEnabled = true;
-            }
-        }
-
-        private static string Truncate(string? text, int max)
-        {
-            if (string.IsNullOrEmpty(text) || text!.Length <= max) return text ?? "";
-            return text.Substring(0, max - 3) + "...";
-        }
-
-        private static Style CreateTrimStyle()
-        {
-            var style = new Style(typeof(TextBlock));
-            style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
-            return style;
+            _shutdown = true;
+            Close();
         }
 
         protected override void OnClosing(CancelEventArgs e)
         {
-            e.Cancel = true;
-            Hide();
+            if (!_shutdown)
+            {
+                e.Cancel = true;
+                Hide();
+            }
+            base.OnClosing(e);
         }
-    }
 
-    internal class BoolToStatusConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-            => value is bool b && b ? "✓" : "✗";
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            IsVisibleChanged -= OnVisibleChanged;
+            _vm.PropertyChanged -= OnViewModelChanged;
+            _activitiesView.Dispose();
+            BindingOperations.ClearAllBindings(_shellStatus);
+            DataContext = null;
+            _vm.Dispose();
+        }
 
-        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-            => throw new NotImplementedException();
+        private static SolidColorBrush FrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private sealed class ToneConverter : IValueConverter
+        {
+            public object Convert(object value, Type type, object parameter, CultureInfo culture)
+                => Equals(value, UiTone.Error) ? Brushes.Firebrick
+                    : Equals(value, UiTone.Review) ? FrozenBrush(0x9A, 0x34, 0x12)
+                    : Brushes.DimGray;
+            public object ConvertBack(object value, Type type, object parameter, CultureInfo culture)
+                => Binding.DoNothing;
+        }
+
+        private sealed class HistoryDialogs : IHistoryDialogs
+        {
+            private readonly Window _owner;
+            public HistoryDialogs(Window owner) { _owner = owner; }
+
+            public bool ConfirmNewSession() => MessageBox.Show(
+                _owner,
+                L.T("history.newSession.confirm"),
+                L.T("history.newSession.title"),
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question) == MessageBoxResult.OK;
+
+            public bool ConfirmRerun(bool redacted) => MessageBox.Show(
+                _owner,
+                L.T(redacted ? "security.send_code.rerunConfirmRedacted" : "security.send_code.rerunConfirm"),
+                L.T("security.send_code.rerunConfirmTitle"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
     }
 }
 #endif
