@@ -245,6 +245,7 @@ namespace Bimwright.Ipt.Shared.Localization
             ["history.run.outputSize"] = "Output size",
             ["history.run.tokens"] = "Est. tokens",
             ["history.run.tokensTooltip"] = "Approximate LLM token count (~4 UTF-8 bytes per token for JSON/code). When output spills to a file, only the inline summary enters the agent context.",
+            ["history.run.mode"] = "Mode",
             ["history.run.origin"] = "Origin",
             ["history.run.truncated"] = "truncated",
             ["history.run.spilled"] = "spilled to file",
@@ -293,6 +294,7 @@ namespace Bimwright.Ipt.Shared.Localization
             ["security.send_code.rerunConfirmTitle"] = "Re-run Confirmation",
             ["security.send_code.rerunConfirmRedacted"] = "Body recovered from the send-code journal is redacted (paths/secrets → placeholders) — it may behave differently than the original. Execute anyway?",
             ["security.send_code.rerunConfirm"] = "This will execute C# code in Inventor. Continue?",
+            ["script.history.freshInputs"] = "Inputs and module identity are not cached for replay. Run again through the MCP tool with fresh data and module selection.",
         };
 
         /// <summary>Formatting culture for dates in the Reports window (dwg-mcp's L.Culture; English only here).</summary>

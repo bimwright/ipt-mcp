@@ -174,6 +174,7 @@ namespace Bimwright.Ipt.Shared.Logging
                         OutputSpilled = outputSpilled,
                         // Never trust historical spill paths read back from disk logs.
                         SpillPath = null,
+                        Script = McpSessionLog.DetectScriptMetadata(tool, paramsJson, obj["_script"] as JObject),
                         Summary = SummaryGenerator.Generate(tool!, paramsJson, resultJson, success, error)
                     }
                 };

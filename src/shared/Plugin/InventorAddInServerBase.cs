@@ -106,6 +106,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _sessionLog = new McpSessionLog(_historyHost is { } hh ? hh.Post : (Action<Action>?)null);
         _sessionLog.EntryAdded += OnSessionEntryAdded;
         _sessionLog.Cleared += PostHistoryCount;
+        _sessionLog.Refreshed += PostHistoryCount;
 
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
@@ -903,6 +904,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         {
             _sessionLog.EntryAdded -= OnSessionEntryAdded;
             _sessionLog.Cleared -= PostHistoryCount;
+            _sessionLog.Refreshed -= PostHistoryCount;
         }
         _server = null;
         _connectionWatch = null;

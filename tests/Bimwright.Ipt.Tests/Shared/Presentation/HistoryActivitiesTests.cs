@@ -714,4 +714,193 @@ public sealed class HistoryActivitiesTests : IDisposable
         Assert.NotNull(ilogicOut.Entry.ErrorMessage);
         Assert.DoesNotContain("SecretProject", ilogicOut.Entry.ErrorMessage!);
     }
+
+    [Fact]
+    public void Input_inspector_normalizes_keys_strips_Json_suffix_and_emits_wire_names()
+    {
+        const string schema = @"{
+            ""type"": ""object"",
+            ""properties"": {
+                ""sketchName"": { ""type"": ""string"" },
+                ""paramsJson"": { ""type"": ""object"" },
+                ""filtersJson"": { ""type"": ""array"", ""items"": { ""type"": ""string"" } },
+                ""distance_mm"": { ""type"": ""number"" }
+            },
+            ""required"": [""sketchName"", ""distance_mm""]
+        }";
+        const string wire = @"{""sketch_name"":""Sketch1"",""params"":{""a"":1},""filters"":[""x""],""distance_mm"":12.5}";
+
+        var model = ActivityInputInspector.Inspect(schema, wire);
+        Assert.True(model.HasSchema);
+        Assert.False(model.ParseFailed);
+        Assert.Equal(4, model.PassedCount);
+        Assert.DoesNotContain(model.Parameters, p => p.IsExtra);
+        Assert.Equal(new[] { "sketch_name", "params", "filters", "distance_mm" },
+            model.Parameters.Select(p => p.Name).ToArray());
+    }
+
+    [Fact]
+    public async Task Send_code_with_compile_only_and_redaction_sets_script_blocks_rerun_and_shows_mode()
+    {
+        McpSessionLog.ConfigLoader = () => new IptPrivacyConfig(_ => null);
+        var log = new McpSessionLog();
+        var compileEntry = new McpCallEntry
+        {
+            ToolName = "send_code",
+            ParamsJson = "{\"code\":\"return 1;\",\"compile_only\":true}",
+            CodeSnippet = "return 1;",
+            Success = true,
+            DurationMs = 15,
+        };
+        log.Add(compileEntry);
+
+        Assert.True(compileEntry.SourceBodyRedacted);
+        Assert.NotNull(compileEntry.Script);
+        Assert.Equal("script", compileEntry.Script!.Value<string>("execution_kind"));
+        Assert.True(compileEntry.Script.Value<bool>("compile_only"));
+
+        var runSummary = ActivityRunSummary.Build(compileEntry);
+        var modeField = Assert.Single(runSummary.Fields, f => f.Label == "Mode");
+        Assert.Equal("script · compile_only", modeField.Value);
+
+        var runtime = new StubHistoryRuntime(log);
+        using var vm = new ActivityHistoryViewModel(runtime, new StubHistoryDialogs());
+        vm.SelectedEntry = compileEntry;
+        Assert.False(vm.CanRerun(compileEntry));
+
+        // Defensive refusal in Rerun() even if Script was not populated on a compile_only payload.
+        var unflaggedCompile = new McpCallEntry
+        {
+            Index = 9,
+            ToolName = "send_code",
+            ParamsJson = "{\"code\":\"return 1;\",\"compile_only\":true}",
+            CodeSnippet = "return 1;",
+            Success = true
+        };
+        vm.SelectedEntry = unflaggedCompile;
+        await vm.RerunCommand.ExecuteAsync();
+        Assert.Equal(0, runtime.RerunInvocations);
+
+        // Non-default modifiers (data, modules, silent, raw_numbers, result_contract) mark Script; plain defaults do not.
+        foreach (var modifierJson in new[]
+        {
+            "{\"code\":\"return 1;\",\"data\":{\"x\":1}}",
+            "{\"code\":\"return 1;\",\"data_json\":\"{\\\"x\\\":1}\"}",
+            "{\"code\":\"return 1;\",\"modules\":[\"geo\"]}",
+            "{\"code\":\"return 1;\",\"resolved_modules\":[{\"name\":\"geo\"}]}",
+            "{\"code\":\"return 1;\",\"silent\":true}",
+            "{\"code\":\"return 1;\",\"raw_numbers\":true}",
+            "{\"code\":\"return 1;\",\"result_contract\":\"task_v1\"}"
+        })
+        {
+            var e = new McpCallEntry { ToolName = "send_code", ParamsJson = modifierJson, CodeSnippet = "return 1;" };
+            log.Add(e);
+            Assert.NotNull(e.Script);
+            Assert.False(e.Script!.Value<bool>("compile_only"));
+            Assert.False(vm.CanRerun(e));
+        }
+
+        var plain = new McpCallEntry
+        {
+            ToolName = "send_code",
+            ParamsJson = "{\"code\":\"return 1;\",\"modules\":[],\"silent\":false,\"raw_numbers\":false,\"result_contract\":\"legacy\"}",
+            CodeSnippet = "return 1;"
+        };
+        log.Add(plain);
+        Assert.Null(plain.Script);
+
+        // SessionLogHistoryLoader also flags historical send_code entries with compile_only params.
+        var histDir = Path.Combine(_tempRoot, "hist-script");
+        Directory.CreateDirectory(histDir);
+        File.WriteAllText(Path.Combine(histDir, "mcp-calls.jsonl"),
+            JsonConvert.SerializeObject(new
+            {
+                timestamp = DateTime.UtcNow.ToString("o"),
+                session_id = "20261216-100000-abcd",
+                call_id = "c-script-1",
+                tool = "send_code",
+                success = true,
+                duration_ms = 12,
+                @params = new { compile_only = true, code_hash = "h", code_length = 9 }
+            }, Formatting.None) + "\n");
+        var loaded = SessionLogHistoryLoader.LoadPastSessions(histDir, "other", 0);
+        var histEntry = Assert.Single(loaded);
+        Assert.NotNull(histEntry.Script);
+        Assert.True(histEntry.Script!.Value<bool>("compile_only"));
+    }
+
+    [Fact]
+    public void McpSessionLog_RefreshHistory_fires_Refreshed_and_batch_child_footer_omits_0ms()
+    {
+        var log = new McpSessionLog();
+        var refreshedCount = 0;
+        log.Refreshed += () => refreshedCount++;
+        log.RefreshHistory(new[]
+        {
+            new McpCallEntry { CallId = "h1", IsHistorical = true, ToolName = "list_bodies", Timestamp = DateTime.Now }
+        });
+        Assert.Equal(1, refreshedCount);
+
+        var parent = new McpCallEntry { Index = 1, ToolName = "batch_execute" };
+        var runtime = new StubHistoryRuntime(log);
+        using var vm = new ActivityHistoryViewModel(runtime, new StubHistoryDialogs());
+
+        var childOk = new McpCallEntry { BatchParent = parent, BatchChildIndex = 1, ToolName = "list_bodies", Success = true, DurationMs = 0 };
+        vm.SelectedEntry = childOk;
+        Assert.DoesNotContain("0ms", vm.StatusText);
+        Assert.Equal("OK · ↳", vm.StatusText);
+
+        var childFail = new McpCallEntry { BatchParent = parent, BatchChildIndex = 2, ToolName = "extrude", Success = false, DurationMs = 0 };
+        vm.SelectedEntry = childFail;
+        Assert.DoesNotContain("0ms", vm.StatusText);
+        Assert.Equal("FAIL · ↳", vm.StatusText);
+
+        var childSkipped = new McpCallEntry { BatchParent = parent, BatchChildIndex = 3, ToolName = "extrude", BatchSkipped = true, DurationMs = 0 };
+        vm.SelectedEntry = childSkipped;
+        Assert.DoesNotContain("0ms", vm.StatusText);
+        Assert.Equal("– Skipped · ↳", vm.StatusText);
+
+        var childUnknown = new McpCallEntry { BatchParent = parent, BatchChildIndex = 4, ToolName = "extrude", BatchOutcomeUnknown = true, DurationMs = 0 };
+        vm.SelectedEntry = childUnknown;
+        Assert.DoesNotContain("0ms", vm.StatusText);
+        Assert.Equal("? Unknown · ↳", vm.StatusText);
+    }
+
+    private sealed class StubHistoryDialogs : IHistoryDialogs
+    {
+        public bool ConfirmNewSession() => true;
+        public bool ConfirmRerun(bool redacted) => true;
+    }
+
+    private sealed class StubHistoryRuntime : IHistoryRuntime
+    {
+        private readonly McpSessionLog _log;
+        public int RerunInvocations { get; private set; }
+        public StubHistoryRuntime(McpSessionLog log) => _log = log;
+        public System.Collections.ObjectModel.ObservableCollection<McpCallEntry> Entries => _log.Entries;
+        public event EventHandler? LanguageChanged { add { } remove { } }
+        public int LanguageVersion => 1;
+        public void Activate() { }
+        public void Deactivate() { }
+        public int LoadPastSessions() => 0;
+        public void ClearSession() => _log.Clear();
+        public void RefreshSummaries() { }
+        public string? Description(string? toolName) => toolName;
+        public string? ServerDescription(string? toolName) => toolName;
+        public string? ParametersSchema(string? toolName) => null;
+        public bool? IsReadOnly(string? toolName) => null;
+        public string? FindCode(string hash) => "return 1;";
+        public void OpenLogs() { }
+        public Task<HistoryRerunOutput> Rerun(HistoryRerunRequest request)
+        {
+            RerunInvocations++;
+            return Task.FromResult(new HistoryRerunOutput
+            {
+                OriginalIndex = request.OriginalIndex,
+                Entry = new McpCallEntry { ToolName = request.ToolName, Success = true },
+                CompletedAt = DateTime.Now
+            });
+        }
+        public void Dispose() { }
+    }
 }

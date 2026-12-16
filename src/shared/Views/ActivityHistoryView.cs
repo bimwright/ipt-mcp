@@ -918,6 +918,11 @@ namespace Bimwright.Ipt.Shared.Views
                 _warningLabel.Foreground = Brushes.Gray;
                 _warningLabel.Visibility = Visibility.Visible;
             }
+            else if (entry.Script != null)
+            {
+                _warningLabel.Text = SoftWrap(L.T("script.history.freshInputs"));
+                _warningLabel.Visibility = Visibility.Visible;
+            }
             else if (entry.SourceBodyRedacted && !isSendCode)
             {
                 _warningLabel.Text = SoftWrap(L.T("security.send_code.source_redacted_no_rerun"));

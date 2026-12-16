@@ -21,6 +21,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
         private readonly IHistoryDialogs _dialogs;
         private readonly Dictionary<string, string> _journalBodies = new Dictionary<string, string>(StringComparer.Ordinal);
         private McpCallEntry _selectedEntry;
+        private McpCallEntry _rerunEntry;
         private string _search = "", _filter = "all", _kind = "all";
         private string _rerunErrorMessage;
         private bool _showServerDescription;
@@ -124,7 +125,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
 
         public bool CanRerun(McpCallEntry entry)
         {
-            if (entry == null || entry.IsHistorical || entry.IsBatchChild || entry.ParamsTruncated)
+            if (entry == null || entry.IsHistorical || entry.IsBatchChild || entry.ParamsTruncated || entry.Script != null)
                 return false;
             // iLogic (ilogic_run_snippet, ilogic_upsert_rule) has no body-recovery journal; never replay hash-only params.
             if (entry.SourceBodyRedacted && !string.Equals(entry.ToolName, SendCodeCommand, StringComparison.OrdinalIgnoreCase))
@@ -160,6 +161,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
         {
             if (!_dialogs.ConfirmNewSession()) return;
             _sessionGeneration++;
+            _rerunEntry = null;
             _runtime.ClearSession();
             SelectedEntry = null;
             RerunOutput = null;
@@ -173,6 +175,9 @@ namespace Bimwright.Ipt.Shared.Presentation.History
         {
             _rerunGeneration = _sessionGeneration;
             var entry = SelectedEntry;
+            if (entry == null || entry.Script != null || HasCompileOnlyParam(entry.ParamsJson))
+                return;
+            _rerunEntry = entry;
             var request = new HistoryRerunRequest
             {
                 ToolName = entry.ToolName,
@@ -186,13 +191,18 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                 if (redacted)
                 {
                     var body = ResolveCode(entry);
-                    if (body == null) return;
+                    if (body == null) { _rerunEntry = null; return; }
                     request.ParamsJson = JsonConvert.SerializeObject(new JObject { ["code"] = body }, Formatting.None);
                 }
-                if (!_dialogs.ConfirmRerun(redacted)) return;
+                if (!_dialogs.ConfirmRerun(redacted)) { _rerunEntry = null; return; }
             }
             var output = await _runtime.Rerun(request);
-            if (_disposed || _rerunGeneration != _sessionGeneration) return;
+            if (_disposed || _rerunGeneration != _sessionGeneration || !ReferenceEquals(SelectedEntry, _rerunEntry))
+            {
+                _rerunEntry = null;
+                return;
+            }
+            _rerunEntry = null;
             RerunOutput = output;
             RerunError = null;
             _rerunErrorMessage = null;
@@ -204,12 +214,28 @@ namespace Bimwright.Ipt.Shared.Presentation.History
 
         private void OnRerunError(Exception error)
         {
-            if (_disposed || _rerunGeneration != _sessionGeneration) return;
+            if (_disposed || _rerunGeneration != _sessionGeneration || !ReferenceEquals(SelectedEntry, _rerunEntry))
+            {
+                _rerunEntry = null;
+                return;
+            }
+            _rerunEntry = null;
             RerunOutput = null;
             _rerunErrorMessage = McpResponsePrivacy.RedactErrorForResponse(error?.Message) ?? L.T("history.output.unknownError");
             RerunError = L.T("history.rerun.failed", ("message", _rerunErrorMessage));
             OnPropertyChanged(nameof(RerunError));
             SetStatus(RerunError, UiTone.Error);
+        }
+
+        private static bool HasCompileOnlyParam(string paramsJson)
+        {
+            if (string.IsNullOrWhiteSpace(paramsJson)) return false;
+            try
+            {
+                var obj = JObject.Parse(paramsJson);
+                return obj["compile_only"] is JValue v && v.Type == JTokenType.Boolean && (bool)v.Value;
+            }
+            catch { return false; }
         }
 
         private void OnRunningChanged(object sender, PropertyChangedEventArgs e)
@@ -240,9 +266,16 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             if (entry == null) { SetStatus(""); return; }
             var rerun = entry.RerunOfIndex.HasValue ? L.T("history.footer.rerunOf", ("index", entry.RerunOfIndex.Value)) : "";
             var session = entry.IsHistorical ? L.T("history.footer.session", ("tag", entry.SessionTag)) : "";
-            SetStatus(
-                $"{entry.DurationMs}ms · {(entry.Success ? L.T("history.footer.ok") : L.T("history.footer.fail"))} · {entry.TimeLabel}{rerun}{session}",
-                entry.Success ? UiTone.Neutral : UiTone.Error);
+            var outcome = entry.BatchOutcomeUnknown
+                ? "? " + L.T("history.batch.outcomeUnknown")
+                : entry.BatchSkipped
+                    ? "– " + L.T("history.batch.skipped")
+                    : entry.Success ? L.T("history.footer.ok") : L.T("history.footer.fail");
+            var prefix = entry.IsBatchChild ? string.Empty : $"{entry.DurationMs}ms · ";
+            var tone = entry.BatchOutcomeUnknown || entry.BatchSkipped
+                ? UiTone.Review
+                : entry.Success ? UiTone.Neutral : UiTone.Error;
+            SetStatus($"{prefix}{outcome} · {entry.TimeLabel}{rerun}{session}", tone);
         }
 
         public override void Dispose()

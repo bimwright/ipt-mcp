@@ -146,12 +146,16 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             }
 
             var passedMap = new Dictionary<string, JProperty>(StringComparer.Ordinal);
+            var passedNormalizedMap = new Dictionary<string, JProperty>(StringComparer.OrdinalIgnoreCase);
             var passedOrder = new List<JProperty>();
             if (passedObj != null)
             {
                 foreach (var prop in passedObj.Properties())
                 {
                     passedMap[prop.Name] = prop;
+                    var norm = NormalizeKey(prop.Name);
+                    if (!passedNormalizedMap.ContainsKey(norm))
+                        passedNormalizedMap[norm] = prop;
                     passedOrder.Add(prop);
                 }
             }
@@ -173,13 +177,38 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                     var defaultDisplay = hasDefault ? FormatValueCompact(defaultToken) : null;
                     var description = ReadString(sp.Schema, "description");
 
-                    if (passedMap.TryGetValue(sp.Name, out var passedProp))
+                    JProperty passedProp;
+                    if (!passedMap.TryGetValue(sp.Name, out passedProp) || matchedKeys.Contains(passedProp.Name))
                     {
-                        matchedKeys.Add(sp.Name);
+                        passedProp = null;
+                        var norm = NormalizeKey(sp.Name);
+                        if (passedNormalizedMap.TryGetValue(norm, out var candidate) && !matchedKeys.Contains(candidate.Name))
+                        {
+                            passedProp = candidate;
+                        }
+                        else if (sp.Name.EndsWith("Json", StringComparison.OrdinalIgnoreCase) && sp.Name.Length > 4)
+                        {
+                            var stripped = sp.Name.Substring(0, sp.Name.Length - 4);
+                            if (passedMap.TryGetValue(stripped, out var exactStripped) && !matchedKeys.Contains(exactStripped.Name))
+                            {
+                                passedProp = exactStripped;
+                            }
+                            else
+                            {
+                                var normStripped = NormalizeKey(stripped);
+                                if (passedNormalizedMap.TryGetValue(normStripped, out var normCandidate) && !matchedKeys.Contains(normCandidate.Name))
+                                    passedProp = normCandidate;
+                            }
+                        }
+                    }
+
+                    if (passedProp != null)
+                    {
+                        matchedKeys.Add(passedProp.Name);
                         var formatted = FormatPassedValue(passedProp.Value, out var multiline);
                         var isString = passedProp.Value != null && passedProp.Value.Type == JTokenType.String;
                         passedRows.Add(new ActivityInputParameter(
-                            sp.Name, typeDisplay, isRequired, isExtra: false,
+                            passedProp.Name, typeDisplay, isRequired, isExtra: false,
                             hasDefault, defaultDisplay, description,
                             ActivityInputValueState.Passed, formatted, multiline, isString));
                     }
@@ -226,6 +255,9 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                 rawParamsFallback: paramsTruncated ? paramsJson : null,
                 parameters: combined);
         }
+
+        private static string NormalizeKey(string name)
+            => (name ?? string.Empty).Replace("_", string.Empty).Replace("-", string.Empty);
 
         private static IReadOnlyList<ActivityInputParameter> BuildSchemaOnlyRows(
             List<(string Name, JObject Schema)> schemaProps,

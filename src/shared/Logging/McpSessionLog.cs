@@ -65,6 +65,8 @@ namespace Bimwright.Ipt.Shared.Logging
         public bool IsBatchChild => BatchParent != null;
         /// <summary>Sort tie-breaker keeping expanded batch children immediately after their parent in order.</summary>
         public int BatchChildOrder => BatchParent != null ? BatchChildIndex : 0;
+        /// <summary>Structured script telemetry (execution_kind, compile_only) when send_code ran with non-default modifiers.</summary>
+        public JObject? Script { get; set; }
         /// <summary>Grid label: historical rows get a date prefix; batch children show a subtle nesting marker.</summary>
         public string TimeLabel => IsBatchChild
             ? "↳"
@@ -101,6 +103,8 @@ namespace Bimwright.Ipt.Shared.Logging
         public event Action<McpCallEntry>? EntryAdded;
         /// <summary>Fires after Clear — the ribbon count depends on it (no live rows left).</summary>
         public event Action? Cleared;
+        /// <summary>Fires after RefreshHistory — the ribbon count depends on it when Load Latest reconciles live rows.</summary>
+        public event Action? Refreshed;
 
         public void Add(McpCallEntry entry)
         {
@@ -146,6 +150,7 @@ namespace Bimwright.Ipt.Shared.Logging
                 foreach (var entry in latest)
                     if (!Entries.Contains(entry)) Entries.Add(entry);
                 _liveCount = Entries.Count(e => !e.IsHistorical);
+                Refreshed?.Invoke();
             });
         }
 
@@ -183,6 +188,8 @@ namespace Bimwright.Ipt.Shared.Logging
         {
             if (entry == null)
                 return;
+
+            entry.Script = DetectScriptMetadata(entry.ToolName, entry.ParamsJson, entry.Script);
 
             var sourceField = CallLogPrivacy.SourceField(entry.ToolName);
             entry.ErrorMessage = McpResponsePrivacy.RedactErrorForResponse(entry.ErrorMessage);
@@ -263,6 +270,65 @@ namespace Bimwright.Ipt.Shared.Logging
             {
                 return paramsJson;
             }
+        }
+
+        internal static JObject? DetectScriptMetadata(string? toolName, string? paramsJson, JObject? existingScript = null)
+        {
+            var isSendCode = string.Equals(toolName, "send_code", StringComparison.OrdinalIgnoreCase);
+            var compileOnly = existingScript != null && existingScript.Value<bool?>("compile_only") == true;
+            var hasModifiers = existingScript != null;
+
+            if (isSendCode && !string.IsNullOrWhiteSpace(paramsJson))
+            {
+                try
+                {
+                    if (JToken.Parse(paramsJson!) is JObject obj)
+                    {
+                        if (obj["compile_only"] is JValue co && co.Type == JTokenType.Boolean && (bool)co.Value!)
+                        {
+                            compileOnly = true;
+                            hasModifiers = true;
+                        }
+                        if (IsNonEmptyToken(obj["data"]) || IsNonEmptyToken(obj["data_json"])
+                            || IsNonEmptyArrayOrValue(obj["modules"]) || IsNonEmptyArrayOrValue(obj["resolved_modules"])
+                            || (obj["silent"] is JValue sv && sv.Type == JTokenType.Boolean && (bool)sv.Value!)
+                            || (obj["raw_numbers"] is JValue rv && rv.Type == JTokenType.Boolean && (bool)rv.Value!)
+                            || (obj["result_contract"] is JValue rcv && rcv.Type == JTokenType.String
+                                && !string.IsNullOrWhiteSpace(rcv.Value<string>())
+                                && !string.Equals(rcv.Value<string>(), "legacy", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            hasModifiers = true;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (!hasModifiers)
+                return null;
+
+            return new JObject
+            {
+                ["execution_kind"] = "script",
+                ["compile_only"] = compileOnly
+            };
+        }
+
+        private static bool IsNonEmptyToken(JToken? token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return false;
+            if (token.Type == JTokenType.String) return !string.IsNullOrWhiteSpace(token.Value<string>());
+            if (token is JArray arr) return arr.Count > 0;
+            if (token is JObject obj) return obj.Count > 0;
+            return true;
+        }
+
+        private static bool IsNonEmptyArrayOrValue(JToken? token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return false;
+            if (token is JArray arr) return arr.Count > 0;
+            if (token.Type == JTokenType.String) return !string.IsNullOrWhiteSpace(token.Value<string>());
+            return true;
         }
     }
 }

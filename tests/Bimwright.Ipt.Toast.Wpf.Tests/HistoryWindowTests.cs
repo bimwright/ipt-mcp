@@ -446,6 +446,137 @@ public sealed class HistoryWindowTests : IDisposable
             }
         });
 
+    [Fact]
+    public void HistoryWindow_blocks_compile_only_send_code_rerun_and_isolates_inflight_rerun_per_row()
+        => Sta.Run(() =>
+        {
+            using var bindings = new WpfBindingErrors();
+            McpSessionLog.ConfigLoader = () => new IptPrivacyConfig(_ => null);
+            try
+            {
+                var log = new McpSessionLog();
+                var compileEntry = new McpCallEntry
+                {
+                    ToolName = "send_code",
+                    ToolDescription = "Execute C# in Inventor.",
+                    ParamsJson = "{\"code\":\"return 1;\",\"compile_only\":true}",
+                    CodeSnippet = "return 1;",
+                    ResultJson = "{\"ok\":true}",
+                    Success = true,
+                    DurationMs = 15,
+                    Timestamp = DateTime.Now.AddSeconds(-20)
+                };
+                log.Add(compileEntry);
+
+                var rowA = new McpCallEntry
+                {
+                    Index = 2,
+                    ToolName = "extrude",
+                    ToolDescription = "Extrude sketch.",
+                    IsReadOnly = false,
+                    ParamsJson = "{\"profile\":\"Sketch1\",\"distance_mm\":10}",
+                    ResultJson = "{\"feature\":\"Extrusion1\"}",
+                    Success = true,
+                    DurationMs = 100,
+                    Timestamp = DateTime.Now.AddSeconds(-10)
+                };
+                var rowB = new McpCallEntry
+                {
+                    Index = 3,
+                    ToolName = "list_parameters",
+                    ToolDescription = "List document parameters.",
+                    IsReadOnly = true,
+                    ParamsJson = "{}",
+                    ResultJson = "{\"count\":0}",
+                    Success = true,
+                    DurationMs = 12,
+                    Timestamp = DateTime.Now
+                };
+
+                var runtime = new FakeHistoryRuntime();
+                runtime.Entries.Add(compileEntry);
+                runtime.Entries.Add(rowA);
+                runtime.Entries.Add(rowB);
+
+                var window = new HistoryWindow(runtime, new FakeHistoryDialogs());
+                try
+                {
+                    window.Show();
+                    Pump();
+
+                    var vm = (ActivityHistoryViewModel)window.DataContext;
+                    var view = Field<ActivityHistoryView>(window, "_activitiesView");
+                    var grid = Field<DataGrid>(view, "_grid");
+                    var rerunButton = Field<Button>(view, "_rerunButton");
+                    var warningLabel = Field<TextBlock>(view, "_warningLabel");
+                    var runGrid = Field<Grid>(view, "_runGrid");
+                    var outContainer = Field<StackPanel>(view, "_outputContainer");
+                    var outCardSec = Field<object>(view, "_outputCardSection");
+                    var runCardSec = Field<object>(view, "_runCardSection");
+
+                    // 1. Redacted compile_only send_code sets Script, blocks rerun, shows freshInputs warning and Mode in RUN.
+                    grid.SelectedItem = compileEntry;
+                    Pump();
+                    Assert.NotNull(compileEntry.Script);
+                    Assert.False(vm.CanRerun(compileEntry));
+                    Assert.False(rerunButton.IsEnabled);
+                    Assert.Equal(Visibility.Visible, warningLabel.Visibility);
+                    Assert.Equal(L.T("script.history.freshInputs"), warningLabel.Text.Replace("\u200B", ""));
+                    var runText = CollectText(runGrid);
+                    Assert.Contains(L.T("history.run.mode"), runText);
+                    Assert.Contains("script · compile_only", runText);
+
+                    // 2. Selecting row B while row A's rerun is in flight does NOT write row A's RerunOutput onto row B.
+                    grid.SelectedItem = rowA;
+                    Pump();
+                    runtime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+                    var inflightOk = vm.RerunCommand.ExecuteAsync();
+                    grid.SelectedItem = rowB;
+                    Pump();
+                    runtime.Complete();
+                    PumpUntil(inflightOk);
+
+                    Assert.Null(vm.RerunOutput);
+                    Assert.Null(vm.RerunError);
+                    Assert.False(Field<bool>(view, "_detailShowsRerun"));
+                    var headerPrefix = L.T("history.rerun.resultHeader", ("time", "__TIME__"))
+                        .Split(new[] { "__TIME__" }, StringSplitOptions.None)[0];
+                    Assert.DoesNotContain(headerPrefix, CollectText(outContainer));
+                    Assert.Contains("12ms", vm.StatusText);
+
+                    // 3. Selecting row B while row A's rerun faults does NOT write row A's RerunError onto row B.
+                    grid.SelectedItem = rowA;
+                    Pump();
+                    runtime.Next = new TaskCompletionSource<HistoryRerunOutput>();
+                    var inflightErr = vm.RerunCommand.ExecuteAsync();
+                    grid.SelectedItem = rowB;
+                    Pump();
+                    runtime.Next.SetException(new InvalidOperationException("row A boom"));
+                    PumpUntil(inflightErr);
+
+                    Assert.Null(vm.RerunOutput);
+                    Assert.Null(vm.RerunError);
+                    Assert.DoesNotContain("row A boom", CollectText(outContainer));
+                    var outMeta = ((TextBlock)outCardSec.GetType().GetField("Meta")!.GetValue(outCardSec)!).Text;
+                    Assert.NotEqual(L.T("history.footer.fail"), outMeta);
+                    var runAccent = (SolidColorBrush)((Border)runCardSec.GetType().GetField("AccentBar")!.GetValue(runCardSec)!).BorderBrush;
+                    Assert.NotEqual(Color.FromRgb(0xC5, 0x30, 0x30), runAccent.Color);
+                    Assert.Contains("12ms", vm.StatusText);
+                }
+                finally
+                {
+                    window.CloseForShutdown();
+                    Pump();
+                }
+            }
+            finally
+            {
+                McpSessionLog.ConfigLoader = IptPrivacyConfig.Load;
+            }
+
+            bindings.AssertClean();
+        });
+
     private static T Field<T>(object value, string name) =>
         (T)value.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(value)!;
 

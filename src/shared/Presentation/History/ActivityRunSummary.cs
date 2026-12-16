@@ -127,6 +127,18 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             }
             fields.Add(new ActivityRunField(L.T("history.run.outputSize"), outputText, outputTone));
 
+            if (entry.Script != null)
+            {
+                var modeParts = new List<string>();
+                var execKind = entry.Script.Value<string>("execution_kind");
+                if (!string.IsNullOrWhiteSpace(execKind)) modeParts.Add(execKind);
+                if (entry.Script.Value<bool?>("compile_only") == true) modeParts.Add("compile_only");
+                var mode = entry.Script.Value<string>("mode");
+                if (!string.IsNullOrWhiteSpace(mode) && !modeParts.Contains(mode)) modeParts.Add(mode);
+                if (modeParts.Count > 0)
+                    fields.Add(new ActivityRunField(L.T("history.run.mode"), string.Join(" · ", modeParts)));
+            }
+
             var originParts = new List<string>();
             if (entry.RerunOfIndex.HasValue)
                 originParts.Add(L.T("history.footer.rerunOf", ("index", entry.RerunOfIndex.Value)).TrimStart(' ', '·'));

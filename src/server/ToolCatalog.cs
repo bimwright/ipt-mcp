@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using System.Threading;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Server.Tools;
@@ -27,6 +28,38 @@ internal static class ToolCatalog
         {
             ["sheet_fabrication_flat_pattern"] = "flat_pattern",
             ["sheet_fabrication_set_thickness"] = "set_sheet_fabrication_thickness",
+        };
+
+    // Wire parameter names that differ from the MCP C# parameter name beyond case/underscore/-Json normalization.
+    private static readonly IReadOnlyDictionary<(string Command, string Param), string> WireParamAliases =
+        new Dictionary<(string, string), string>
+        {
+            [("extrude", "distance")] = "distance_mm",
+            [("revolve", "angle")] = "angle_deg",
+            [("fillet", "radius")] = "radius_mm",
+            [("chamfer", "distance")] = "distance_mm",
+            [("create_work_plane", "offset")] = "offset_mm",
+            [("add_sketch_dimension", "value")] = "value_mm",
+            [("send_code", "data")] = "data_json",
+        };
+
+    // Flattened DTO parameters: (wireCommand, mcpParamName) -> (wirePrefix, parentRequired).
+    private static readonly IReadOnlyDictionary<(string Command, string Param), (string Prefix, bool EnforcePropertyRequired)> FlattenedDtoParams =
+        new Dictionary<(string, string), (string, bool)>
+        {
+            [("hole", "tapped")] = ("tapped_", false),
+            [("add_constraint", "a")] = ("a_", true),
+            [("add_constraint", "b")] = ("b_", true),
+            [("measure_min_distance", "a")] = ("a_", false),
+            [("measure_min_distance", "b")] = ("b_", false),
+        };
+
+    // Server-synthesized wire keys added before dispatching to the plugin.
+    private static readonly IReadOnlyDictionary<string, (string Name, string Type, string Description)[]> ServerWireProperties =
+        new Dictionary<string, (string, string, string)[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["report_task_result"] = new[] { ("report_id", "string", "Generated report id saved on the server.") },
+            ["run_baked_tool"] = new[] { ("tool_record", "object", "Baked tool definition resolved on the server.") },
         };
 
     // MCP tools handled solely in the server process (never dispatched as add-in wire commands).
@@ -99,7 +132,7 @@ internal static class ToolCatalog
                     Toolset = type.GetCustomAttribute<ToolsetAttribute>()?.Name ?? "",
                     Description = description,
                     FullDescriptionEn = fullDescription,
-                    ParametersSchema = BuildParametersSchema(method, nullability),
+                    ParametersSchema = BuildParametersSchema(method, nullability, name),
                     ReadOnly = attr.ReadOnly,
                     Destructive = attr.Destructive,
                     Idempotent = attr.Idempotent,
@@ -139,7 +172,7 @@ internal static class ToolCatalog
         return normalized;
     }
 
-    private static string BuildParametersSchema(MethodInfo method, NullabilityInfoContext nullability)
+    private static string BuildParametersSchema(MethodInfo method, NullabilityInfoContext nullability, string commandName)
     {
         var properties = new JObject();
         var required = new JArray();
@@ -154,6 +187,16 @@ internal static class ToolCatalog
 
             var paramName = param.Name ?? string.Empty;
             if (string.IsNullOrEmpty(paramName)) continue;
+
+            if (FlattenedDtoParams.TryGetValue((commandName, paramName), out var dtoSpec))
+            {
+                ExpandFlattenedDtoProperties(paramType, dtoSpec.Prefix, dtoSpec.EnforcePropertyRequired, nullability, properties, required);
+                continue;
+            }
+
+            var wireName = WireParamAliases.TryGetValue((commandName, paramName), out var aliased)
+                ? aliased
+                : paramName;
 
             var propSchema = BuildParameterPropertySchema(paramType);
             var desc = param.GetCustomAttribute<DescriptionAttribute>()?.Description;
@@ -171,9 +214,22 @@ internal static class ToolCatalog
             var isNullableValue = Nullable.GetUnderlyingType(paramType) != null;
             var isNullableRef = !paramType.IsValueType && nullability.Create(param).ReadState == NullabilityState.Nullable;
             if (!param.HasDefaultValue && !param.IsOptional && !isNullableValue && !isNullableRef)
-                required.Add(paramName);
+                required.Add(wireName);
 
-            properties[paramName] = propSchema;
+            properties[wireName] = propSchema;
+        }
+
+        if (ServerWireProperties.TryGetValue(commandName, out var extraProps))
+        {
+            foreach (var extra in extraProps)
+            {
+                if (properties[extra.Name] != null) continue;
+                properties[extra.Name] = new JObject
+                {
+                    ["type"] = extra.Type,
+                    ["description"] = extra.Description,
+                };
+            }
         }
 
         var root = new JObject
@@ -184,6 +240,36 @@ internal static class ToolCatalog
         if (required.Count > 0)
             root["required"] = required;
         return root.ToString(Formatting.None);
+    }
+
+    private static void ExpandFlattenedDtoProperties(
+        Type paramType,
+        string prefix,
+        bool enforcePropertyRequired,
+        NullabilityInfoContext nullability,
+        JObject properties,
+        JArray required)
+    {
+        var dtoType = Nullable.GetUnderlyingType(paramType) ?? paramType;
+        foreach (var prop in dtoType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var jsonName = prop.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? prop.Name;
+            var wireName = prefix + jsonName;
+            var propSchema = BuildParameterPropertySchema(prop.PropertyType);
+            var desc = prop.GetCustomAttribute<DescriptionAttribute>()?.Description;
+            if (!string.IsNullOrWhiteSpace(desc))
+                propSchema["description"] = desc;
+
+            if (enforcePropertyRequired)
+            {
+                var isNullableValue = Nullable.GetUnderlyingType(prop.PropertyType) != null;
+                var isNullableRef = !prop.PropertyType.IsValueType && nullability.Create(prop).ReadState == NullabilityState.Nullable;
+                if (!isNullableValue && !isNullableRef)
+                    required.Add(wireName);
+            }
+
+            properties[wireName] = propSchema;
+        }
     }
 
     private static JObject BuildParameterPropertySchema(Type paramType)
