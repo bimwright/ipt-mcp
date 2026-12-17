@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.0] - 2026-12-15
+## [2.6.0] - 2026-12-17
 
 First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.
 
@@ -29,6 +29,12 @@ Catalog counts: **154** tools by default (`--toolsets all`), **148** with `--dis
 ### Report sharing
 
 - The Reports window can **Share** a report as a `.bwreport` file (sender, optional note) and **Import** such files, by button or drag and drop: up to 20 files at a time, 2 MiB each. Shared files keep only the agent-written body (omitting the adapter-appended `Recorded writes` section and raw `calls[]`), derive normalized document match names without local directories/tokens, set `source` and `changes` to `null` and `links` to `[]`, and mask structured credentials (`SecretMasker.MaskStructured`) in summary, body, sender and note. A file from another bimwright product, a newer format, or one that fails the report limits is refused and changes nothing. Imported reports live under `reports\imported\` (at most 200), show `Shared` / `From` chips and the plain-text sender note, match the active model by normalized filename for the **Open document** filter, and are never read by `inventor_get_report_history` or deleted by server `Prune()`. Inventor reports do not carry element deep links in v1, so no rebind skill is added. See [docs/host-ui.md](docs/host-ui.md).
+
+### History: Activities tab
+
+- Redesign the History **Activities** tab ([#45](https://github.com/bimwright/ipt-mcp/pull/45)), as in rvt-mcp: commands are grouped into bursts, `inventor_batch_execute` rows expand into their sub-commands, and each call shows WHAT (the tool's full description), INPUT (highlighted C# for `inventor_send_code`, typed parameters, baked-tool and batch views), RUN (status, duration, estimated tokens, input and output sizes) and OUTPUT (highlighted JSON, a Table view for row arrays, the local spill receipt and Re-run differences).
+- History opens only spill files inside the local spill folder (no UNC, relative, out-of-root or reparse paths).
+- A Re-run that fails no longer leaves the earlier result on screen, the failure stays shown when you switch tabs or language, and switching rows while a Re-run is running no longer shows its result on the wrong row.
 
 ### Installer (BW-INSTALL-001)
 
