@@ -72,7 +72,7 @@ internal sealed class ToastNotifier : IDisposable
         });
     }
 
-    /// <summary>Glass opacity in percent (70-100, step 2).</summary>
+    /// <summary>Glass opacity in percent (50-100, step 2).</summary>
     public int GlassOpacity => _glassOpacity;
 
     /// <summary>

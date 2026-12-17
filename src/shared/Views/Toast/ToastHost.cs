@@ -113,7 +113,7 @@ internal sealed class ToastHost
     }
     public void RequestRender() => Post(Render);
 
-    /// <summary>Glass opacity in percent (70-100, step 2).</summary>
+    /// <summary>Glass opacity in percent (50-100, step 2).</summary>
     public int GlassOpacity => _glassOpacity;
 
     public void SetGlassOpacity(int percent)

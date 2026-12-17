@@ -5,7 +5,7 @@ The card is the one rvt-mcp and dwg-mcp show (same window, counters, thumbnail a
 
 ## Behavior covered
 
-- One card. Tool results share it and roll **Success / Failed / Capture / Report** counters. Capture counts a successful `capture_view` (including inline) and is not added again on top of Success. A failure sticks the accent red until the card closes. The card uses the rvt-mcp optical glass: a one-row capsule that expands on hover, a light (default) or dark theme, glass opacity 70-100 % and a soft status wave coloured by the latest result. Clicking a counter on the expanded card filters its rows; clicking it again shows all. The card title is `ipt-mcp {year}` (or `ipt-mcp {year} | {Agent}` when an agent name is present; hovering fades in `PID {pid}`), the line under it names the latest tool.
+- One card. Tool results share it and roll **Success / Failed / Capture / Report** counters. Capture counts a successful `capture_view` (including inline) and is not added again on top of Success. A failure sticks the accent red until the card closes. The card uses the rvt-mcp optical glass: a one-row capsule that expands on hover, a light (default) or dark theme, glass opacity 50-100 % and a soft status wave coloured by the latest result. Clicking a counter on the expanded card filters its rows; clicking it again shows all. The card title is `ipt-mcp {year}` (or `ipt-mcp {year} | {Agent}` when an agent name is present; hovering fades in `PID {pid}`), the line under it names the latest tool.
 - The card idles for 20 seconds by default after the latest result. Status offers 10, 20, 30 or 60 seconds; Apply saves `toastIdleSeconds` and the next result or pointer leave uses the new duration. A failed save keeps the previous duration active, shows an error and allows retry. A real pointer move pauses the deadline; leaving rearms the full interval. A card shown under a stationary cursor is not a hover.
 - Clicking the card body does nothing; × dismisses. Only a report row is clickable: it opens that report in the Reports window and leaves the card open. A successful `capture_view` that saved a local image also shows it as a thumbnail, centred in one fixed frame whatever its shape; clicking the thumbnail opens the file. A path that is not a real local image never renders.
 - **Agent connected**, the toast on/off confirmation and the appearance preview (Status ▸ Appearance or Glass opacity) are status cards. They do not change counters and do not cover an open activity card; the preview updates a status card already showing.
@@ -15,7 +15,7 @@ The card is the one rvt-mcp and dwg-mcp show (same window, counters, thumbnail a
 - Deliberate hover opens the activity timeline after 200 ms; leaving has 120 ms grace. It displays up to three virtualized rows, keeps earlier scroll position and follows new results at the bottom. Entries retain bounded/redacted summaries, completion time and measured duration. New results glide/fade/pop when motion is enabled; reduced motion updates directly.
 - `inventor_report_task_result` is STA-independent: it answers on the listener thread, so the report still lands while the STA is jammed behind a timed-out `send_code`.
 - `inventor_health` does not toast.
-- Appearance is `toastTheme` (`light`, the default, or `dark`; a legacy `auto` and any other value read as `light`, and Inventor's own theme is not read; the same value themes the Reports window, live) and `toastOpacity` (70-100, step 2, default 80). The retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored, and nothing samples the screen behind the card.
+- Appearance is `toastTheme` (`light`, the default, or `dark`; a legacy `auto` and any other value read as `light`, and Inventor's own theme is not read; the same value themes the Reports window, live) and `toastOpacity` (50-100, step 2, default 80). The retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored, and nothing samples the screen behind the card.
 
 ## Brand motion contract
 
@@ -54,7 +54,7 @@ dependency; it needs the .NET 10 SDK and an interactive session, and briefly sho
 - `ActivityAggregator → McpToastManager` sets finite coordinates before `Show`, never animating from WPF's default `NaN` position (the failure that crashed rvt-mcp's card on Revit 2027).
 - A stationary pointer baseline is filtered; 100 results land in one card that updates without replaying the enter animation; a card is replaced during its fade; closing is synchronous.
 - A status card uses the shared slot and × dismisses it; a report row click reaches the host with its report id and leaves the card open.
-- Optical glass and appearance: the violet Report counter, counter filters, the report status wave, the 70-100 % glass opacity preview, the light/dark theme and the card view model bindings (no WPF binding errors).
+- Optical glass and appearance: the violet Report counter, counter filters, the report status wave, the 50-100 % glass opacity preview, the light/dark theme and the card view model bindings (no WPF binding errors).
 
 `--demo` opens the same window and manager with simulated results (no Inventor calls or model edits): ten successes play
 automatically, two counted as captures (one wide, one tall), with controls to replay, burst, add an error, show a status

@@ -8,7 +8,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
     public static class PreferenceValues
     {
         public const int DefaultToastOpacityPercent = 80;
-        public const int MinToastOpacityPercent = 70;
+        public const int MinToastOpacityPercent = 50;
         public const int MaxToastOpacityPercent = 100;
         public const int ToastOpacityStepPercent = 2;
         public const string ToastThemeLight = "light";

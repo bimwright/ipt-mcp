@@ -10,7 +10,7 @@ using Bimwright.Ipt.Shared.Views.Toast;
 
 /// <summary>
 /// Interactive production-window preview with simulated results, never Inventor tool calls: the optical glass
-/// card, Light/Dark theme, 70-100 % glass opacity, drag (on by default, across monitors), report rows, Pause for
+/// card, Light/Dark theme, 50-100 % glass opacity, drag (on by default, across monitors), report rows, Pause for
 /// today and the footer Settings gear.
 /// </summary>
 internal sealed class ToastPreview : Window
