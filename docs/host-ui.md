@@ -29,12 +29,12 @@ To report the outcome of a finished multi-step job, the agent calls `inventor_re
 From the Inventor ribbon (**Bimwright -> MCP**), laid out like `rvt-mcp`'s: small buttons with drawn icons in two stacks, **Toasts / History / Toast Brand** and **Reports / Status**:
 
 - **Toasts:** Enable or disable toasts (clicking **Toasts** while snoozed resumes toasts for today).
-- **Status:** Opens diagnostics, position, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (70-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
+- **Status:** Opens diagnostics, position, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (50-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
 - **Reports:** Opens the Reports window (see above).
 - **Pause for today / Resume:** Available on an expanded card or in **Status**; silences non-critical toasts and connection notifications for the current local calendar day (`toast_shown=false` when paused).
 - **Toast Brand:** Off by default (`showBranding`). When enabled, reserves a bottom row that wipes in the BIMwright wordmark on real hover (respecting Windows animation settings).
 
-Preferences persist in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json` (`enableToast`, `toastSnoozedDate`, `toastIdleSeconds`, `showBranding`, `toastTheme` = `light` / `dark` (any other value, including a legacy `auto`, reads as `light`), `toastOpacity` = 70-100, position keys, `reportsWindow` for the Reports window, `reportsShareFrom` for the remembered Share sender name; dragging the card by its title row is on unless `toastDragEnabled` is `false`). `BIMWRIGHT_INVENTOR_ENABLE_TOAST` overrides `enableToast`; the retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored. Malformed config files are never overwritten.
+Preferences persist in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json` (`enableToast`, `toastSnoozedDate`, `toastIdleSeconds`, `showBranding`, `toastTheme` = `light` / `dark` (any other value, including a legacy `auto`, reads as `light`), `toastOpacity` = 50-100, position keys, `reportsWindow` for the Reports window, `reportsShareFrom` for the remembered Share sender name; dragging the card by its title row is on unless `toastDragEnabled` is `false`). `BIMWRIGHT_INVENTOR_ENABLE_TOAST` overrides `enableToast`; the retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored. Malformed config files are never overwritten.
 
 ## MCP Command History and Transport Lifecycle
 

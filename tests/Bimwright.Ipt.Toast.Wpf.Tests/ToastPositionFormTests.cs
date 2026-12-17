@@ -227,7 +227,7 @@ public sealed class ToastPositionFormTests
             var slider = (Forms.TrackBar)form.Controls.Find("ToastOpacity", true).Single();
             Assert.Equal(new[] { "Light", "Dark" }, combo.Items.Cast<string>());
             Assert.Equal(0, combo.SelectedIndex);
-            Assert.Equal((35, 50, 40), (slider.Minimum, slider.Maximum, slider.Value));
+            Assert.Equal((25, 50, 40), (slider.Minimum, slider.Maximum, slider.Value));
 
             combo.SelectedIndex = 1;
             Assert.Equal("dark", theme);

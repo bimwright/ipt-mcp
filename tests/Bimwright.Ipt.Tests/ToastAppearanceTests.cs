@@ -12,13 +12,17 @@ public sealed class ToastAppearanceTests : IDisposable
 
     [Theory]
     [InlineData(null, 80)]
-    [InlineData(0, 70)]
-    [InlineData(69, 70)]
+    [InlineData(0, 50)]
+    [InlineData(30, 50)]
+    [InlineData(49, 50)]
+    [InlineData(50, 50)]
+    [InlineData(51, 52)]
+    [InlineData(70, 70)]
     [InlineData(71, 72)]   // rounds to the 2% step
     [InlineData(85, 86)]
     [InlineData(100, 100)]
     [InlineData(150, 100)]
-    public void Opacity_is_clamped_to_70_100_and_snapped_to_two_percent(int? percent, int expected)
+    public void Opacity_is_clamped_to_50_100_and_snapped_to_two_percent(int? percent, int expected)
         => Assert.Equal(expected, PreferenceValues.ToastOpacityPercent(percent));
 
     // Q11-Toast: "auto" is gone; legacy "auto", empty and unknown values read as Light without an error.
