@@ -102,7 +102,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: installer-${{ matrix.shell }}
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       matrix:
         shell: [powershell, pwsh]
@@ -118,6 +118,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 is part of the windows-latest image.
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/package-setup.Tests.ps1 -ResultPath artifacts/installer-package-${{ matrix.shell }}.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
@@ -126,7 +129,8 @@ jobs:
           name: installer-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
-  # The real Setup ZIP with every year's add-in, as a release builds it (#22). Needs no Inventor.
+  # The real Setup ZIP with every year's add-in, as a release builds it (#22), and the Windows Setup made from the
+  # same files, installed and removed once in a disposable profile. Needs no Inventor.
   client-setup:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -144,10 +148,15 @@ jobs:
       - name: Check that the ZIP has every Inventor year and no Autodesk assembly
         shell: pwsh
         run: ./tests/installer/verify-client-setup.ps1 -Zip (Get-Item build/client-setup/IptMcp.Setup-*-win-x64.zip).FullName
+      - name: Build and verify the Windows Setup from the same stage
+        shell: pwsh
+        run: |
+          ./scripts/package-windows-setup.ps1
+          ./tests/installer/verify-windows-setup.ps1 -Setup (Get-Item build/client-setup/IptMcp.Setup-*-win-x64.exe).FullName
       - uses: actions/upload-artifact@v7
         with:
           name: ipt-mcp-setup
-          path: build/client-setup/IptMcp.Setup-*-win-x64.zip*
+          path: build/client-setup/IptMcp.Setup-*-win-x64.*
           retention-days: 14
 
   # The one required check for master: green when every job passed or was skipped for a docs-only PR.

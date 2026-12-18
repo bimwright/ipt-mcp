@@ -74,7 +74,11 @@ Dán prompt sau vào AI agent có quyền mở terminal cục bộ (Claude, Anti
 Check the current version of Inventor in this PC and install the BIMwright ipt-mcp latest release for me
 ```
 
-### Cách 2: Cài đặt thủ công (PowerShell Setup ZIP)
+### Cách 2: Cài đặt thủ công (Windows Setup hoặc PowerShell ZIP)
+
+**Windows Setup (.exe, từ v2.6.1):** tải `IptMcp.Setup-<tag>-win-x64.exe` từ [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest), đóng Inventor, chạy file, rồi chọn phiên bản Inventor và các ứng dụng AI cần kết nối. Không cần quyền quản trị. File chưa có chữ ký số, nên hãy đối chiếu với file `.sha256` nếu Windows hỏi lại trước khi chạy. Muốn gỡ, vào **Windows Settings -> Apps -> Installed apps -> ipt-mcp**.
+
+**PowerShell Setup ZIP:**
 
 1. **Tải bản phát hành mới nhất:** mở [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest), tải `IptMcp.Setup-<tag>-win-x64.zip` (kèm `.zip.sha256` để đối chiếu) và giải nén vào một thư mục.
 2. **Chạy trình cài đặt:** đóng Inventor, mở PowerShell trong thư mục vừa giải nén, xem trước với `-WhatIf` rồi cài đặt:

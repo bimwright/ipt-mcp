@@ -18,11 +18,14 @@
     4. Server copies, discovery files (inventor-YYYY-PID.json) and the spill
        cache in %LOCALAPPDATA%\Bimwright\ipt-mcp\. A server copy that an MCP
        client is still running is kept whole and reported; close that client
-       and run again. Everything else there - settings (iptmcp.config.json),
+       and run again. Everything else - settings (iptmcp.config.json),
        ToolBaker data (baked\), the call/send-code journals, captures and
        anything unrecognized - is kept. -Purge deletes the whole folder plus
        the server-side call log %LOCALAPPDATA%\Bimwright\ipt-mcp-calls*.jsonl;
        -Purge -KeepLogs keeps logs.
+    5. The setup\ folder and the Installed apps entry of the Windows Setup
+       (.exe), only when every step above is complete, so that an incomplete
+       removal can be repeated from Installed apps.
 
   Each step is independently skippable if the target does not exist. Failure mid-step
   does not abort the chain. Exit codes (BW-INSTALL-001): 0 done, 2 not confirmed
@@ -50,6 +53,11 @@
   settings, ToolBaker data (baked\), journals and captures, plus the sibling
   server-side call log. Combine with -KeepLogs to still keep logs.
 
+.PARAMETER KeepWindowsSetup
+  Leave the setup\ folder and the Installed apps entry of the Windows Setup
+  (.exe). Its uninstaller passes this switch because it runs from that folder
+  and removes both itself.
+
 .EXAMPLE
   pwsh scripts/uninstall-all.ps1 -WhatIf
   pwsh scripts/uninstall-all.ps1 -Yes
@@ -60,6 +68,7 @@ param(
     [switch]$Yes,
     [switch]$KeepLogs,
     [switch]$Purge,
+    [switch]$KeepWindowsSetup,
     [string]$ResultPath
 )
 
@@ -85,6 +94,26 @@ function Remove-ServerCopy([string]$Dir) {
     }
     try { Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction Stop; return $true }
     catch { Write-Warning ("Could not fully remove {0}: {1}" -f $Dir, $_.Exception.Message); return $false }
+}
+
+# Duplicated from install.ps1 on purpose, as above.
+# Installed apps entries that the Windows Setup (.exe) registered for this folder.
+# Matched by folder, so an entry of another profile or product is never touched.
+function Get-WindowsSetupEntries([string]$SetupDir) {
+    $want = [IO.Path]::GetFullPath($SetupDir).TrimEnd('\')
+    foreach ($key in @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue)) {
+        $location = [string]$key.GetValue('InstallLocation')
+        if ($location -and $location.TrimEnd('\') -eq $want) { $key.PSPath }
+    }
+}
+
+function Remove-WindowsSetupEntries([string]$SetupDir) {
+    foreach ($entry in @(Get-WindowsSetupEntries $SetupDir)) {
+        if ($PSCmdlet.ShouldProcess($entry, 'Remove Installed apps entry')) {
+            Remove-Item -LiteralPath $entry -Recurse -Force
+            Write-Host '[windows-setup] removed the Installed apps entry of the Windows Setup'
+        }
+    }
 }
 
 # No prompt (BW-INSTALL-001): without -Yes or -WhatIf the plan is reported and
@@ -190,20 +219,29 @@ function Invoke-Step4-Discovery {
         $script:serverInUse += $inUse
     }
 
-    if ($Purge -and -not $KeepLogs -and $inUse.Count -eq 0) {
+    # The Windows Setup's folder is not user data and is left to Remove-WindowsSetup.
+    $windowsSetup = Join-Path $env:LOCALAPPDATA 'Bimwright\ipt-mcp\setup'
+    $holdsWindowsSetup = $Root -eq (Split-Path -Parent $windowsSetup) -and (Test-Path -LiteralPath $windowsSetup)
+    $purgeAll = $Purge -and -not $KeepLogs -and $inUse.Count -eq 0
+    if ($purgeAll) {
+        # The server-side call log lives beside the ipt-mcp dir, not inside it.
+        foreach ($log in @(Get-ChildItem -LiteralPath (Split-Path -Parent $Root) -Filter 'ipt-mcp-calls*.jsonl' -File -Force -ErrorAction SilentlyContinue)) {
+            if ($PSCmdlet.ShouldProcess($log.FullName, 'Remove-Item')) {
+                try { Remove-Item -LiteralPath $log.FullName -Force } catch { Write-Warning ("[step4] failed to remove {0}: {1}" -f $log.FullName, $_.Exception.Message) }
+            }
+        }
+    }
+    if ($purgeAll -and -not $holdsWindowsSetup) {
         if ($PSCmdlet.ShouldProcess($Root, 'Remove-Item -Recurse')) {
             try {
                 Remove-Item -LiteralPath $Root -Recurse -Force
             } catch {
                 Write-Warning ("[step4] failed to remove {0}: {1}" -f $Root, $_.Exception.Message)
                 $script:failed += 'step4-discovery'
+                if (Test-Path -LiteralPath $Root) {
+                    $script:dataKept += @(Get-ChildItem -LiteralPath $Root -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+                }
                 return
-            }
-        }
-        # The server-side call log lives beside the ipt-mcp dir, not inside it.
-        foreach ($log in @(Get-ChildItem -LiteralPath (Split-Path -Parent $Root) -Filter 'ipt-mcp-calls*.jsonl' -File -Force -ErrorAction SilentlyContinue)) {
-            if ($PSCmdlet.ShouldProcess($log.FullName, 'Remove-Item')) {
-                try { Remove-Item -LiteralPath $log.FullName -Force } catch { Write-Warning ("[step4] failed to remove {0}: {1}" -f $log.FullName, $_.Exception.Message) }
             }
         }
         $verb = if ($WhatIfPreference) { 'preview remove' } else { 'removed' }
@@ -217,11 +255,13 @@ function Invoke-Step4-Discovery {
     # settings, ToolBaker data, logs, captures, and anything we do
     # not recognize - stays. LiteralPath everywhere: names may contain [ ].
     $preserved = @()
+    $stepFailed = ($inUse.Count -gt 0)
     foreach ($e in Get-ChildItem -LiteralPath $Root -Force) {
         if ($e.Name -eq 'server' -and $inUse.Count) {
             $preserved += $e.Name
             continue
         }
+        if ($holdsWindowsSetup -and $e.Name -eq 'setup') { continue }
         $remove = $false
         if ($Purge) {
             if (-not $KeepLogs) {
@@ -245,7 +285,9 @@ function Invoke-Step4-Discovery {
             } catch {
                 Write-Warning ("[step4] failed to remove {0}: {1}" -f $e.FullName, $_.Exception.Message)
                 $script:failed += 'step4-discovery'
-                return
+                $stepFailed = $true
+                $preserved += $e.Name
+                continue
             }
         }
     }
@@ -255,7 +297,7 @@ function Invoke-Step4-Discovery {
         } catch {
             Write-Warning ("[step4] failed to remove empty {0}: {1}" -f $Root, $_.Exception.Message)
             $script:failed += 'step4-discovery'
-            return
+            $stepFailed = $true
         }
     }
     $script:dataKept += @($preserved | ForEach-Object { Join-Path $Root $_ })
@@ -265,8 +307,36 @@ function Invoke-Step4-Discovery {
     if (-not $Purge -and $preserved.Count -gt 0) {
         Write-Host "[step4] kept personal data and logs - run with -Purge to delete everything"
     }
-    if ($inUse.Count -eq 0) { $script:handled += 'step4-discovery' }
+    if (-not $stepFailed) { $script:handled += 'step4-discovery' }
     if ($Purge -and $hadToolBakerData) { $script:handled += 'step5-toolbaker (contained)' }
+}
+
+# Last on purpose: while anything else is left, the uninstaller and its Installed
+# apps entry stay, so the removal can be repeated from there.
+function Remove-WindowsSetup {
+    param([string]$Root)
+    $setupDir = Join-Path $Root 'setup'
+    if (Test-Path -LiteralPath $setupDir) {
+        if ($script:failed.Count) {
+            Write-Host "[windows-setup] kept $setupDir and its Installed apps entry until the rest is removed"
+            $script:dataKept += $setupDir
+            return
+        }
+        if ($PSCmdlet.ShouldProcess($setupDir, 'Remove-Item -Recurse')) {
+            try {
+                Remove-Item -LiteralPath $setupDir -Recurse -Force
+                if (@(Get-ChildItem -LiteralPath $Root -Force).Count -eq 0) { Remove-Item -LiteralPath $Root -Force }
+            } catch {
+                Write-Warning ("[windows-setup] failed to remove {0}: {1}" -f $setupDir, $_.Exception.Message)
+                $script:failed += 'windows-setup'
+                $script:dataKept += $setupDir
+            }
+        }
+    }
+    # An entry is of no use once its uninstaller is gone.
+    if ($WhatIfPreference -or -not @(Get-ChildItem -LiteralPath $setupDir -Filter 'unins*.exe' -ErrorAction SilentlyContinue).Count) {
+        Remove-WindowsSetupEntries $setupDir
+    }
 }
 
 # --- Main ---
@@ -280,6 +350,7 @@ $planned = @(
     'Step2: global tool Bimwright.Ipt.Server, if present'
     'Step3: the ipt-mcp entry in every MCP client that has one (via install.ps1 -Uninstall -Client all); other entries are kept'
     $step4Plan
+    if (-not $KeepWindowsSetup) { 'Last: the setup\ folder and Installed apps entry of the Windows Setup (.exe), if present, once everything above is removed' }
 )
 
 $script:serverInUse = @()
@@ -305,6 +376,7 @@ try {
     Invoke-Step1-Plugin
     Invoke-Step2-DotnetTool
     Invoke-Step4-Discovery -Root (Join-Path $env:LOCALAPPDATA 'Bimwright\ipt-mcp')
+    if (-not $KeepWindowsSetup) { Remove-WindowsSetup -Root $dataRoot }
 } catch {
     if ((Get-BwErrorOutcome $_.Exception) -eq 'host_running') { throw }
     Write-Warning ("[main] unexpected error - summary follows. Error: {0}" -f $_.Exception.Message)

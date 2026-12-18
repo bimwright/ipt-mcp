@@ -74,7 +74,11 @@
 Check the current version of Inventor in this PC and install the BIMwright ipt-mcp latest release for me
 ```
 
-### 方法 2：手動インストール（PowerShell Setup ZIP）
+### 方法 2：手動インストール（Windows Setup または PowerShell ZIP）
+
+**Windows Setup（.exe、v2.6.1 以降）：** [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest) から `IptMcp.Setup-<tag>-win-x64.exe` をダウンロードし、Inventor を終了してから実行し、Inventor のバージョンと接続する AI アプリを選択します。管理者権限は不要です。まだコード署名がないため、実行前に Windows が確認を求めた場合は `.sha256` ファイルと照合してください。削除するには **Windows の設定 -> アプリ -> インストールされているアプリ -> ipt-mcp** を開きます。
+
+**PowerShell Setup ZIP：**
 
 1. **最新リリースを取得：** [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest) から `IptMcp.Setup-<tag>-win-x64.zip`（および検証用 `.zip.sha256`）をダウンロードして展開します。
 2. **インストーラーを実行：** Inventor を閉じ、展開フォルダで PowerShell を開き、`-WhatIf` で確認後に実行します：

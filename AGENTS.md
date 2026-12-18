@@ -7,7 +7,7 @@ This file is machine-readable install instructions for AI coding agents (Claude 
 
 **What you can do:**
 
-- Install the client setup ZIP from GitHub Releases (`IptMcp.Setup-*-win-x64.zip`).
+- Install the client setup ZIP from GitHub Releases (`IptMcp.Setup-*-win-x64.zip`). The `.exe` beside it is the same package with a wizard for people; as an agent, use the ZIP, because it reports a JSON plan and result. The ZIP also updates or removes an installation made with the `.exe`.
 - Deploy the bundled add-in bundle into `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` and the bundled server to a fixed per-user path.
 - Connect the MCP client(s) the user asks for, with `install.ps1 -Client <names>` or the client's own method. Without `-Client` the installer changes no client config.
 - Verify the handshake and roll back on failure.
