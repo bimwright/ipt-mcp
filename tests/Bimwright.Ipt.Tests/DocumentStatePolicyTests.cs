@@ -18,6 +18,18 @@ public class DocumentStatePolicyTests
     public void Mode_classifies_the_document(string? path, bool? readOnly, bool? modifiable, string expected)
         => Assert.Equal(expected, DocumentStatePolicy.Mode(path, readOnly, modifiable, Templates));
 
+    [Theory]
+    [InlineData("", "Part1", "", "Part1", true)]       // Inventor gives an unsaved document an empty path, not null
+    [InlineData(null, "Part1", null, "Part1", true)]
+    [InlineData("", "Part2", "", "Part1", false)]
+    [InlineData("", "Part1", @"D:\Work\Part1", "Part1", false)]
+    [InlineData(@"D:\Work\A.ipt", "A.ipt", @"D:\Work\A.ipt", "A.ipt", true)]
+    [InlineData(@"D:\Work\A.ipt", "A.ipt", @"D:\Other\A.ipt", "A.ipt", false)]
+    [InlineData(@"D:\Work\A.ipt", "A.ipt", "", "Part1", false)]
+    [InlineData("", "", null, null, false)]            // no active document
+    public void IsActive_marks_only_the_active_document(string? path, string? title, string? activePath, string? activeTitle, bool expected)
+        => Assert.Equal(expected, DocumentStatePolicy.IsActive(path, title, activePath, activeTitle));
+
     [Fact]
     public void Template_wins_over_read_only_so_the_agent_is_told_not_to_overwrite_it()
         => Assert.Equal("template", DocumentStatePolicy.Mode(Templates[0] + @"\x.idw", true, false, Templates));
