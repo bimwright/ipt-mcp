@@ -6,7 +6,7 @@ Each release has a Windows Setup (`.exe`, see [Windows Setup](#windows-setup-exe
 
 ## Client Setup ZIP (Recommended)
 
-Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest). Official packages include the self-contained MCP server and per-year Inventor add-ins compiled against real `Autodesk.Inventor.Interop.dll` assemblies (recorded in `manifest.json`). Never ship `SkipInventorReferenceCheck` shape-only DLLs.
+Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest). Official packages include the self-contained MCP server and per-year Inventor add-ins for 2022-2027, each compiled against the API of that year's first release (years recorded in `manifest.json`).
 
 Verify the companion `.zip.sha256` asset before extraction, then preview with `-WhatIf` before installing:
 
@@ -32,6 +32,17 @@ What `install.ps1` does:
 - Installs the server to the fixed per-user path `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`.
 - Verifies installed bundle files byte-for-byte against the package, smoke-checks `ipt-mcp.exe --help`, and rolls back automatically on error.
 - Changes MCP client configs only for the clients named with `-Client` (or `-Client all` for every detected client), with a `<file>.bak` backup first; without `-Client` it changes no client config and reports the server path. See [docs/mcp-client-wiring.md](mcp-client-wiring.md) and [AGENTS.md](../AGENTS.md).
+
+### If Inventor blocks the add-in
+
+Inventor blocks a new add-in until you allow it. It may ask on the first start, or block it without a message; the agent then finds no Inventor target. In Inventor:
+
+1. Open **Tools > Add-Ins**.
+2. Select **Bimwright Inventor MCP &lt;year&gt;**.
+3. Clear **Block**, then tick **Loaded/Unloaded** and **Load Automatically**.
+4. Click **OK** and restart Inventor. The add-in does not load in the session in which you allowed it.
+
+Inventor remembers the choice per user and year.
 
 ### For agents: `-Inspect`, `-ResultPath` and exit codes
 
@@ -105,21 +116,17 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall
 
 ## Build from Source
 
-Building and testing the **server** requires Windows and the .NET 10 SDK, with no Inventor installation required. Building a **per-version add-in** requires the matching .NET SDK plus `Autodesk.Inventor.Interop.dll`.
+Building and testing the **server** requires Windows and the .NET 10 SDK, with no Inventor installation required. Building a **per-version add-in** needs no Inventor either: the Inventor API assemblies come from NuGet (`TylerWarner.Inventor.Api.*`, see `src/InventorReferences.targets`). The 2022-2024 add-ins also need the .NET Framework 4.8 Developer Pack.
 
 ```powershell
 # Server and host-free unit tests (no Inventor installation required):
 dotnet build src/server -c Debug
 dotnet test tests/Bimwright.Ipt.Tests -c Debug
 
-# Legacy TFM compatibility check using an installed interop directory:
-dotnet build src/plugin-inv24 -c Debug /p:InventorInteropDir="C:\Program Files\Common Files\Autodesk Shared\Extensions 2027\Framework\Interop"
-
-# Native Inventor 2027 add-in compile (requires .NET 10 SDK and 2027 interop):
+# One Inventor year's add-in:
 dotnet build src/plugin-inv27 -c Debug
 
-# Package a client setup ZIP. Without -Years it needs the real interop for every year 2022-2027
-# (what a release ships) and stops if one is missing; -Years packages only the years listed:
+# Package a client setup ZIP. Without -Years it packages every year 2022-2027 (what a release ships):
 pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 pwsh -NoProfile -File .\scripts\package-bundle.ps1
 
@@ -132,7 +139,9 @@ pwsh -NoProfile -File .\tests\installer\verify-windows-setup.ps1 -Setup .\build\
 
 Key build notes:
 
-- Default interop hint path: `C:\Program Files\Common Files\Autodesk Shared\Extensions <year>\Framework\Interop\Autodesk.Inventor.Interop.dll`.
+- The API packages are pinned to each year's first release (`<year>.0.0`). An add-in built against an Inventor update does not load on a machine without that update.
+- The packages are published by a third party; `package-client-setup.ps1` stops if their DLLs are not signed by Autodesk. They are used only to compile and are never packaged.
+- `/p:InventorInteropDir=<folder>` builds against local DLLs instead, for example `C:\Program Files\Autodesk\Inventor 2026\Bin`.
 - Always close Inventor before deploying add-in DLLs.
 - Use 4-digit calendar years (`2022-2027`) everywhere, never legacy version codes.
 

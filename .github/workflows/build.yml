@@ -68,7 +68,7 @@ jobs:
       # The MCP server and unit tests are net10.0 and need no Inventor SDK, so they build and run
       # on this Windows runner without Inventor installed. .NET 8 stays for the net8 toast host
       # tests (the Inventor 2025/2026 add-in runtime).
-      # Per-version add-ins require Inventor interop and are built on a prepared Windows box.
+      # The client-setup job builds the per-version add-ins.
       - name: Build server
         run: dotnet build src/server -c Release
       - name: Test (server-only)
@@ -129,11 +129,35 @@ jobs:
           name: installer-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
+  # The real Setup ZIP with every year's add-in, as a release builds it (#22). Needs no Inventor.
+  client-setup:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: client-setup
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the Setup ZIP
+        shell: pwsh
+        run: ./scripts/package-client-setup.ps1 -Config Release
+      - name: Check that the ZIP has every Inventor year and no Autodesk assembly
+        shell: pwsh
+        run: ./tests/installer/verify-client-setup.ps1 -Zip (Get-Item build/client-setup/IptMcp.Setup-*-win-x64.zip).FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipt-mcp-setup
+          path: build/client-setup/IptMcp.Setup-*-win-x64.zip*
+          retention-days: 14
+
   # The one required check for master: green when every job passed or was skipped for a docs-only PR.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, public-tree, build, installer]
+    needs: [changes, public-tree, build, installer, client-setup]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

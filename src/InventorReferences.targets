@@ -1,0 +1,42 @@
+<Project>
+
+  <!--
+    Inventor API references for every add-in project (#22). Compile time only: Inventor supplies these
+    assemblies at run time, so none of them may reach the build output or the Setup package.
+
+    Default: NuGet reference assemblies of the year's first release (<year>.0.0), so no Inventor has to be
+    installed. Keep that version: .NET refuses an add-in built against an Inventor update on a machine
+    without the update, while one built against the first release loads on both.
+
+    /p:InventorInteropDir=<folder> builds against local DLLs instead, for example
+    "C:\Program Files\Autodesk\Inventor 2026\Bin".
+  -->
+  <ItemGroup Condition="'$(InventorInteropDir)' == ''">
+    <PackageReference Include="TylerWarner.Inventor.Api.Interop" Version="[$(InventorYear).0.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="TylerWarner.Inventor.Api.iLogic.Automation" Version="[$(InventorYear).0.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="TylerWarner.Inventor.Api.iLogic.Interfaces" Version="[$(InventorYear).0.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(InventorInteropDir)' != ''">
+    <InventorILogicDir Condition="'$(InventorILogicDir)' == '' and Exists('$(InventorInteropDir)\iLogicBin\Autodesk.iLogic.Interfaces.dll')">$(InventorInteropDir)\iLogicBin</InventorILogicDir>
+    <InventorILogicDir Condition="'$(InventorILogicDir)' == ''">$(InventorInteropDir)</InventorILogicDir>
+  </PropertyGroup>
+
+  <!-- Without the iLogic assemblies the add-in uses its late-bound iLogic path (DynamicILogicAccess). -->
+  <PropertyGroup Condition="'$(InventorInteropDir)' == '' or (Exists('$(InventorILogicDir)\Autodesk.iLogic.Automation.dll') and Exists('$(InventorILogicDir)\Autodesk.iLogic.Interfaces.dll'))">
+    <InventorILogicTyped>true</InventorILogicTyped>
+    <DefineConstants>$(DefineConstants);INVENTOR_ILOGIC_TYPED</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(InventorInteropDir)' != ''">
+    <Reference Include="Autodesk.Inventor.Interop" HintPath="$(InventorInteropDir)\Autodesk.Inventor.Interop.dll" Private="false" EmbedInteropTypes="false" />
+    <Reference Include="Autodesk.iLogic.Automation" HintPath="$(InventorILogicDir)\Autodesk.iLogic.Automation.dll" Private="false" EmbedInteropTypes="false" Condition="'$(InventorILogicTyped)' == 'true'" />
+    <Reference Include="Autodesk.iLogic.Interfaces" HintPath="$(InventorILogicDir)\Autodesk.iLogic.Interfaces.dll" Private="false" EmbedInteropTypes="false" Condition="'$(InventorILogicTyped)' == 'true'" />
+  </ItemGroup>
+
+  <Target Name="ValidateInventorReferences" BeforeTargets="ResolveReferences" Condition="'$(InventorInteropDir)' != ''">
+    <Error Condition="!Exists('$(InventorInteropDir)\Autodesk.Inventor.Interop.dll')"
+           Text="Autodesk.Inventor.Interop.dll not found in $(InventorInteropDir). Correct /p:InventorInteropDir, or leave it out to use the NuGet reference assemblies." />
+  </Target>
+
+</Project>

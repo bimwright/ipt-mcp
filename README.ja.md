@@ -88,7 +88,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または Inventor Interop 搭載環境でバンドルを作成し（`-Years` にその環境にインストール済みの Inventor の年を指定）、`install.ps1` を実行します：
+3. **ソースからビルドして導入：** リポジトリをクローンし、サーバーをビルド（Inventor 不要）または アドインのバンドルを作成し（こちらも Inventor 不要。`-Years` で Inventor の年を限定）、`install.ps1` を実行します：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
@@ -99,6 +99,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 **動作確認：** AI クライアントに `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` を設定して再起動し、Inventor でファイルを開いて `inventor_get_document_info` を実行します。
+
+**エージェントが Inventor を見つけられない場合：** Inventor は許可されるまで新しいアドインをブロックし、通知が出ないこともあります。Inventor で **Tools > Add-Ins** を開き、**Bimwright Inventor MCP &lt;年&gt;** を選択し、**Block** をオフ、**Loaded/Unloaded** と **Load Automatically** をオンにして **OK** をクリックし、Inventor を再起動します。
 
 詳細な導入手順（チェックサム検証、アップグレード、アンインストール、ソースビルド、クライアント設定）：[docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md)。
 

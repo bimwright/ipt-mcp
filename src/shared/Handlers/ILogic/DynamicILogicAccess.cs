@@ -22,7 +22,11 @@ internal sealed class DynamicILogicAccess : ILogicAccess
         var list = new List<RuleInfo>();
         if (_a.get_Rules(doc) is not IEnumerable rules) return list;
         foreach (dynamic r in rules)
+#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025
+            list.Add(new RuleInfo((string)r.Name, (bool)r.IsActive, false));
+#else
             list.Add(new RuleInfo((string)r.Name, (bool)r.IsActive, (bool)r.IsCodeblocks));
+#endif
         return list;
     }
 
@@ -68,8 +72,13 @@ internal sealed class DynamicILogicAccess : ILogicAccess
         {
             if (_a.RuleExceptionsLog?.Exceptions is not IEnumerable entries) return list;
             foreach (dynamic e in entries)
+#if INVENTOR2022
+                list.Add(new RuleExceptionInfo((string)(e.RuleName ?? ""), null,
+                    (string?)e.Context?.ToString(), (string)(e.Message ?? "")));
+#else
                 list.Add(new RuleExceptionInfo((string)(e.RuleName ?? ""), (int)e.LineNumber,
                     (string?)e.Context?.ToString(), (string)(e.Message ?? "")));
+#endif
         }
         catch { throw; }
         return list;

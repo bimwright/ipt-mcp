@@ -29,6 +29,16 @@ public static class DocumentStatePolicy
         return LocalFile;
     }
 
+    /// <summary>
+    /// Whether a listed document is the active one. Inventor returns an empty path for a document that was
+    /// never saved, so two unsaved documents are compared by title.
+    /// </summary>
+    public static bool IsActive(string? path, string? title, string? activePath, string? activeTitle)
+    {
+        if (!string.IsNullOrEmpty(path)) return path == activePath;
+        return string.IsNullOrEmpty(activePath) && !string.IsNullOrEmpty(title) && title == activeTitle;
+    }
+
     public static bool IsUnder(string path, IEnumerable<string?> roots)
     {
         string full;
