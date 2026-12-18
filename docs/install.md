@@ -2,6 +2,8 @@
 
 `ipt-mcp` runs locally on Windows and requires Autodesk Inventor 2022-2027 at tool-call time. The server executable (`ipt-mcp.exe`) is self-contained and has no Inventor SDK dependency.
 
+Each release has a Windows Setup (`.exe`, see [Windows Setup](#windows-setup-exe)) and a Setup ZIP with the same files.
+
 ## Client Setup ZIP (Recommended)
 
 Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest). Official packages include the self-contained MCP server and per-year Inventor add-ins compiled against real `Autodesk.Inventor.Interop.dll` assemblies (recorded in `manifest.json`). Never ship `SkipInventorReferenceCheck` shape-only DLLs.
@@ -37,6 +39,32 @@ What `install.ps1` does:
 
 Do **not** install with `dotnet tool install -g Bimwright.Ipt.Server`; that is not the supported client installation because it does not deploy or pair the Inventor add-in bundle.
 
+## Windows Setup (.exe)
+
+From v2.6.1, `IptMcp.Setup-v<version>-win-x64.exe` is the same package with a wizard in front. Every step is done by the `install.ps1` and `uninstall-all.ps1` described on this page, so the result, the checks and the rollback are the same.
+
+1. Compare the file with its `.sha256` asset: `Get-FileHash .\IptMcp.Setup-v<version>-win-x64.exe`. The file is not code-signed yet, so Windows SmartScreen may show a warning.
+2. Close Inventor and run the file as your normal Windows user. It needs no administrator rights.
+3. Choose the Inventor versions. A version that already has ipt-mcp is always updated with the rest, because every installed Inventor version must match the server.
+4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the `.mcpb` extension from the same [GitHub release](https://github.com/bimwright/ipt-mcp/releases/latest) instead.
+5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do; "installed" does not mean that Inventor and your AI app are connected yet, so finish with the verification step of the [README quick start](../README.md#quick-start).
+
+**Update:** run the newer `.exe`, or let an agent run the newer ZIP. Both update the same installation.
+
+**Remove:** open **Windows Settings > Apps > Installed apps > ipt-mcp > Uninstall**. The downloaded `.exe` is not needed. It removes the same parts as `uninstall-all.ps1 -Yes` and asks whether to keep your settings and history; keeping them is the default.
+
+Switches for an unattended run, for example by an IT administrator for the signed-in user:
+
+| Command | Effect |
+|---|---|
+| `IptMcp.Setup-v<version>-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES` | Install for every detected Inventor version (every packed version when none is detected); connect no AI app |
+| `... /YEARS=2025,2026` | Only these Inventor versions (plus those that already have ipt-mcp) |
+| `... /CLIENTS=codex,vscode` | Also connect these AI apps, with the names `install.ps1 -Client` takes |
+| `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
+| `"%LOCALAPPDATA%\Bimwright\ipt-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove ipt-mcp and keep user data; add `/PURGE` to delete user data too |
+
+A silent install that cannot finish (Inventor is open, an AI app cannot be configured) ends with a non-zero exit code and changes nothing. A silent removal also changes nothing while Inventor is open; if another program still uses a file, it removes the rest, ends with a non-zero exit code and stays in Installed apps, so run it again after closing that program. AI agents should keep using the ZIP, which reports a JSON result.
+
 ## Upgrades and Legacy Migration
 
 Upgrading keeps the fixed `server\current\ipt-mcp.exe` path, so connected MCP clients only need a restart after installation:
@@ -52,6 +80,8 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -PruneOldServers
 ```
 
 ## Uninstall and Rollback
+
+If you installed with the Windows Setup, use **Windows Settings > Apps > Installed apps > ipt-mcp**. The script below works for both kinds of installation and removes that entry as well.
 
 Full uninstall (removes add-in bundle, stray manifests, the `ipt-mcp` entry in every MCP client that has one, server binaries, discovery files, and spill cache; keeps personal settings, ToolBaker data, logs, and captures by default). It never prompts: without `-Yes` it changes nothing and exits 2. A client entry it cannot remove is reported with exit 40:
 
@@ -92,7 +122,13 @@ dotnet build src/plugin-inv27 -c Debug
 # (what a release ships) and stops if one is missing; -Years packages only the years listed:
 pwsh -NoProfile -File .\scripts\package-client-setup.ps1 -Years 2026
 pwsh -NoProfile -File .\scripts\package-bundle.ps1
+
+# Then the Windows Setup (.exe) from the files of that ZIP:
+pwsh -NoProfile -File .\scripts\package-windows-setup.ps1
+pwsh -NoProfile -File .\tests\installer\verify-windows-setup.ps1 -Setup .\build\client-setup\IptMcp.Setup-v<x.y.z>-win-x64.exe
 ```
+
+`package-windows-setup.ps1` needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.5.2 or a later 6.x. It builds the Windows Setup from the stage folder that `package-client-setup.ps1` left behind, so run it right after that script; the `.exe` and the ZIP of a release must come from the same run. `verify-windows-setup.ps1` installs into a disposable profile but registers the Installed apps name of that `.exe` for a moment; on a machine you use, build a second `.exe` with `-OutputDir <temp> -AppId <test name>` and pass the same `-AppId` and `-Stage` to the verifier. The wizard (`scripts/windows-setup/`) holds no install logic: change `install.ps1` or `uninstall-all.ps1` instead.
 
 Key build notes:
 
