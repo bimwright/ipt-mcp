@@ -228,7 +228,8 @@ try {
         Assert (@(Get-Listed $apps 'state')[[array]::IndexOf(@(Get-Listed $apps 'id'), 'cherry-studio')] -eq 'link') 'Cherry Studio is listed like an app that Setup configures itself'
         $facts = Invoke-Bridge 'Install' @('-Years', "$year", '-Client', 'cherry-studio')
         Assert ($facts.Code -eq 0 -and $facts.clients.link0 -like 'cherrystudio://mcp/install?servers=*') "No link: $($facts.clients.link0)"
-        $steps = @(Get-Listed $facts.steps) -join ' | '
+        # About the AI apps only: the Inventor step has boxes of its own to tick.
+        $steps = @(Get-Listed $facts.steps | Where-Object { $_ -notmatch 'Tools > Add-Ins' }) -join ' | '
         Assert ($steps -match 'Finish connecting Cherry Studio' -and $steps -notmatch 'tick') "Steps: $steps"
     }
     Test 'IC-GUI-03 IC-CLI-05 Claude Desktop with an old entry is sent to its extension, not to the app list' {
@@ -240,6 +241,14 @@ try {
         Write-Text $script:cursor ('{ "mcpServers": { "ipt-mcp": { "command": "' + $old + '" } } }')
         $steps = @(Get-Listed (Invoke-Bridge 'Install' @('-Years', "$year")).steps | Where-Object { $_ -match 'older ipt-mcp' })
         Assert ($steps.Count -eq 2 -and $steps[0] -match 'Cursor' -and $steps[0] -match 'tick' -and $steps[0] -notmatch 'Claude Desktop') "Steps: $($steps -join ' | ')"
+    }
+    Test 'IC-GUI-03 The last page says how to allow the add-in in Inventor, and a removal does not' {
+        New-Case
+        $steps = @(Get-Listed (Invoke-Bridge 'Install' @('-Years', "$year")).steps | Where-Object { $_ -match 'Tools > Add-Ins' })
+        Assert ($steps.Count -eq 1) "Steps: $($steps -join ' | ')"
+        foreach ($part in 'Bimwright Inventor MCP', 'clear Block', 'Loaded/Unloaded', 'Load Automatically', 'restart Inventor') { Assert ($steps[0].Contains($part)) "No '$part' in: $($steps[0])" }
+        $steps = @(Get-Listed (Invoke-Bridge 'Uninstall').steps)
+        Assert (-not ($steps -match 'Add-Ins')) "Steps after a removal: $($steps -join ' | ')"
     }
     Test 'IC-GUI-04 IC-HST-01 A running Inventor stops Setup and leaves no Installed apps entry' {
         New-Case

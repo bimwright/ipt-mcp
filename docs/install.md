@@ -58,7 +58,7 @@ From v2.6.1, `IptMcp.Setup-v<version>-win-x64.exe` is the same package with a wi
 2. Close Inventor and run the file as your normal Windows user. It needs no administrator rights.
 3. Choose the Inventor versions. A version that already has ipt-mcp is always updated with the rest, because every installed Inventor version must match the server.
 4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the `.mcpb` extension from the same [GitHub release](https://github.com/bimwright/ipt-mcp/releases/latest) instead.
-5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do; "installed" does not mean that Inventor and your AI app are connected yet, so finish with the verification step of the [README quick start](../README.md#quick-start).
+5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do, including how to [allow the add-in](#if-inventor-blocks-the-add-in) in Inventor; "installed" does not mean that Inventor and your AI app are connected yet, so finish with the verification step of the [README quick start](../README.md#quick-start).
 
 **Update:** run the newer `.exe`, or let an agent run the newer ZIP. Both update the same installation.
 

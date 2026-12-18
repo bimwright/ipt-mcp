@@ -65,7 +65,7 @@ function Get-ClientLink($State) { if ($State.action -eq 'handoff' -and $State.re
 # needs the same step in terms of this Setup.
 function Get-StepText($Step) {
     switch ([string]$Step.code) {
-        'RESTART_HOST'     { if ($Action -eq 'Uninstall') { return $null } else { return 'Open Inventor, then open a document.' } }
+        'RESTART_HOST'     { if ($Action -eq 'Uninstall') { return $null } else { return 'Open Inventor. It blocks a new add-in until you allow it: open Tools > Add-Ins, select "Bimwright Inventor MCP", clear Block, tick Loaded/Unloaded and Load Automatically, click OK, then restart Inventor.' } }
         'RESTART_CLIENT'   { return 'Restart the AI apps that use ipt-mcp.' }
         'CONFIGURE_CLIENT' { if ($handoffs.Count) { return $null } else { return 'Connect an AI app: run this Setup again and tick it, or add it by hand.' } }
         'REPOINT_CLIENT'   {
