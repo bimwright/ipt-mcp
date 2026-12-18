@@ -1,8 +1,7 @@
 #Requires -Version 5.1
-# No Pester dependency. Checks that package-client-setup.ps1 never builds a setup
-# ZIP that silently leaves out a requested Inventor year (#22). Interop folders are
-# synthetic files under a temporary Program Files root, so results do not depend
-# on which Inventor versions this machine has.
+# No Pester dependency. Checks that package-client-setup.ps1 never builds a setup ZIP that silently
+# leaves out a requested Inventor year, or builds against API assemblies Autodesk did not sign (#22).
+# The NuGet folder is synthetic, so results do not depend on this machine.
 [CmdletBinding()]
 param([string]$ResultPath, [string]$TestRootParent = [IO.Path]::GetTempPath())
 $ErrorActionPreference = 'Stop'
@@ -22,22 +21,27 @@ function Test([string]$Name, [scriptblock]$Body) {
     try { & $Body; $results.Add([pscustomobject]@{name=$Name;passed=$true}); Write-Host "PASS $Name" }
     catch { $results.Add([pscustomobject]@{name=$Name;passed=$false;error=$_.Exception.Message}); Write-Host "FAIL $Name : $_" }
 }
-function New-ProgramFiles {
-    $root = Join-Path $testRoot ('pf-' + [guid]::NewGuid().ToString('N'))
+# Synthetic assemblies cannot carry a real signature: the file text names the signer, "Autodesk" being valid.
+function Get-AuthenticodeSignature([string]$LiteralPath) {
+    $signer = (Get-Content -LiteralPath $LiteralPath -Raw).Trim()
+    if ($signer -eq 'unsigned') { return [pscustomobject]@{ Status = 'NotSigned'; SignerCertificate = $null } }
+    if ($signer -eq 'tampered') { return [pscustomobject]@{ Status = 'HashMismatch'; SignerCertificate = [pscustomobject]@{ Subject = 'CN="Autodesk, Inc.", O="Autodesk, Inc.", C=US' } } }
+    return [pscustomobject]@{ Status = 'Valid'; SignerCertificate = [pscustomobject]@{ Subject = "CN=`"$signer`", O=`"$signer`", C=US" } }
+}
+function New-PackagesRoot([int[]]$Years) {
+    $root = Join-Path $testRoot ('nuget-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $root -Force | Out-Null
+    foreach ($year in $Years) { foreach ($name in 'Inventor.Interop', 'iLogic.Automation', 'iLogic.Interfaces') { Set-ApiDll $root $year $name 'Autodesk, Inc.' } }
     return $root
 }
-# Layout: Extensions | Interoperability | PublicAssemblies | Bin, the folders the packager probes.
-function Add-Interop([string]$ProgramFiles, [int]$Year, [string]$Layout) {
-    $dir = switch ($Layout) {
-        'Extensions'       { "$ProgramFiles\Common Files\Autodesk Shared\Extensions $Year\Framework\Interop" }
-        'Interoperability' { "$ProgramFiles\Common Files\Autodesk Shared\Inventor Interoperability $Year\Bin" }
-        'PublicAssemblies' { "$ProgramFiles\Autodesk\Inventor $Year\Bin\Public Assemblies" }
-        'Bin'              { "$ProgramFiles\Autodesk\Inventor $Year\Bin" }
-    }
-    New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $dir 'Autodesk.Inventor.Interop.dll') 'synthetic'
-    return $dir
+function Get-ApiDllPath([string]$Root, [int]$Year, [string]$Name) {
+    $id = if ($Name -eq 'Inventor.Interop') { 'interop' } else { $Name.ToLowerInvariant() }
+    return "$Root\tylerwarner.inventor.api.$id\$Year.0.0\ref\net48\Autodesk.$Name.dll"
+}
+function Set-ApiDll([string]$Root, [int]$Year, [string]$Name, [string]$Signer) {
+    $path = Get-ApiDllPath $Root $Year $Name
+    New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+    Set-Content -LiteralPath $path $Signer
 }
 function Get-ThrownMessage([scriptblock]$Body) {
     try { & $Body } catch { return $_.Exception.Message }
@@ -46,65 +50,57 @@ function Get-ThrownMessage([scriptblock]$Body) {
 $allYears = @(2022, 2023, 2024, 2025, 2026, 2027)
 
 try {
-    Test 'Missing 2022-2024 interop stops packaging and names those years (#22)' {
-        $pf = New-ProgramFiles
-        Add-Interop $pf 2025 'Interoperability' | Out-Null
-        Add-Interop $pf 2026 'Extensions' | Out-Null
-        Add-Interop $pf 2027 'Bin' | Out-Null
-        $msg = Get-ThrownMessage { Resolve-InteropDirs $allYears $pf }
-        Assert ($msg -like '*Inventor 2022, 2023, 2024.*') "Missing years not named: $msg"
-        Assert ($msg -like '*pass -Years 2025,2026,2027.*') "Local-build hint missing: $msg"
+    Test 'Missing 2022-2024 API assemblies stop packaging and name those years (#22)' {
+        $root = New-PackagesRoot @(2025, 2026, 2027)
+        $msg = Get-ThrownMessage { Assert-InventorApi $allYears $root }
+        Assert ($msg -like '*Inventor 2022, 2023, 2024 in *') "Missing years not named: $msg"
     }
 
-    Test 'Every requested year with an interop resolves to its own folder' {
-        $pf = New-ProgramFiles
-        $expected = @{
-            2022 = Add-Interop $pf 2022 'Extensions'
-            2023 = Add-Interop $pf 2023 'Interoperability'
-            2024 = Add-Interop $pf 2024 'PublicAssemblies'
-            2025 = Add-Interop $pf 2025 'Bin'
-            2026 = Add-Interop $pf 2026 'Extensions'
-            2027 = Add-Interop $pf 2027 'Bin'
+    Test 'One missing assembly is enough to stop that year' {
+        foreach ($name in 'Inventor.Interop', 'iLogic.Automation', 'iLogic.Interfaces') {
+            $root = New-PackagesRoot $allYears
+            Remove-Item -LiteralPath (Get-ApiDllPath $root 2023 $name)
+            $msg = Get-ThrownMessage { Assert-InventorApi $allYears $root }
+            Assert ($msg -like '*Inventor 2023 in *') "$name : $msg"
         }
-        $dirs = Resolve-InteropDirs $allYears $pf
-        Assert ($dirs.Count -eq 6) "Expected 6 years, got $($dirs.Count)"
-        foreach ($year in $allYears) { Assert ($dirs[$year] -eq $expected[$year]) "Inventor $year resolved to $($dirs[$year])" }
     }
 
-    Test 'Extensions interop wins over the Inventor Bin folder' {
-        $pf = New-ProgramFiles
-        $extensions = Add-Interop $pf 2027 'Extensions'
-        Add-Interop $pf 2027 'Bin' | Out-Null
-        $dirs = Resolve-InteropDirs @(2027) $pf
-        Assert ($dirs[2027] -eq $extensions) "Resolved $($dirs[2027])"
+    Test 'Every requested year with Autodesk-signed assemblies passes' {
+        Assert-InventorApi $allYears (New-PackagesRoot $allYears)
     }
 
-    Test '-Years limits the interop check to the requested years' {
-        $pf = New-ProgramFiles
-        $dir = Add-Interop $pf 2026 'Extensions'
-        $dirs = Resolve-InteropDirs @(2026) $pf
-        Assert ($dirs.Count -eq 1 -and $dirs[2026] -eq $dir) 'Only 2026 should resolve'
+    Test 'Assemblies not signed by Autodesk are refused and named' {
+        foreach ($signer in 'unsigned', 'tampered', 'Somebody Else', 'Not Autodesk, Inc.') {
+            $root = New-PackagesRoot $allYears
+            Set-ApiDll $root 2024 'iLogic.Automation' $signer
+            $msg = Get-ThrownMessage { Assert-InventorApi $allYears $root }
+            Assert ($msg -like '*Autodesk.iLogic.Automation.dll (2024).') "$signer : $msg"
+        }
     }
 
-    Test 'No interop for any requested year gives no -Years hint' {
-        $pf = New-ProgramFiles
-        $msg = Get-ThrownMessage { Resolve-InteropDirs @(2024, 2025) $pf }
-        Assert ($msg -like '*Inventor 2024, 2025.*') "Missing years not named: $msg"
-        Assert ($msg -notlike '*pass -Years*') "Unexpected hint: $msg"
+    Test '-Years limits the check to the requested years' {
+        Assert-InventorApi @(2026) (New-PackagesRoot @(2026))
     }
 
-    Test 'Script stops before publishing the server or writing a ZIP when a year has no interop' {
-        $pf = New-ProgramFiles
-        Add-Interop $pf 2027 'Extensions' | Out-Null
+    Test 'Script stops before publishing the server or writing a ZIP when the API packages cannot be restored' {
+        $empty = Join-Path $testRoot ('feed-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $empty -Force | Out-Null
         $out = Join-Path $testRoot ('out-' + [guid]::NewGuid().ToString('N'))
-        $savedProgramFiles = $env:ProgramW6432
-        $env:ProgramW6432 = $pf
+        # A copy of the sources, so the repo's own obj folders keep their restore state.
+        $repo = Join-Path $testRoot ('repo-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path "$repo\src\plugin-inv22" -Force | Out-Null
+        $src = Join-Path $PSScriptRoot '../../src'
+        Copy-Item "$src\InventorReferences.targets" "$repo\src"
+        Copy-Item "$src\plugin-inv22\*.csproj" "$repo\src\plugin-inv22"
+        $saved = $env:RestoreSources, $env:NUGET_PACKAGES
+        $env:RestoreSources = $empty
+        $env:NUGET_PACKAGES = Join-Path $empty 'packages'
         try {
-            $msg = Get-ThrownMessage { & $packager -OutputDir $out -Version '0.0.0-test' -AllowDirty 3>$null 6>$null }
-        } finally { $env:ProgramW6432 = $savedProgramFiles }
-        Assert ($msg -like '*Inventor 2022, 2023, 2024, 2025, 2026.*') "Missing years not named: $msg"
+            $msg = Get-ThrownMessage { & $packager -RepoRoot $repo -OutputDir $out -Version '0.0.0-test' -AllowDirty 3>$null 6>$null | Out-Null }
+        } finally { $env:RestoreSources, $env:NUGET_PACKAGES = $saved }
+        Assert ($msg -like 'Inventor 2022 add-in: NuGet restore failed*') "Unexpected error: $msg"
         $serverStage = Join-Path $out 'stage\server'
-        Assert (-not (Test-Path -LiteralPath $serverStage) -or -not (Get-ChildItem -LiteralPath $serverStage -Force)) 'Server was published'
+        Assert (-not (Get-ChildItem -LiteralPath $serverStage -Force)) 'Server was published'
         Assert (-not (Get-ChildItem -LiteralPath $out -Filter '*.zip' -ErrorAction SilentlyContinue)) 'A ZIP was written'
     }
 

@@ -13,10 +13,11 @@ namespace Bimwright.Ipt.Shared.Handlers.ILogic;
 /// </summary>
 internal abstract class ILogicAccess
 {
+    /// <summary><c>IsCodeblocks</c> is false before Inventor 2026, whose iLogic has no code-block rules.</summary>
     internal sealed record RuleInfo(string Name, bool IsActive, bool IsCodeblocks);
 
-    /// <summary>One entry from iLogic's structured <c>RuleExceptionsLog</c>.</summary>
-    internal sealed record RuleExceptionInfo(string RuleName, int LineNumber, string? Context, string Message);
+    /// <summary>One entry from iLogic's structured <c>RuleExceptionsLog</c>. Inventor 2022 does not report a line (null).</summary>
+    internal sealed record RuleExceptionInfo(string RuleName, int? LineNumber, string? Context, string Message);
 
     /// <summary>Rules stored in the document (external rules are not listed).</summary>
     internal abstract IReadOnlyList<RuleInfo> GetRules(global::Inventor.Document doc);

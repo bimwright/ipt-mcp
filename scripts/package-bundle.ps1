@@ -17,11 +17,9 @@
     Inventor auto-discovers add-ins placed under %APPDATA%\Autodesk\ApplicationPlugins\*.bundle
     via PackageContents.xml, so NO COM registry registration is required (registry-free deploy).
 
-    For each year the script runs `dotnet build` on the matching plugin project. Where the
-    Inventor interop for that year is present on this machine it does a REAL build; where it is
-    absent it falls back to `/p:SkipInventorReferenceCheck=true` so the project SHAPE still
-    compiles (the resulting DLL is shape-only and must be rebuilt on a box with that year's SDK
-    before shipping). Build failures are reported per-year and do not abort the other years.
+    For each year the script runs `dotnet build` on the matching plugin project, which takes that
+    year's Inventor API from NuGet (src\InventorReferences.targets). Build failures are reported
+    per-year and do not abort the other years.
 
     The PackageContents.xml and the .addin element schema generated here are BEST-EFFORT (see the
     FLAG emitted at the end and the comments inside the generated XML). They MUST be verified
@@ -86,10 +84,6 @@ function Write-Step   { param([string]$m) Write-Host "==> $m" -ForegroundColor C
 function Write-Action { param([string]$m) Write-Host ("    {0}{1}" -f ($(if ($DryRun) { '[dry-run] ' } else { '' })), $m) }
 function Write-Warn2  { param([string]$m) Write-Host "    !! $m" -ForegroundColor Yellow }
 
-function InteropPathFor([int]$year) {
-    Join-Path "C:\Program Files\Common Files\Autodesk Shared\Extensions $year\Framework\Interop" 'Autodesk.Inventor.Interop.dll'
-}
-
 # Internal major version = calendar year - 1996 (2022=26 ... 2027=31). Mirrors the .addin brackets.
 function InternalMajorFor([int]$year) { return $year - 1996 }
 
@@ -117,7 +111,6 @@ foreach ($year in $Years) {
         Project    = $proj
         Assembly   = $asmName
         Addin      = $addinName
-        RealBuild  = $false
         Built      = $false
         Copied     = $false
         Note       = ''
@@ -136,18 +129,7 @@ foreach ($year in $Years) {
         $summary.Add($entry); continue
     }
 
-    $interop      = InteropPathFor $year
-    $hasInterop   = Test-Path $interop
-    $entry.RealBuild = $hasInterop
-
     $buildArgs = @('build', $proj, '-c', $Configuration, '--nologo')
-    if (-not $hasInterop) {
-        $buildArgs += '/p:SkipInventorReferenceCheck=true'
-        Write-Warn2 "interop for $year not found ($interop) -> SHAPE-ONLY build (/p:SkipInventorReferenceCheck=true). Rebuild on a box with the $year SDK before shipping."
-    } else {
-        Write-Action "interop found: $interop -> real build"
-    }
-
     Write-Action ("dotnet {0}" -f ($buildArgs -join ' '))
     if (-not $DryRun) {
         & dotnet @buildArgs
@@ -265,7 +247,6 @@ Write-Host ""
 Write-Step "Summary"
 $summary | Sort-Object Year | Format-Table `
     @{N='Year';E={$_.Year}}, `
-    @{N='RealBuild';E={$_.RealBuild}}, `
     @{N='Built';E={if ($DryRun) {'(planned)'} else {$_.Built}}}, `
     @{N='Staged';E={if ($DryRun) {'(planned)'} else {$_.Copied}}}, `
     @{N='Note';E={$_.Note}} -AutoSize | Out-String | Write-Host
@@ -277,9 +258,7 @@ Write-Host "      ComponentEntry schema and the SeriesMin/SeriesMax product code
 Write-Host "      ('I' + (year-1996)) against the installed Inventor SDK / a known-good bundle." -ForegroundColor Yellow
 Write-Host "   2. .addin element names and the SupportedSoftwareVersion brackets: confirm" -ForegroundColor Yellow
 Write-Host "      against the Inventor SDK 'Add-In Manifest' reference for each target year." -ForegroundColor Yellow
-Write-Host "   3. Years whose interop was absent here built SHAPE-ONLY — rebuild each on a box" -ForegroundColor Yellow
-Write-Host "      with that year's Inventor SDK installed (drop SkipInventorReferenceCheck)." -ForegroundColor Yellow
-Write-Host "   4. Inventor must be CLOSED when deploying/replacing the bundle DLLs." -ForegroundColor Yellow
+Write-Host "   3. Inventor must be CLOSED when deploying/replacing the bundle DLLs." -ForegroundColor Yellow
 Write-Host "============================================================================" -ForegroundColor Yellow
 
 if ($DryRun) { Write-Host "" ; Write-Host "Dry-run complete — nothing was built or written." -ForegroundColor Green }

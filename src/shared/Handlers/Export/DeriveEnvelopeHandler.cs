@@ -74,6 +74,8 @@ public sealed class DeriveEnvelopeHandler : HandlerBase, IInventorCommand
         var boundingBox = p["bounding_box"]?.Value<bool>() ?? false;
         var includeParams = p["include_parameters"]?.Value<bool>() ?? false;
         var orientedMin = p["use_oriented_min_bounding_box"]?.Value<bool>() ?? false;
+        if (DeriveEnvelopePolicy.UnsupportedReason(orientedMin, ctx.InventorYear) is { } unsupported)
+            return Fail(ctx, InventorErrorCodes.UNSUPPORTED_HOST, unsupported);
         var activate = p["activate"]?.Value<bool>() ?? true;
         var includeBodies = p["include_bodies"] as JArray;
         if (boundingBox && includeBodies is { Count: > 0 })
@@ -112,7 +114,9 @@ public sealed class DeriveEnvelopeHandler : HandlerBase, IInventorCommand
                 var adefs = refComps.DerivedAssemblyComponents;
                 var adef = adefs.CreateDefinition(sourcePath);
                 adef.DeriveStyle = style;
+#if !(INVENTOR2022 || INVENTOR2023)
                 adef.UseOrientedMinimumBoundingBox = orientedMin;
+#endif
                 adef.IncludeAllTopLevelParameters = includeParams
                     ? DerivedComponentOptionEnum.kDerivedIncludeAll
                     : DerivedComponentOptionEnum.kDerivedExcludeAll;
@@ -133,7 +137,9 @@ public sealed class DeriveEnvelopeHandler : HandlerBase, IInventorCommand
                 var def = (DerivedPartDefinition)defs.CreateDefinition(sourcePath);
                 def.DeriveStyle = style;
                 def.IncludeAllParameters = includeParams;
+#if !(INVENTOR2022 || INVENTOR2023)
                 def.UseOrientedMinimumBoundingBox = orientedMin;
+#endif
 
                 int solidsTotal = 0, solidsIncluded = 0;
                 if (boundingBox)

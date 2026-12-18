@@ -2336,7 +2336,7 @@ if ($script:bwResult) {
             action = $(if (-not $serverCommand) { 'skipped' } elseif ($script:serverExistedBefore) { 'updated' } else { 'installed' })
             smoke_test = $(if ($serverCheck -eq 'OK') { 'pass' } else { 'not_run' }); running = (Test-BwExecutableRunning $exe)
             old_copies = @(Get-IptOldServerCopies $ServerInstallRoot $states) })
-        if (-not $WhatIfPreference) { Add-BwNextStep 'RESTART_HOST' 'Restart Inventor to load the new ipt-mcp add-in.' }
+        if (-not $WhatIfPreference) { Add-BwNextStep 'RESTART_HOST' 'Restart Inventor to load the new ipt-mcp add-in. If Inventor blocks it: Tools > Add-Ins, select "Bimwright Inventor MCP <year>", clear Block, tick Loaded/Unloaded and Load Automatically.' }
         if ($inUse.Count) { Add-BwNextStep 'RESTART_CLIENT' ("Restart the MCP clients that still run an older ipt-mcp server: {0}" -f ($inUse -join ', ')) }
         elseif (@($states | Where-Object { $_.points_to_current }).Count) { Add-BwNextStep 'RESTART_CLIENT' 'Restart the MCP clients that use ipt-mcp to load the new server.' }
         Add-IptClientNextSteps $states $exe
