@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 **Kiểm tra kết nối:** trỏ AI client tới `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`, khởi động lại client, mở một tệp trong Inventor và yêu cầu agent chạy `inventor_get_document_info`.
 
-**Agent không tìm thấy Inventor?** Inventor có thể chặn add-in mới mà không hiện thông báo. Trong Inventor, mở **Tools > Add-Ins**, chọn **Bimwright Inventor MCP &lt;năm&gt;**, bỏ chọn **Block**, chọn **Loaded/Unloaded** và **Load Automatically**, rồi nhấn **OK**.
+**Agent không tìm thấy Inventor?** Inventor chặn add-in mới cho tới khi bạn cho phép, và có thể không báo gì. Trong Inventor, mở **Tools > Add-Ins**, chọn **Bimwright Inventor MCP &lt;năm&gt;**, bỏ chọn **Block**, chọn **Loaded/Unloaded** và **Load Automatically**, nhấn **OK**, rồi khởi động lại Inventor.
 
 Hướng dẫn cài đặt đầy đủ (kiểm tra checksum, nâng cấp, gỡ cài đặt, build từ nguồn, cấu hình từng client): [docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md).
 

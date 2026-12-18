@@ -237,7 +237,7 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Uninstall -Years 20
 |---|---|---|
 | `ipt-mcp.exe` path not found | Install did not complete, or the client points at an old versioned folder. | Re-run `install.ps1 -WhatIf`, then `install.ps1`; point the client at the `Server :` path from the summary. |
 | `tools/list` returns 0 entries from ipt-mcp | Host not reloaded, or Inventor not running. | Restart host. Launch Inventor. Retry. |
-| Inventor is running, but no target is listed and `host_connected=false` | Inventor can block a new add-in on its first start without showing a message. | Ask the user to open **Tools > Add-Ins** in Inventor, select **Bimwright Inventor MCP &lt;year&gt;**, clear **Block**, tick **Loaded/Unloaded** and **Load Automatically**, and click **OK**. Do not change Inventor's add-in security files yourself. |
+| Inventor is running, but no target is listed and `host_connected=false` | Inventor blocks a new add-in until the user allows it, and may not say so. | Ask the user to open **Tools > Add-Ins** in Inventor, select **Bimwright Inventor MCP &lt;year&gt;**, clear **Block**, tick **Loaded/Unloaded** and **Load Automatically**, click **OK**, and restart Inventor. Do not change Inventor's add-in security files yourself. |
 | `install.ps1` fails with "Inventor running" | Inventor has plugin DLLs locked. | Close every Inventor window, retry. |
 | `install.ps1` fails with "machine-wide" | A copy under `%ProgramData%\Autodesk\ApplicationPlugins\` carries the same ClientId. | Remove it with admin rights, then re-run. |
 | `install.ps1` fails with "Server executable could not start" | Antivirus or policy blocked `ipt-mcp.exe`. The previous install was restored. | Allow the file, then re-run. |

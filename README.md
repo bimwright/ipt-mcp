@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 **Verify:** wire `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` in your AI client, restart the client, open a file in Inventor, and ask your agent to run `inventor_get_document_info`.
 
-**Agent finds no Inventor?** Inventor can block a new add-in without showing a message. In Inventor open **Tools > Add-Ins**, select **Bimwright Inventor MCP &lt;year&gt;**, clear **Block**, tick **Loaded/Unloaded** and **Load Automatically**, then click **OK**.
+**Agent finds no Inventor?** Inventor blocks a new add-in until you allow it, and may not say so. In Inventor open **Tools > Add-Ins**, select **Bimwright Inventor MCP &lt;year&gt;**, clear **Block**, tick **Loaded/Unloaded** and **Load Automatically**, click **OK**, then restart Inventor.
 
 Full setup details (checksum verification, upgrades, uninstall, build from source, per-client wiring): [docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md).
 

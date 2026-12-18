@@ -33,12 +33,12 @@ What `install.ps1` does:
 
 ### If Inventor blocks the add-in
 
-Inventor can block a new add-in on its first start without showing a message; the agent then finds no Inventor target. In Inventor:
+Inventor blocks a new add-in until you allow it. It may ask on the first start, or block it without a message; the agent then finds no Inventor target. In Inventor:
 
 1. Open **Tools > Add-Ins**.
 2. Select **Bimwright Inventor MCP &lt;year&gt;**.
 3. Clear **Block**, then tick **Loaded/Unloaded** and **Load Automatically**.
-4. Click **OK**.
+4. Click **OK** and restart Inventor. The add-in does not load in the session in which you allowed it.
 
 Inventor remembers the choice per user and year.
 

@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 **验证：** 在 AI 客户端中配置 `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`，重启客户端，在 Inventor 中打开文件并让 Agent 运行 `inventor_get_document_info`。
 
-**Agent 找不到 Inventor？** Inventor 可能会阻止新插件且不显示提示。在 Inventor 中打开 **Tools > Add-Ins**，选择 **Bimwright Inventor MCP &lt;年份&gt;**，取消勾选 **Block**，勾选 **Loaded/Unloaded** 和 **Load Automatically**，然后点击 **OK**。
+**Agent 找不到 Inventor？** 在您允许之前，Inventor 会阻止新插件，并且可能不显示提示。在 Inventor 中打开 **Tools > Add-Ins**，选择 **Bimwright Inventor MCP &lt;年份&gt;**，取消勾选 **Block**，勾选 **Loaded/Unloaded** 和 **Load Automatically**，点击 **OK**，然后重启 Inventor。
 
 完整安装说明（校验和、升级、卸载、源码构建、各客户端配置）：[docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md)。
 

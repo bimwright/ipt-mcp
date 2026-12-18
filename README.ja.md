@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 **動作確認：** AI クライアントに `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` を設定して再起動し、Inventor でファイルを開いて `inventor_get_document_info` を実行します。
 
-**エージェントが Inventor を見つけられない場合：** Inventor は新しいアドインを通知なしでブロックすることがあります。Inventor で **Tools > Add-Ins** を開き、**Bimwright Inventor MCP &lt;年&gt;** を選択し、**Block** をオフ、**Loaded/Unloaded** と **Load Automatically** をオンにして **OK** をクリックします。
+**エージェントが Inventor を見つけられない場合：** Inventor は許可されるまで新しいアドインをブロックし、通知が出ないこともあります。Inventor で **Tools > Add-Ins** を開き、**Bimwright Inventor MCP &lt;年&gt;** を選択し、**Block** をオフ、**Loaded/Unloaded** と **Load Automatically** をオンにして **OK** をクリックし、Inventor を再起動します。
 
 詳細な導入手順（チェックサム検証、アップグレード、アンインストール、ソースビルド、クライアント設定）：[docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md)。
 
