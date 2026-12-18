@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.0] - 2026-12-17
+## [2.6.0] - 2026-12-18
 
 First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.
 
