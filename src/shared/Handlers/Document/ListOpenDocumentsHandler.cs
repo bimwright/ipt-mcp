@@ -43,8 +43,7 @@ public sealed class ListOpenDocumentsHandler : HandlerBase, IInventorCommand
             bool visible = false;
             try { visible = doc.Views.Count > 0; } catch { }
 
-            bool isActive = (!string.IsNullOrEmpty(path) && path == activePath)
-                            || (string.IsNullOrEmpty(path) && doc.DisplayName == activeName && activePath == null);
+            bool isActive = DocumentStatePolicy.IsActive(path, doc.DisplayName, activePath, activeName);
 
             docs.Add(new JObject
             {

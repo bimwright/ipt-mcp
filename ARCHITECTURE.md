@@ -44,7 +44,7 @@ Contrast with `rvt-mcp`: Revit gives you `ExternalEvent.Raise()` + an event hand
 
 - Inventor moved desktop add-in development off .NET Framework starting in 2025: **.NET 8 for 2025/2026, .NET 10 for 2027.** This differs from `nwd-mcp`, where every Navisworks 2022-2027 plug-in targets `net48`.
 - .NET 8 add-ins remain *binary-compatible* on Inventor 2027 (they load without recompilation), so net8 is a viable fallback — but net10 is 2027's native target.
-- Interop hint-path family: `C:\Program Files\Common Files\Autodesk Shared\Extensions <year>\Framework\Interop\Autodesk.Inventor.Interop.dll`, with `<EmbedInteropTypes>false</EmbedInteropTypes>` and `<Private>false</Private>`.
+- Inventor API references come from NuGet (`src/InventorReferences.targets`), compile-only and pinned to each year's first release so an add-in loads with and without Inventor updates.
 - Year-specific API drift lives behind `#if INVENTOR2022 … #endif` compile symbols (e.g. `InventorVersion.Year`). Each shell defines its own `DefineConstants`.
 
 ## The shared-glob partition

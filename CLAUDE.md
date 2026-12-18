@@ -102,10 +102,7 @@ Run `pwsh -NoProfile -File scripts/check-public-tree.ps1` before publishing chan
 dotnet build src/IptMcp.sln -c Debug
 dotnet test  tests/Bimwright.Ipt.Tests -c Debug
 
-# Legacy TFM compatibility check using the installed 2027 interop reference:
-dotnet build src/plugin-inv24 -c Debug /p:InventorInteropDir="C:\Program Files\Common Files\Autodesk Shared\Extensions 2027\Framework\Interop"
-
-# Real 2027 add-in compile (needs the .NET 10 SDK and installed Inventor 2027 interop):
+# One Inventor year's add-in (no Inventor required; build all six after a change in src/shared):
 dotnet build src/plugin-inv27 -c Debug
 ```
 
@@ -122,7 +119,7 @@ Inventor must be CLOSED before deploying add-in DLLs it would otherwise lock. Th
 - The MCP server is one process, unaffected by the Inventor version.
 - Each add-in is a thin shell per year (`src/plugin-invNN/`) compiling the same `src/shared/**` glob.
 - Version differences via `#if INVENTOR2022 … #endif` compile symbols (e.g. `InventorVersion.Year`).
-- Interop HintPath family: `C:\Program Files\Common Files\Autodesk Shared\Extensions <year>\Framework\Interop\Autodesk.Inventor.Interop.dll`. `<EmbedInteropTypes>false</EmbedInteropTypes>`, `<Private>false</Private>`.
+- Inventor API references: `src/InventorReferences.targets`, NuGet packages pinned to each year's first release (`<year>.0.0`). Never raise them to an update: the add-in would not load on a machine without it. `/p:InventorInteropDir=<folder>` uses local DLLs.
 
 ## Key Patterns
 

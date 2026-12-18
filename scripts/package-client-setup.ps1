@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Build the end-user ipt-mcp setup ZIP. Builds every Inventor year in -Years against a real
-  interop (no shape-only DLLs) and stops before packaging if any of them is missing or fails.
+  Build the end-user ipt-mcp setup ZIP. Builds the add-in of every Inventor year in -Years against
+  that year's API assemblies from NuGet (no Inventor needed on this machine) and stops before
+  packaging if a year's assemblies are missing or its build fails.
 .PARAMETER Years
-  Inventor years to package. Default: 2022-2027, which a release ZIP must contain. Pass only the
-  years installed on this machine (for example -Years 2026) for a local build.
+  Inventor years to package. Default: 2022-2027, which a release ZIP must contain. Pass fewer years
+  (for example -Years 2026) for a quicker local build.
 #>
 [CmdletBinding()]
 param(
@@ -56,34 +57,26 @@ $contentsStage = Join-Path $bundleStage 'Contents'
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $serverStage, $contentsStage -Force | Out-Null
 
-function Find-InventorInteropDir([int]$year, [string]$ProgramFiles) {
-    $candidates = @(
-        "$ProgramFiles\Common Files\Autodesk Shared\Extensions $year\Framework\Interop",
-        "$ProgramFiles\Common Files\Autodesk Shared\Inventor Interoperability $year\Bin",
-        "$ProgramFiles\Autodesk\Inventor $year\Bin\Public Assemblies",
-        "$ProgramFiles\Autodesk\Inventor $year\Bin"
-    )
-    foreach ($dir in $candidates) {
-        if (Test-Path (Join-Path $dir 'Autodesk.Inventor.Interop.dll')) { return $dir }
-    }
-    return $null
-}
-
-# A setup ZIP never drops a requested year silently (#22): every year needs its
-# interop before anything is built. Returns year -> interop folder.
-function Resolve-InteropDirs([int[]]$Years, [string]$ProgramFiles) {
-    $dirs = @{}
+# A setup ZIP never drops a requested year silently (#22): before anything is built, every year needs its
+# Inventor API assemblies (src\InventorReferences.targets) in the NuGet folder, signed by Autodesk. The
+# packages come from a third party, so the signature is what ties the DLLs to Autodesk.
+function Assert-InventorApi([int[]]$Years, [string]$PackagesRoot) {
     $missing = @()
+    $unsigned = @()
     foreach ($year in $Years) {
-        $dir = Find-InventorInteropDir $year $ProgramFiles
-        if ($dir) { $dirs[$year] = $dir } else { $missing += $year }
+        foreach ($name in 'Inventor.Interop', 'iLogic.Automation', 'iLogic.Interfaces') {
+            $id = if ($name -eq 'Inventor.Interop') { 'interop' } else { $name.ToLowerInvariant() }
+            $ref = Join-Path $PackagesRoot "tylerwarner.inventor.api.$id\$year.0.0\ref"
+            $dlls = @(Get-ChildItem -Path $ref -Recurse -Filter "Autodesk.$name.dll" -ErrorAction SilentlyContinue)
+            if (-not $dlls.Count) { $missing += $year }
+            foreach ($dll in $dlls) {
+                $signature = Get-AuthenticodeSignature -LiteralPath $dll.FullName
+                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O="Autodesk, Inc\."(,|$)') { $unsigned += "$($dll.Name) ($year)" }
+            }
+        }
     }
-    if ($missing.Count) {
-        $found = @($Years | Where-Object { $dirs.ContainsKey($_) })
-        $hint = if ($found.Count) { " For a local build, pass -Years $($found -join ',')." } else { '' }
-        throw "No Autodesk.Inventor.Interop.dll for Inventor $($missing -join ', '). Install the interop for those years, or leave them out of -Years.$hint"
-    }
-    return $dirs
+    if ($missing.Count) { throw "No Inventor API assemblies for Inventor $(@($missing | Sort-Object -Unique) -join ', ') in $PackagesRoot." }
+    if ($unsigned.Count) { throw "Not signed by Autodesk, refusing to build against: $($unsigned -join ', ')." }
 }
 
 function TfmFor([int]$year) {
@@ -93,11 +86,16 @@ function TfmFor([int]$year) {
 }
 
 $Years = @($Years | Sort-Object -Unique)
-# ProgramW6432 is the 64-bit Program Files folder, also from a 32-bit shell.
-$programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { 'C:\Program Files' }
-$interopDirs = Resolve-InteropDirs $Years $programFiles
-
 Write-Host "=== ipt-mcp package-client-setup ($displayVersion) ==="
+
+function PluginProject([int]$year) { Join-Path $RepoRoot ('src\plugin-inv{0:00}\Bimwright.Ipt.Plugin.Inv{0:00}.csproj' -f ($year - 2000)) }
+
+foreach ($year in $Years) {
+    & dotnet restore (PluginProject $year) -v q
+    if ($LASTEXITCODE -ne 0) { throw "Inventor $year add-in: NuGet restore failed: $LASTEXITCODE" }
+}
+$packagesRoot = (& dotnet nuget locals global-packages --list) -replace '^\s*global-packages:\s*', ''
+Assert-InventorApi $Years $packagesRoot
 
 $serverProject = Join-Path $RepoRoot 'src\server\Bimwright.Ipt.Server.csproj'
 & dotnet publish $serverProject -c $Config -r win-x64 --self-contained true /p:PublishSingleFile=true -o $serverStage
@@ -111,11 +109,9 @@ Move-Item $published $friendly -Force
 $packed = @()
 foreach ($year in $Years) {
     $nn = '{0:00}' -f ($year - 2000)
-    $interopDir = $interopDirs[$year]
-    $csproj = Join-Path $RepoRoot "src\plugin-inv$nn\Bimwright.Ipt.Plugin.Inv$nn.csproj"
     $addin = Join-Path $RepoRoot "src\plugin-inv$nn\Bimwright.Ipt.Inv$nn.addin"
-    Write-Host "[plugin] Inventor $year ($interopDir)"
-    & dotnet build $csproj -c $Config --nologo -v q /p:InventorInteropDir="$interopDir"
+    Write-Host "[plugin] Inventor $year"
+    & dotnet build (PluginProject $year) -c $Config --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "Inventor $year add-in build failed: $LASTEXITCODE" }
     $tfm = TfmFor $year
     $outDir = Join-Path $RepoRoot "src\plugin-inv$nn\bin\$Config\$tfm"
@@ -124,7 +120,8 @@ foreach ($year in $Years) {
     if (-not (Test-Path $dll)) { throw "Built but missing $dll" }
     $dest = Join-Path $contentsStage "$year"
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    Get-ChildItem $outDir -Filter '*.dll' | Where-Object { $_.Name -ne 'Autodesk.Inventor.Interop.dll' } |
+    # Inventor supplies its own assemblies; they are never redistributed.
+    Get-ChildItem $outDir -Filter '*.dll' | Where-Object { $_.Name -notlike 'Autodesk.*' } |
         Copy-Item -Destination $dest -Force
     foreach ($extra in @("$asm.deps.json", "$asm.runtimeconfig.json")) {
         $p = Join-Path $outDir $extra
