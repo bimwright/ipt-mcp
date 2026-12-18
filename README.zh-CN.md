@@ -84,7 +84,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或在装有 Inventor Interop 的机器上打包插件（用 `-Years` 指定该机器已安装的 Inventor 年份）并运行 `install.ps1`：
+3. **或从源码构建安装：** 克隆仓库，构建服务器（无需安装 Inventor）或打包插件（同样无需安装 Inventor；用 `-Years` 限定 Inventor 年份）并运行 `install.ps1`：
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
@@ -95,6 +95,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 **验证：** 在 AI 客户端中配置 `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`，重启客户端，在 Inventor 中打开文件并让 Agent 运行 `inventor_get_document_info`。
+
+**Agent 找不到 Inventor？** Inventor 可能会阻止新插件且不显示提示。在 Inventor 中打开 **Tools > Add-Ins**，选择 **Bimwright Inventor MCP &lt;年份&gt;**，取消勾选 **Block**，勾选 **Loaded/Unloaded** 和 **Load Automatically**，然后点击 **OK**。
 
 完整安装说明（校验和、升级、卸载、源码构建、各客户端配置）：[docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md)。
 

@@ -142,7 +142,7 @@ Camera control, view capture, and CAD/BIM geometry export (paths must stay insid
 | `inventor_export_sat` | No | Export active part or assembly to ACIS SAT (`.sat`, `acis_version=7` for Revit interop). |
 | `inventor_export_bodies_sat` | No | Export solid bodies one SAT file per body across open parts with path preflight and `verify=true` readback. |
 | `inventor_export_bodies_stl` | No | Export solid bodies to STL with a named solid per body (OpenFOAM/CFD): one combined ASCII file or one file per body (ASCII/binary), `units=m|mm`, `tolerance_mm`; shared edges merged, triangles outward, `verify=true` reads back and checks closed surface, volume and bbox. |
-| `inventor_derive_envelope` | No | Create a derived envelope `.ipt` from a part/assembly (`derive_style`, `include_bodies`, lightweight `bounding_box` mode). |
+| `inventor_derive_envelope` | No | Create a derived envelope `.ipt` from a part/assembly (`derive_style`, `include_bodies`, lightweight `bounding_box` mode; the oriented box needs Inventor 2024 or newer). |
 | `inventor_export_dxf` | No | Export a 2D DXF declaring explicit source (`sketch` or `flat_pattern`). |
 | `inventor_view_fit` | Yes | Zoom-fit the active view to model extents without modifying the document. |
 | `inventor_set_view_orientation` | No | Set camera to a standard orientation (`iso_top_right`, `front`, `top`, etc.). |

@@ -27,7 +27,9 @@ integration end to end.
 2. **Launch Inventor**
    Start the Inventor desktop version you deployed for. Close any older instance first so the right
    add-in loads.
-   **Expected:** Inventor starts; the add-in loads with no error dialog.
+   **Expected:** Inventor starts; the add-in loads with no error dialog. On a first start Inventor may
+   block it without a message: allow it as described in
+   [If Inventor blocks the add-in](../install.md#if-inventor-blocks-the-add-in).
 
 3. **Confirm add-in initialization + descriptor**
    Confirm the add-in loaded (no load error in Inventor's Add-In Manager) and that a session

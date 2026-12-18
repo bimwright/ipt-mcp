@@ -84,7 +84,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **Hoặc biên dịch từ mã nguồn:** clone kho mã, build server (không cần cài Inventor) hoặc đóng gói bộ add-in trên máy có Inventor interop (đặt `-Years` theo các năm Inventor đã cài trên máy) rồi chạy `install.ps1`:
+3. **Hoặc biên dịch từ mã nguồn:** clone kho mã, build server (không cần cài Inventor) hoặc đóng gói bộ add-in (cũng không cần cài Inventor; `-Years` giới hạn các năm Inventor) rồi chạy `install.ps1`:
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
@@ -95,6 +95,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 **Kiểm tra kết nối:** trỏ AI client tới `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`, khởi động lại client, mở một tệp trong Inventor và yêu cầu agent chạy `inventor_get_document_info`.
+
+**Agent không tìm thấy Inventor?** Inventor có thể chặn add-in mới mà không hiện thông báo. Trong Inventor, mở **Tools > Add-Ins**, chọn **Bimwright Inventor MCP &lt;năm&gt;**, bỏ chọn **Block**, chọn **Loaded/Unloaded** và **Load Automatically**, rồi nhấn **OK**.
 
 Hướng dẫn cài đặt đầy đủ (kiểm tra checksum, nâng cấp, gỡ cài đặt, build từ nguồn, cấu hình từng client): [docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md).
 

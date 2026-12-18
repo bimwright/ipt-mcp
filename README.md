@@ -84,7 +84,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-3. **Or build and install from source:** clone this repository, build the server (no Inventor required) or package the add-in bundle on a machine with Inventor interop (set `-Years` to the Inventor years installed there), then run `install.ps1`:
+3. **Or build and install from source:** clone this repository, build the server (no Inventor required) or package the add-ins (no Inventor required either; `-Years` limits the Inventor years), then run `install.ps1`:
 
 ```powershell
 git clone https://github.com/bimwright/ipt-mcp.git
@@ -95,6 +95,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 **Verify:** wire `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` in your AI client, restart the client, open a file in Inventor, and ask your agent to run `inventor_get_document_info`.
+
+**Agent finds no Inventor?** Inventor can block a new add-in without showing a message. In Inventor open **Tools > Add-Ins**, select **Bimwright Inventor MCP &lt;year&gt;**, clear **Block**, tick **Loaded/Unloaded** and **Load Automatically**, then click **OK**.
 
 Full setup details (checksum verification, upgrades, uninstall, build from source, per-client wiring): [docs/install.md](docs/install.md) | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md).
 

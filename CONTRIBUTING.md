@@ -13,10 +13,10 @@ Autodesk Inventor 2022–2027. Open an issue before a large PR so we can agree o
   every modern add-in: the 2025/2026 add-ins (`net8.0-windows7.0`) and the 2027 add-in
   (`net10.0-windows7.0`). The .NET 8 runtime is needed only to run the net8 toast host tests.
 - Visual Studio 2022+ or JetBrains Rider.
-- One or more Autodesk Inventor installations (2022–2027) for add-in compile and runtime testing.
+- One or more Autodesk Inventor installations (2022–2027) for runtime testing only.
 
-To compile and run the server + tests *only*, no Inventor installation is required — the server has
-no Inventor reference and compiles only the API-agnostic shared source.
+Nothing here needs Inventor to compile: the server has no Inventor reference, and the add-ins take the
+Inventor API from NuGet.
 
 ### Clone + build
 
@@ -28,24 +28,21 @@ cd ipt-mcp
 dotnet build src/IptMcp.sln -c Debug
 dotnet test  tests/Bimwright.Ipt.Tests -c Debug
 
-# Legacy TFM compatibility check using an installed compatible interop reference:
-dotnet build src/plugin-inv24 -c Debug /p:InventorInteropDir="C:\Program Files\Common Files\Autodesk Shared\Extensions 2027\Framework\Interop"
-
-# Real 2027 compile (needs the .NET 10 SDK and installed Inventor 2027 interop):
+# One Inventor year's add-in:
 dotnet build src/plugin-inv27 -c Debug
 ```
 
-Every add-in compile needs an Inventor interop reference. Pass `/p:InventorInteropDir=...` if the
-interop used for a compatibility check or real build is not at that project's default path
-(`C:\Program Files\Common Files\Autodesk Shared\Extensions <year>\Framework\Interop`).
+`src/InventorReferences.targets` pins the API packages to each year's first release. Do not raise them
+to an update: an add-in built against an update does not load on a machine without it. After a change in
+`src/shared/`, build all six add-ins; the API differs between years. `/p:InventorInteropDir=<folder>`
+builds against local DLLs instead.
 
 **Close every running Inventor before deploying add-in DLLs** — Inventor holds file locks on loaded
 add-ins. The per-user bundle deploys to
 `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle\`.
 
-> Autodesk Inventor binaries and SDK/interop DLLs are **not** redistributed by this repo. Building
-> the add-ins requires a local Inventor installation, the matching interop assemblies, or explicit
-> MSBuild reference-path properties.
+> Autodesk Inventor binaries and SDK/interop DLLs are **not** redistributed by this repo or its
+> Setup package. The NuGet reference packages are used only to compile.
 
 ## Project layout
 
