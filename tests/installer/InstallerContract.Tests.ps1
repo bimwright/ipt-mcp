@@ -222,7 +222,13 @@ try {
         Assert-Outcome (Invoke-Setup 'install.ps1' @('-Years', "$year")) 0 'ok'
         $plugin = @(Get-ChildItem -LiteralPath (Get-ProductPluginPath $year) -Recurse -File)
         Assert ($plugin.Count -gt 0 -and (Test-Path -LiteralPath $script:serverExe)) 'Nothing was installed'
-        $marked = @($plugin + @(Get-ChildItem -LiteralPath $env:APPDATA, (Split-Path -Parent $script:serverExe) -Recurse -File) |
+        # PowerShell 7 cannot read the mark on a path of 260 characters or more,
+        # so look at the installed files from a short folder; a move keeps the mark.
+        $short = Join-Path $testRoot 'mark'
+        $null = New-Item -ItemType Directory -Path $short
+        [IO.Directory]::Move($env:APPDATA, (Join-Path $short 'p'))
+        [IO.Directory]::Move((Split-Path -Parent $script:serverExe), (Join-Path $short 's'))
+        $marked = @(Get-ChildItem -LiteralPath $short -Recurse -File |
             Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue } | ForEach-Object { $_.Name } | Sort-Object -Unique)
         Assert ($marked.Count -eq 0) "Still marked: $($marked -join ', ')"
     }
