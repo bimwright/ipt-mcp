@@ -454,6 +454,7 @@ public static class ExportPathPolicy
         if (!string.IsNullOrEmpty(localAppData))
         {
             AddRoot(roots, Path.Combine(localAppData!, "Bimwright"));
+            AddRoot(roots, Path.Combine(localAppData!, "Claude-Data"));
         }
 
         if (!string.IsNullOrEmpty(appData))
