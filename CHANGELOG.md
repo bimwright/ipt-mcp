@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format is based on
 - `uninstall-all.ps1` also removes the Windows Setup's `setup\` folder and Installed apps entry once everything else is gone (an incomplete removal keeps both, so it can be repeated from there), and `install.ps1` keeps the version shown there up to date. `-Inspect` now gives the reason when a detected client cannot be configured (for example `codex CLI not on PATH`).
 - Fix `uninstall-all.ps1 -Purge` stopping at the first file that is in use: it now deletes the rest of the data folder where it can, and the result lists what is left in `data.remaining` instead of an empty list.
 
+### Fixed
+
+- Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `ipt-mcp` entry that no longer counts, and miss or not remove the real one. Export tools also refuse to write into that folder, as they already did for `%APPDATA%\Claude`.
+
 ## [2.6.0] - 2026-12-18
 
 First release after v2.5.2. v2.5.3 was never published, so v2.6.0 also ships everything listed under 2.5.3 below.

@@ -266,6 +266,7 @@ public sealed class ExportPathPolicyHardeningTests : IDisposable
             Path.Combine(userProfile, ".codex", "config.toml"),
             Path.Combine(userProfile, ".gemini", "settings.json"),
             Path.Combine(appData, "Claude", "claude_desktop_config.json"),
+            Path.Combine(localAppData, "Claude-Data", "claude_test", "claude_desktop_config.json"),
             Path.Combine(appData, "Code", "User", "settings.json"),
             Path.Combine(userProfile, ".ssh", "authorized_keys"),
             Path.Combine(windows, "Temp", "evil.stp"),
