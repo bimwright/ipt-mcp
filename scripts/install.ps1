@@ -732,7 +732,7 @@ function Get-McpClientSpecs {
         # AnthropicClaude installer still reads that same Roaming path.
         # Version 19 moved the MSIX data to Claude-Data\<package family> and no
         # longer reads the config it left behind (MovedPath).
-        [pscustomobject]@{ Name='claude-desktop'; Kind='file'; EntryKind='standard'; RootKey='mcpServers'; ProcName='claude'; ProcPathLike='*WindowsApps*'; MovedPath=(Join-Path $la 'Claude-Data\*\claude_desktop_config.json'); Paths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude\claude_desktop_config.json'), (Join-Path $ra 'Claude\claude_desktop_config.json')); DetectPaths=@((Join-Path $la 'Claude-Data\*'), (Join-Path $la 'Packages\*\LocalCache\Roaming\Claude'), (Join-Path $ra 'Claude'), (Join-Path $la 'AnthropicClaude')) }
+        [pscustomobject]@{ Name='claude-desktop'; Kind='file'; EntryKind='standard'; RootKey='mcpServers'; ProcName='claude'; ProcPathLike='*WindowsApps*'; MovedPath=(Join-Path $la 'Claude-Data\*\claude_desktop_config.json'); Paths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude\claude_desktop_config.json'), (Join-Path $ra 'Claude\claude_desktop_config.json')); DetectPaths=@((Join-Path $la 'Packages\*\LocalCache\Roaming\Claude'), (Join-Path $ra 'Claude'), (Join-Path $la 'AnthropicClaude')) }
         [pscustomobject]@{ Name='cursor';    Kind='file'; EntryKind='standard'; RootKey='mcpServers'; Paths=@((Join-Path $up '.cursor\mcp.json'));            DetectPaths=@((Join-Path $up '.cursor')) }
         # Cline and Roo-style VS Code extensions keep their MCP settings under
         # globalStorage\<publisher>.<ext>\settings - first existing wins.
@@ -1081,12 +1081,9 @@ function Set-McpConfigEntry {
 # app never reads the real %APPDATA%; else a literal path under a detected
 # install dir; else the first literal path (create-if-absent).
 function Resolve-McpConfigPath($spec) {
-    if ($spec.MovedPath) {
-        # The folder decides, not the file: without a config in it the app has none.
-        $moved = @(Get-Item -Path (Split-Path -Parent $spec.MovedPath) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } |
-            ForEach-Object { Join-Path $_.FullName (Split-Path -Leaf $spec.MovedPath) } | Sort-Object { -not [IO.File]::Exists($_) })
-        if ($moved.Count) { return $moved[0] }
-    }
+    # The folder decides, not the file: without a config in it the app has none.
+    $moved = @(Get-McpMovedConfigPaths $spec)
+    if ($moved.Count) { return $moved[0] }
     foreach ($p in $spec.Paths) {
         $hit = @(Resolve-Path $p -ErrorAction SilentlyContinue)
         if ($hit.Count) { return $hit[0].Path }
@@ -1209,10 +1206,20 @@ function Get-JsonConfigProblem([string]$Path) {
     return $null
 }
 
+# The config path in each app folder under MovedPath, the one written last first.
+# Only folders count: the app also keeps a README.txt next to them.
+function Get-McpMovedConfigPaths($spec) {
+    if (-not $spec.MovedPath) { return }
+    Get-Item -Path (Split-Path -Parent $spec.MovedPath) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } |
+        ForEach-Object { Join-Path $_.FullName (Split-Path -Leaf $spec.MovedPath) } |
+        Sort-Object @{ Expression = { [IO.File]::GetLastWriteTimeUtc($_) }; Descending = $true }, @{ Expression = { $_ } }
+}
+
 # A client counts as installed when its CLI is on PATH, its config file
 # exists, or its config directory does.
 function Test-McpClientDetected($spec) {
     if ($spec.Cli -and (Get-Command $spec.Cli -ErrorAction SilentlyContinue)) { return $true }
+    if (@(Get-McpMovedConfigPaths $spec).Count) { return $true }
     foreach ($p in @($spec.Paths) + @($spec.DetectPaths)) {
         if ($p -and (Test-Path $p)) { return $true }
     }

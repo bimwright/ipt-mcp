@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `ipt-mcp` entry that no longer counts, and miss or not remove the real one. Export tools also refuse to write into that folder, as they already did for `%APPDATA%\Claude`.
-- Fix the plug-in keeping the "downloaded from the internet" mark when the Setup ZIP was downloaded in a browser and extracted with File Explorer. Inventor 2024-2027 allow such files in their own settings, so this is a precaution there. The installer already cleared the mark from the server and now clears it from the plug-in too. To repair an existing install, run the installer again.
+- Fix the plug-in keeping the "downloaded from the internet" mark when the Setup ZIP was downloaded in a browser and extracted with File Explorer. Inventor 2024-2027 allow such files in their own settings, so this is a precaution there. The settings of Inventor 2022 and 2023, whose add-ins are the ones that could be refused (`0x80131515`), were not checked. The installer already cleared the mark from the server and now clears it from the plug-in too. To repair an existing install, run the installer again.
 
 ## [2.6.0] - 2026-12-18
 
