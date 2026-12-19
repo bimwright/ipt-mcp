@@ -2176,6 +2176,10 @@ try {
             $manifestFile = Join-Path $SourceDir 'manifest.json'
             if ($manifest -and (Test-Path -LiteralPath $manifestFile -PathType Leaf)) { Copy-Item -LiteralPath $manifestFile -Destination (Join-Path $serverSourceDir 'manifest.json') }
         }
+        # A browser-downloaded ZIP extracted by Explorer marks every file as
+        # coming from the Internet; Copy-Item/Move-Item keep that mark, and .NET
+        # Framework hosts refuse to load a marked plug-in (0x80131515).
+        Get-ChildItem -LiteralPath $script:installStage -Recurse -File | Unblock-File
         # Recheck after staging; a user may have launched Inventor meanwhile.
         Assert-InventorClosed
     }
@@ -2236,9 +2240,6 @@ try {
 
         $serverCommand = Install-IptMcpServer -ServerDir $serverSourceDir -InstallRoot $ServerInstallRoot
         if ($serverCommand -and -not $WhatIfPreference) {
-            # A browser-downloaded ZIP extracted by Explorer marks every file as
-            # coming from the Internet; Copy-Item/Move-Item keep that mark.
-            Get-ChildItem -LiteralPath $ServerInstallRoot -Recurse -File | Unblock-File
             Test-ServerExecutable -Path $serverCommand
             $serverCheck = 'OK'
         } elseif ($serverCommand) {
