@@ -6,7 +6,7 @@ Each release has a Windows Setup (`.exe`, see [Windows Setup](#windows-setup-exe
 
 ## Client Setup ZIP (Recommended)
 
-Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest). Official packages include the self-contained MCP server and per-year Inventor add-ins for 2022-2027, each compiled against the API of that year's first release (years recorded in `manifest.json`).
+Download the client setup ZIP from [GitHub Releases](https://github.com/bimwright/ipt-mcp/releases/latest). Official packages include the self-contained MCP server and per-year Inventor add-ins for 2022-2027, each compiled against the API of that year's first release (years recorded in `manifest.json`). Live verification covers Inventor 2024-2027; Inventor 2022 and 2023 add-ins are build-verified against their Autodesk-signed API assemblies only.
 
 Verify the companion `.zip.sha256` asset before extraction, then preview with `-WhatIf` before installing:
 
