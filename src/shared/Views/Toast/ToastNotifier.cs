@@ -167,7 +167,7 @@ internal sealed class ToastNotifier : IDisposable
         {
             if (_disposed) return saved;
             _pendingConnection = null;
-            if (_activity.Reset()) _host?.RequestRender();
+            ResetCard();
         }
         return saved;
     }
@@ -206,9 +206,19 @@ internal sealed class ToastNotifier : IDisposable
                 if (_disposed) return;
                 _enabled = value;
                 _pendingConnection = null;
-                if (_activity.Reset()) _host?.RequestRender();
+                ResetCard();
             }
         }
+    }
+
+    /// <summary>
+    /// Closes the card now. Reset returns false while a burst still holds the render claim, so always post:
+    /// otherwise the card would stay until that burst's trailing render.
+    /// </summary>
+    private void ResetCard()
+    {
+        _activity.Reset();
+        _host?.RequestRender();
     }
     public bool ShowBranding
     {
@@ -286,7 +296,7 @@ internal sealed class ToastNotifier : IDisposable
                 if (!IsActiveGate || _disposed || !CanCreate()) return false;
                 var model = ToastContentBuilder.Build(e); // includes soft-failure normalization
                 var host = EnsureHost();
-                if (_activity.Record(model, ToastHost.FrameUsable(_ui))) host.RequestRender();
+                if (_activity.Record(model, ToastHost.FrameUsable(_ui))) host.RequestResultRender();
                 return true;
             }
         }
