@@ -273,6 +273,9 @@ public sealed class ToastLightweightHostTests
     public void LW11_Card_keeps_its_offset_when_the_Inventor_window_moves_or_is_resized()
         => WithFrame(frame =>
         {
+            // Small enough to stay on a 1024x768 screen after the move below; at the screen edge the card is held back.
+            frame.Width = 700;
+            frame.Height = 480;
             var activity = new ActivityAggregator();
             var host = new ToastHost(Snapshot(frame), activity, "ipt-mcp 2027", _ => { }, usable: _ => true, motion: () => false);
             try
