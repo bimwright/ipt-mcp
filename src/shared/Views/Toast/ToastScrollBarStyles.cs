@@ -1,5 +1,6 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 #nullable disable
+using System;
 using System.Windows;
 using System.Windows.Markup;
 
@@ -12,7 +13,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
     /// </summary>
     internal static class ToastScrollBarStyles
     {
-        internal static ResourceDictionary Create() => (ResourceDictionary)XamlReader.Parse(@"
+        [ThreadStatic]
+        private static ResourceDictionary _cached;
+
+        internal static ResourceDictionary Create()
+        {
+            if (_cached != null)
+                return _cached;
+            _cached = (ResourceDictionary)XamlReader.Parse(@"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
                     xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
   <Style x:Key='ToastTrackButton' TargetType='{x:Type RepeatButton}'>
@@ -91,7 +99,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
     </Setter.Value></Setter>
   </Style>
 </ResourceDictionary>");
+            return _cached;
+        }
     }
 }
-
 #endif
