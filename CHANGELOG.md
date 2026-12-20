@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-20
+
+Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Inventor 2022 or 2023 refused the plug-in after an install from a downloaded ZIP, run the v2.6.1 installer over it.
+
 ### Added
 
 - Add a Windows Setup: `IptMcp.Setup-v<version>-win-x64.exe` with a `.sha256`, next to the Setup ZIP. The wizard shows the Inventor versions and AI apps it finds, connects only the apps you tick, and changes nothing before **Install**. The last page says how to allow the add-in, which Inventor blocks at first. ipt-mcp then appears in Windows **Installed apps**, where it can be removed without the downloaded file; your settings and history are kept unless you choose to delete them. It runs the same `install.ps1` and `uninstall-all.ps1` as the ZIP. The file is not code-signed yet.
@@ -14,7 +18,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
-- Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. The installer still read the file that the app left behind, so it could report an old `ipt-mcp` entry that no longer counts, and miss or not remove the real one. Export tools also refuse to write into that folder, as they already did for `%APPDATA%\Claude`.
+- Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. Only app folders count (`README.txt` next to them is ignored), and when several folders exist the most recently written config wins. Export tools also refuse to write into `%LOCALAPPDATA%\Claude-Data`, as they already did for `%APPDATA%\Claude`.
 - Fix the plug-in keeping the "downloaded from the internet" mark when the Setup ZIP was downloaded in a browser and extracted with File Explorer. Inventor 2024-2027 allow such files in their own settings, so this is a precaution there. The settings of Inventor 2022 and 2023, whose add-ins are the ones that could be refused (`0x80131515`), were not checked. The installer already cleared the mark from the server and now clears it from the plug-in too. To repair an existing install, run the installer again.
 
 ## [2.6.0] - 2026-12-18
