@@ -16,7 +16,8 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests;
 
 /// <summary>
 /// The lightweight card behind the real Inventor-side notifier, host and dedicated toast thread: which renders are
-/// coalesced, what a display change may touch, and what is left behind when the thread ends.
+/// coalesced, how the card follows the Inventor window and its work area, what a display change may touch, and what
+/// is left behind when the thread ends.
 /// </summary>
 public sealed class ToastLightweightHostTests
 {
@@ -171,8 +172,18 @@ public sealed class ToastLightweightHostTests
                 Assert.True(Wait(() => toast.HasWindow));
                 var handler = Assert.Single(DisplayHandlers(), h => ReferenceEquals(h.Target, toast.Manager));
 
-                IReadOnlyList<ToastBounds> stale = new[] { new ToastBounds(0, 0, 1, 1) };
-                toast.Do(() => SetField(toast.Manager, "_cachedMonitorsPx", stale));
+                // What the manager remembers from before a second monitor was unplugged. The Inventor monitor itself
+                // has not changed, so nothing but the event can tell that this is out of date.
+                var home = toast.Settle();
+                var stale = toast.Do(() => ((IReadOnlyList<ToastBounds>)FieldValue(toast.Manager, "_cachedMonitorsPx")!)
+                    .Concat(new[] { new ToastBounds(-9000, 0, 1000, 1000) }).ToArray());
+                toast.Do(() =>
+                {
+                    SetField(toast.Manager, "_cachedMonitorsPx", stale);
+                    SetField(toast.Manager, "_lastTargetLeftPx", home.Left + 300);
+                    toast.Manager.Reposition();
+                });
+                Assert.Equal(home.Left + 300, toast.Rect().Left); // the remembered position is in use
                 using var entered = new ManualResetEventSlim();
                 using var release = new ManualResetEventSlim();
                 toast.Dispatcher.BeginInvoke(new Action(() => { entered.Set(); release.Wait(5000); }));
@@ -186,6 +197,8 @@ public sealed class ToastLightweightHostTests
                 }
                 finally { release.Set(); }
                 toast.Drain();
+                toast.Do(toast.Manager.Reposition);
+                Assert.Equal(home, toast.Rect());
                 Assert.NotSame(stale, toast.Do(() => FieldValue(toast.Manager, "_cachedMonitorsPx")));
 
                 host.Shutdown();
@@ -215,6 +228,71 @@ public sealed class ToastLightweightHostTests
                     new ToastHost(InventorUiSnapshot.Empty, new ActivityAggregator(), "ipt-mcp 2027", _ => { }));
             Thread.Sleep(500); // the late thread subscribes, sees that it was given up on and ends
             Assert.Equal(before, ManagerSubscriptions());
+        });
+
+    [Fact]
+    public void LW11_Card_keeps_its_offset_when_the_Inventor_window_moves_or_is_resized()
+        => WithFrame(frame =>
+        {
+            var activity = new ActivityAggregator();
+            var host = new ToastHost(Snapshot(frame), activity, "ipt-mcp 2027", _ => { }, usable: _ => true, motion: () => false);
+            try
+            {
+                if (activity.RecordResult("First", "Done", true, null, true)) host.RequestResultRender();
+                var toast = new Toast(host);
+                Assert.True(Wait(() => toast.HasWindow));
+
+                // Top left: the card hangs on the window's position.
+                var card = toast.Settle();
+                var owner = WindowRect(frame);
+                frame.Left += 160;
+                frame.Top += 60;
+                var moved = WindowRect(frame);
+                Assert.True(moved.Left > owner.Left && moved.Top > owner.Top);
+                Assert.True(Wait(() => toast.Rect() is var now && now.Left - moved.Left == card.Left - owner.Left
+                    && now.Top - moved.Top == card.Top - owner.Top), "the card did not follow the moved window");
+
+                // Bottom right: it hangs on the size too.
+                host.SetPosition(new ToastPositionOptions(true, true));
+                toast.Drain();
+                card = toast.Settle();
+                owner = WindowRect(frame);
+                frame.Width -= 120;
+                frame.Height -= 90;
+                var resized = WindowRect(frame);
+                Assert.True(resized.Right < owner.Right && resized.Bottom < owner.Bottom);
+                Assert.True(Wait(() => toast.Rect() is var now && resized.Right - now.Right == owner.Right - card.Right
+                    && resized.Bottom - now.Bottom == owner.Bottom - card.Bottom), "the card did not follow the resized window");
+            }
+            finally { host.Shutdown(); }
+        });
+
+    [Fact]
+    public void LW11_Card_returns_to_its_corner_when_a_docked_bar_closes_without_a_display_change()
+        => WithFrame(frame =>
+        {
+            var activity = new ActivityAggregator();
+            var host = new ToastHost(Snapshot(frame), activity, "ipt-mcp 2027", _ => { }, usable: _ => true, motion: () => false);
+            try
+            {
+                if (activity.RecordResult("First", "Done", true, null, true)) host.RequestResultRender();
+                var toast = new Toast(host);
+                Assert.True(Wait(() => toast.HasWindow));
+                var home = toast.Settle();
+
+                // What the manager remembers from while the bar was docked on the left: a work area that began 440 px
+                // further right, and the card pushed to its edge. The real work area has no bar.
+                var barred = new ToastBounds(home.Left + 440, 0, 1400, 1000);
+                toast.Do(() =>
+                {
+                    Assert.NotNull(FieldValue(toast.Manager, "_lastPosWindow"));
+                    SetField(toast.Manager, "_cachedMonitorsPx", new[] { barred });
+                    SetField(toast.Manager, "_lastTargetLeftPx", home.Left + 440);
+                    toast.Manager.Reposition(); // the owner tracker's call
+                });
+                Assert.Equal(home, toast.Rect());
+            }
+            finally { host.Shutdown(); }
         });
 
     [Fact]
@@ -318,6 +396,16 @@ public sealed class ToastLightweightHostTests
         /// <summary>Returns once everything posted so far has run.</summary>
         internal void Drain() => Dispatcher.Invoke(() => { }, DispatcherPriority.Normal);
 
+        internal NativeRect Rect() => Do(() => WindowRect(Window!));
+
+        /// <summary>Places the card once more, so its final size counts, and returns where it rests.</summary>
+        internal NativeRect Settle() => Do(() =>
+        {
+            Window!.UpdateLayout();
+            Manager.Reposition();
+            return WindowRect(Window!);
+        });
+
         /// <summary>The next live result falls inside a burst whose timer does not fire by itself.</summary>
         internal void HoldBursts() => Do(() =>
         {
@@ -336,6 +424,16 @@ public sealed class ToastLightweightHostTests
         }
         finally { frame.Close(); }
     });
+
+    /// <summary>Physical pixels, as the manager positions the card.</summary>
+    private static NativeRect WindowRect(Window window)
+    {
+        Assert.True(GetWindowRect(new WindowInteropHelper(window).Handle, out var rect));
+        return rect;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
     private static InventorUiSnapshot Snapshot(Window frame) => new(true, new WindowInteropHelper(frame).Handle.ToInt64(), 0);
 

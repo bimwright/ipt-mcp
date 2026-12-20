@@ -695,6 +695,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
             var basisPx = basisDip * winPxPerDip;
 
+            // A taskbar or docked bar that changes moves only the work area and raises no DisplaySettingsChanged.
+            // The owner's area is read live, so a cache that does not hold it is out of date.
+            if (_cachedMonitorsPx != null && !ContainsArea(_cachedMonitorsPx, ownerWorkPx))
+            {
+                _cachedMonitorsPx = null;
+                _lastPosWindow = null;
+            }
+
             if (!animate && !window.IsPositionAnimating && window.IsVisible
                 && ReferenceEquals(_lastPosWindow, window)
                 && _lastPosOwnerPx.Left == ownerPx.Left && _lastPosOwnerPx.Top == ownerPx.Top
@@ -955,6 +963,17 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private IReadOnlyList<ToastBounds> GetCachedMonitorWorkAreasPx()
         {
             return _cachedMonitorsPx ?? (_cachedMonitorsPx = GetAllMonitorWorkAreasPx());
+        }
+
+        private static bool ContainsArea(IReadOnlyList<ToastBounds> areas, ToastBounds area)
+        {
+            for (var i = 0; i < areas.Count; i++)
+            {
+                if (areas[i].Left == area.Left && areas[i].Top == area.Top
+                    && areas[i].Width == area.Width && areas[i].Height == area.Height)
+                    return true;
+            }
+            return false;
         }
 
         private static IReadOnlyList<ToastBounds> GetAllMonitorWorkAreasPx()
