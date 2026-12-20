@@ -80,7 +80,13 @@ internal sealed class ToastHost
                 if (Volatile.Read(ref _stopped) == 0) Dispatcher.Run();
             }
             catch { ready.TrySetResult(false); }
-            finally { _track?.Stop(); CloseWindow(); }
+            finally
+            {
+                _track?.Stop();
+                CloseWindow();
+                // Every way this thread can end, not only Shutdown, must release the static display subscription.
+                try { _manager?.Dispose(); } catch { }
+            }
         }) { IsBackground = true, Name = "Bimwright.Ipt.Toast" };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
@@ -111,7 +117,11 @@ internal sealed class ToastHost
         if (changed != null) _positionChanged = changed;
         Post(() => _manager?.ApplyPosition());
     }
-    public void RequestRender() => Post(Render);
+    /// <summary>Status cards, previews, resets and toggles: drawn at once.</summary>
+    public void RequestRender() => Post(() => Render(liveResult: false));
+
+    /// <summary>A live tool result: a burst of them is drawn at most every 60 ms.</summary>
+    public void RequestResultRender() => Post(() => Render(liveResult: true));
 
     /// <summary>Glass opacity in percent (50-100, step 2).</summary>
     public int GlassOpacity => _glassOpacity;
@@ -163,15 +173,17 @@ internal sealed class ToastHost
         try { _dispatcher.BeginInvoke(action); } catch { }
     }
 
-    private void Render()
+    private void Render(bool liveResult)
     {
         var manager = _manager;
-        if (manager == null) return;
+        // A render posted before Shutdown can still be queued behind it.
+        if (manager == null || Volatile.Read(ref _stopped) != 0) return;
         // Re-evaluate at render time too: a posted result can race minimize/modal changes.
         var usable = _usable(_ui);
         manager.SetOwnerHandle(new IntPtr(_ui.MainHwnd));
         _activity.Tick(usable);
-        manager.Render();
+        if (liveResult) manager.ScheduleRender();
+        else manager.Render();
         manager.Reposition();
         UpdateTimer();
     }
@@ -200,7 +212,8 @@ internal sealed class ToastHost
     private void UpdateTimer()
     {
         // Pending state (no HWND) still needs a Win32 tracker. Inventor has no Idling event.
-        if (_activity.HasUnrenderedResults || _manager?.HasWindow == true) _track?.Start();
+        // So does a burst waiting for its trailing render: the old card can close before that render opens a new one.
+        if (_activity.HasUnrenderedResults || _manager?.HasWindow == true || _manager?.HasPendingRender == true) _track?.Start();
         else _track?.Stop();
     }
 

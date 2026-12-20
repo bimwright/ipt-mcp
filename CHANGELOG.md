@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Make the activity card much lighter to draw (rvt-mcp v2.6.1 parity). Settings, texts and counters are unchanged.
+  - The card no longer uses WPF blur, drop-shadow or mask effects. A result now shows as a short colour ripple on the status orb instead of a wave around the card, **Toast Brand** fades in instead of wiping, and the rim no longer follows the pointer.
+  - Opening or closing the card resizes its window once instead of on every animation frame, and a new result is added to the timeline without rebuilding the other rows.
+  - A burst of tool results is drawn at most about 16 times a second and always ends on the latest counts. Turning toasts off still shows at once; so do status cards and previews, unless a redraw is already waiting (at most 60 ms).
+  - Capture thumbnails are read and decoded in the background. Until a new capture has loaded, clicking opens the one that is shown.
+  - Animations turn off by themselves in a Remote Desktop session.
+
 ## [2.6.1] - 2026-12-20
 
 Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Inventor 2022 or 2023 refused the plug-in after an install from a downloaded ZIP, run the v2.6.1 installer over it.
