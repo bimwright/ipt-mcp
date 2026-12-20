@@ -16,6 +16,10 @@ Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Inv
 - `uninstall-all.ps1` also removes the Windows Setup's `setup\` folder and Installed apps entry once everything else is gone (an incomplete removal keeps both, so it can be repeated from there), and `install.ps1` keeps the version shown there up to date. `-Inspect` now gives the reason when a detected client cannot be configured (for example `codex CLI not on PATH`).
 - Fix `uninstall-all.ps1 -Purge` stopping at the first file that is in use: it now deletes the rest of the data folder where it can, and the result lists what is left in `data.remaining` instead of an empty list.
 
+### Changed
+
+- Clarify the verification scope in `README*.md` (`Supported Versions`) and `docs/install.md`: release packages ship prebuilt add-ins for Inventor 2022-2027, with live verification covering Inventor 2024-2027 and build-only verification for Inventor 2022-2023.
+
 ### Fixed
 
 - Find the Claude Desktop config where version 19 keeps it on Windows: `%LOCALAPPDATA%\Claude-Data\<package>\`. Only app folders count (`README.txt` next to them is ignored), and when several folders exist the most recently written config wins. Export tools also refuse to write into `%LOCALAPPDATA%\Claude-Data`, as they already did for `%APPDATA%\Claude`.

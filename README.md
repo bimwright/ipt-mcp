@@ -125,13 +125,14 @@ Autodesk Inventor .NET API (2022-2027)
 
 ## Supported Versions
 
-| Version | Target Framework | Transport | Notes |
+| Version | Target Framework | Transport | Verification Status |
 |---|---|---|---|
-| 2022-2024 | `net48` | Loopback TCP | Per-year shell compiled from shared source |
-| 2025-2026 | `net8.0-windows7.0` | Named Pipe | Avoids Windows loopback firewall prompt |
-| 2027 | `net10.0-windows7.0` | Named Pipe | Native .NET 10 host target (`UseInventorAssemblyContext`) |
+| 2022-2023 | `net48` | Loopback TCP | Build-verified against Autodesk Inventor API reference assemblies (not live-tested) |
+| 2024 | `net48` | Loopback TCP | Live-verified (per-year shell compiled from shared source) |
+| 2025-2026 | `net8.0-windows7.0` | Named Pipe | Live-verified (avoids Windows loopback firewall prompt) |
+| 2027 | `net10.0-windows7.0` | Named Pipe | Live-verified (native .NET 10 host target, `UseInventorAssemblyContext`) |
 
-Always use 4-digit calendar years (`2022-2027`), never legacy version codes. Check `manifest.json` in each Setup ZIP for the exact prebuilt Inventor years included.
+Release packages include prebuilt add-ins for all six years (`2022-2027`, listed in `manifest.json`); live verification covers Inventor `2024-2027`, while `2022-2023` are build-verified only. Always use 4-digit calendar years (`2022-2027`), never legacy version codes.
 
 ## Tools
 

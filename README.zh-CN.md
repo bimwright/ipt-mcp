@@ -125,13 +125,14 @@ Autodesk Inventor .NET API (2022-2027)
 
 ## 支持的版本
 
-| 版本 | 目标框架 | 传输方式 | 说明 |
+| 版本 | 目标框架 | 传输方式 | 验证状态 |
 |---|---|---|---|
-| 2022-2024 | `net48` | Loopback TCP | 由共享源码编译的各年份外壳 |
-| 2025-2026 | `net8.0-windows7.0` | Named Pipe | 避免现代 Windows 的回环防火墙提示 |
-| 2027 | `net10.0-windows7.0` | Named Pipe | 原生 .NET 10 目标（`UseInventorAssemblyContext`） |
+| 2022-2023 | `net48` | Loopback TCP | 已基于 Autodesk Inventor API 参考程序集完成编译验证（未进行实机验证） |
+| 2024 | `net48` | Loopback TCP | 已完成实机验证（由共享源码编译的各年份外壳） |
+| 2025-2026 | `net8.0-windows7.0` | Named Pipe | 已完成实机验证（避免现代 Windows 的回环防火墙提示） |
+| 2027 | `net10.0-windows7.0` | Named Pipe | 已完成实机验证（原生 .NET 10 目标，`UseInventorAssemblyContext`） |
 
-所有配置均使用 4 位公历年份（`2022-2027`），不要使用旧版代号。请查看各 Setup ZIP 中的 `manifest.json` 确认预编译年份列表。
+官方安装包预打包全部 6 个年份插件（`2022-2027`，清单见 `manifest.json`）；实机验证覆盖 Inventor `2024-2027`，`2022-2023` 仅完成编译验证。所有配置均使用 4 位公历年份（`2022-2027`），不要使用旧版代号。
 
 ## 工具
 

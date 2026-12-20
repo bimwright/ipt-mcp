@@ -125,13 +125,14 @@ Autodesk Inventor .NET API (2022-2027)
 
 ## 対応バージョン
 
-| バージョン | ターゲットフレームワーク | 通信方式 | 備考 |
+| バージョン | ターゲットフレームワーク | 通信方式 | 検証状況 |
 |---|---|---|---|
-| 2022-2024 | `net48` | Loopback TCP | 共通ソースから年次シェルをビルド |
-| 2025-2026 | `net8.0-windows7.0` | Named Pipe | Windows ループバックファイアウォール警告を回避 |
-| 2027 | `net10.0-windows7.0` | Named Pipe | ネイティブ .NET 10 ターゲット（`UseInventorAssemblyContext`） |
+| 2022-2023 | `net48` | Loopback TCP | Autodesk Inventor API 参照アセンブリでビルド検証済み（実機未検証） |
+| 2024 | `net48` | Loopback TCP | 実機検証済み（共通ソースから年次シェルをビルド） |
+| 2025-2026 | `net8.0-windows7.0` | Named Pipe | 実機検証済み（Windows ループバックファイアウォール警告を回避） |
+| 2027 | `net10.0-windows7.0` | Named Pipe | 実機検証済み（ネイティブ .NET 10 ターゲット、`UseInventorAssemblyContext`） |
 
-常に 4 桁の西暦（`2022-2027`）を使用してください。Setup ZIP に含まれるビルド済み年次は各 ZIP 内の `manifest.json` を確認してください。
+リリースパッケージには 2022-2027 の全 6 年次アドインが同梱されます（`manifest.json` に記載）。実機検証済みは Inventor `2024-2027` で、`2022-2023` はビルド検証のみです。常に 4 桁の西暦（`2022-2027`）を使用してください。
 
 ## ツール
 

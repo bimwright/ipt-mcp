@@ -125,13 +125,14 @@ Autodesk Inventor .NET API (2022-2027)
 
 ## Phiên bản hỗ trợ
 
-| Phiên bản | Target Framework | Kênh truyền | Ghi chú |
+| Phiên bản | Target Framework | Kênh truyền | Trạng thái xác minh |
 |---|---|---|---|
-| 2022-2024 | `net48` | Loopback TCP | Shell theo năm biên dịch từ mã nguồn dùng chung |
-| 2025-2026 | `net8.0-windows7.0` | Named Pipe | Tránh cảnh báo tường lửa loopback trên Windows mới |
-| 2027 | `net10.0-windows7.0` | Named Pipe | Mục tiêu .NET 10 gốc (`UseInventorAssemblyContext`) |
+| 2022-2023 | `net48` | Loopback TCP | Đã xác minh biên dịch với bộ tham chiếu Autodesk Inventor API (chưa kiểm chứng trực tiếp) |
+| 2024 | `net48` | Loopback TCP | Đã xác minh trực tiếp (shell theo năm biên dịch từ mã nguồn dùng chung) |
+| 2025-2026 | `net8.0-windows7.0` | Named Pipe | Đã xác minh trực tiếp (tránh cảnh báo tường lửa loopback trên Windows mới) |
+| 2027 | `net10.0-windows7.0` | Named Pipe | Đã xác minh trực tiếp (mục tiêu .NET 10 gốc, `UseInventorAssemblyContext`) |
 
-Luôn dùng năm lịch 4 chữ số (`2022-2027`), không dùng mã phiên bản cũ. Xem `manifest.json` trong từng gói Setup ZIP để biết danh sách năm Inventor được đóng gói sẵn.
+Gói phát hành đóng gói sẵn add-in cho đủ 6 năm (`2022-2027`, liệt kê trong `manifest.json`); xác minh trực tiếp áp dụng cho Inventor `2024-2027`, còn `2022-2023` chỉ mới xác minh biên dịch. Luôn dùng năm lịch 4 chữ số (`2022-2027`), không dùng mã phiên bản cũ.
 
 ## Công cụ
 
