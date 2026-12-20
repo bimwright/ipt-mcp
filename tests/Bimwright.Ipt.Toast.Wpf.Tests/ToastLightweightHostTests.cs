@@ -2,12 +2,15 @@ using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Views.Toast;
 using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
@@ -84,6 +87,29 @@ public sealed class ToastLightweightHostTests
             notifier.SetGlassOpacity(60, showPreview: true);
             toast.Drain();
             Assert.Equal("60%", toast.Do(() => Field<ToastCardViewModel>(toast.Window!, "_card").Body));
+        });
+
+    [Fact]
+    public void LW08_Connection_and_toggle_cards_replace_an_open_status_card_at_once()
+        => WithFrame(frame =>
+        {
+            using var notifier = new ToastNotifier(true, "ipt-mcp 2027", _ => { });
+            notifier.UpdateSnapshot(Snapshot(frame));
+            Assert.True(notifier.NotifyConnection("TCP:1111"));
+            var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+            toast.Drain();
+            Assert.EndsWith("TCP:1111", toast.Do(() => toast.Card.Body));
+
+            // With no card open every render is immediate, so only an open one shows which way was taken.
+            toast.HoldBursts();
+            Assert.True(notifier.NotifyConnection("TCP:2222"));
+            toast.Drain();
+            Assert.EndsWith("TCP:2222", toast.Do(() => toast.Card.Body));
+
+            toast.HoldBursts();
+            notifier.NotifyToggle(persisted: true);
+            toast.Drain();
+            Assert.Equal(L.T("toast.status.enabled"), toast.Do(() => toast.Card.Title));
         });
 
     [Fact]
@@ -218,15 +244,28 @@ public sealed class ToastLightweightHostTests
             var host = new ToastHost(InventorUiSnapshot.Empty, new ActivityAggregator(), "ipt-mcp 2027", _ => { });
             Assert.Equal(before + 1, ManagerSubscriptions());
             Field<Dispatcher>(host, "_dispatcher").BeginInvokeShutdown(DispatcherPriority.Send);
-            Assert.True(Wait(() => ManagerSubscriptions() == before));
+            Assert.True(Field<Thread>(host, "_thread").Join(5000));
+            Assert.Equal(before, ManagerSubscriptions());
 
-            // Startup runs past its 5 s limit and the thread finishes it later.
-            var eventLock = typeof(SystemEvents).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
-                .Single(f => f.Name.IndexOf("eventLockObject", StringComparison.OrdinalIgnoreCase) >= 0).GetValue(null)!;
-            lock (eventLock)
-                Assert.Throws<InvalidOperationException>(() =>
-                    new ToastHost(InventorUiSnapshot.Empty, new ActivityAggregator(), "ipt-mcp 2027", _ => { }));
-            Thread.Sleep(500); // the late thread subscribes, sees that it was given up on and ends
+            // Startup runs past its 5 s limit while the subscription is blocked, and the thread finishes it later.
+            // The constructor runs on an instance made beforehand, because a plain "new" that throws hides the thread.
+#if NETFRAMEWORK
+            var late = (ToastHost)FormatterServices.GetUninitializedObject(typeof(ToastHost));
+#else
+            var late = (ToastHost)RuntimeHelpers.GetUninitializedObject(typeof(ToastHost));
+#endif
+            var constructor = typeof(ToastHost).GetConstructors().Single();
+            var arguments = constructor.GetParameters().Select(_ => Type.Missing).ToArray();
+            arguments[0] = InventorUiSnapshot.Empty;
+            arguments[1] = new ActivityAggregator();
+            arguments[2] = "ipt-mcp 2027";
+            arguments[3] = (Action<string>)(_ => { });
+            lock (SystemEventsLock)
+            {
+                var error = Assert.Throws<TargetInvocationException>(() => constructor.Invoke(late, arguments));
+                Assert.IsType<InvalidOperationException>(error.InnerException);
+            }
+            Assert.True(Field<Thread>(late, "_thread").Join(5000), "the late toast thread did not end");
             Assert.Equal(before, ManagerSubscriptions());
         });
 
@@ -387,6 +426,7 @@ public sealed class ToastLightweightHostTests
         internal Dispatcher Dispatcher { get; }
         internal McpToastManager Manager { get; }
         internal McpToastWindow? Window => Do(() => (McpToastWindow?)FieldValue(Manager, "_window"));
+        internal ToastCardViewModel Card => Field<ToastCardViewModel>(Window!, "_card");
         internal bool HasWindow => Do(() => Manager.HasWindow);
         internal bool HasPendingRender => Do(() => Manager.HasPendingRender);
 
@@ -440,16 +480,23 @@ public sealed class ToastLightweightHostTests
     private static ToastEvent Result(string command, bool ok) => new(command, ok,
         ok ? new JObject { ["ok"] = true } : null, ok ? null : "API_ERROR", ok ? null : "Failed", 10, false);
 
+    /// <summary>Guards the subscriber lists of SystemEvents; other threads of this process change them too.</summary>
+    private static object SystemEventsLock => typeof(SystemEvents).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
+        .Single(f => f.Name.IndexOf("eventLockObject", StringComparison.OrdinalIgnoreCase) >= 0).GetValue(null)!;
+
     /// <summary>Delegates subscribed to SystemEvents.DisplaySettingsChanged (and its sibling events) in this process.</summary>
     private static List<Delegate> DisplayHandlers()
     {
         const BindingFlags hidden = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
         var found = new List<Delegate>();
         var table = typeof(SystemEvents).GetFields(hidden).Single(f => typeof(IDictionary).IsAssignableFrom(f.FieldType));
-        if (table.GetValue(null) is not IDictionary handlers) return found;
-        foreach (IEnumerable list in handlers.Values)
-            foreach (var entry in list)
-                found.Add((Delegate)entry.GetType().GetFields(hidden).Single(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).GetValue(entry)!);
+        lock (SystemEventsLock)
+        {
+            if (table.GetValue(null) is not IDictionary handlers) return found;
+            foreach (IEnumerable list in handlers.Values)
+                foreach (var entry in list)
+                    found.Add((Delegate)entry.GetType().GetFields(hidden).Single(f => typeof(Delegate).IsAssignableFrom(f.FieldType)).GetValue(entry)!);
+        }
         return found;
     }
 
