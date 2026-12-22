@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- `install.ps1 -Years` and the Windows Setup now change only the Inventor versions you choose, as in rvt-mcp. Until now every version that already had ipt-mcp was updated as well. A version you leave out keeps its add-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Make the activity card much lighter to draw (rvt-mcp v2.6.1 parity). Settings, texts and counters are unchanged.
   - The card no longer uses WPF blur, drop-shadow or mask effects. A result now shows as a short colour ripple on the status orb instead of a wave around the card, **Toast Brand** fades in instead of wiping, and the rim no longer follows the pointer.
   - Opening or closing the card resizes its window once instead of on every animation frame, and a new result is added to the timeline without rebuilding the other rows.

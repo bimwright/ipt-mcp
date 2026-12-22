@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File "$dir\install.ps1" -Client claude,curso
 What `install.ps1` does:
 
 - Refuses to run while any `Inventor.exe` process is running (close every Inventor window first).
-- Deploys the Inventor add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle\` with the add-in for each installed Inventor 2022-2027 year the package ships (`-Years` chooses). When no Inventor year can be detected it installs every packed year and warns `HOST_YEARS_UNKNOWN`; Inventor loads only the add-in of its own year. A year already installed is updated with it, and a year the package no longer ships is removed (`MANAGED_YEAR_DROPPED`).
+- Deploys the Inventor add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle\` with the add-in for each installed Inventor 2022-2027 year the package ships (`-Years` chooses). When no Inventor year can be detected it installs every packed year and warns `HOST_YEARS_UNKNOWN`; Inventor loads only the add-in of its own year. With `-Years` only those years change and another installed year stays as it is; without it, a year already installed is updated too, and a year the package no longer ships is removed (`MANAGED_YEAR_DROPPED`).
 - Removes stray per-user add-in manifests carrying `ipt-mcp` ClientIds. A machine-wide copy under `%ProgramData%` blocks the install until removed with administrator rights.
 - Installs the server to the fixed per-user path `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe`.
 - Verifies installed bundle files byte-for-byte against the package, smoke-checks `ipt-mcp.exe --help`, and rolls back automatically on error.
@@ -56,7 +56,7 @@ From v2.6.1, `IptMcp.Setup-v<version>-win-x64.exe` is the same package with a wi
 
 1. Compare the file with its `.sha256` asset: `Get-FileHash .\IptMcp.Setup-v<version>-win-x64.exe`. The file is not code-signed yet, so Windows SmartScreen may show a warning.
 2. Close Inventor and run the file as your normal Windows user. It needs no administrator rights.
-3. Choose the Inventor versions. A version that already has ipt-mcp is always updated with the rest, because every installed Inventor version must match the server.
+3. Choose the Inventor versions to add or update. A version you leave unticked stays as it is. If it already has ipt-mcp, its older add-in then runs with the newer server, and some tools may not work there until you update it too.
 4. Tick the AI apps to connect. None is ticked for you, and an app that already starts this server needs no tick. Claude Desktop uses the `.mcpb` extension from the same [GitHub release](https://github.com/bimwright/ipt-mcp/releases/latest) instead.
 5. Check the plan and click **Install**. Nothing changes before that. The last page says what is left to do, including how to [allow the add-in](#if-inventor-blocks-the-add-in) in Inventor; "installed" does not mean that Inventor and your AI app are connected yet, so finish with the verification step of the [README quick start](../README.md#quick-start).
 
@@ -69,7 +69,7 @@ Switches for an unattended run, for example by an IT administrator for the signe
 | Command | Effect |
 |---|---|
 | `IptMcp.Setup-v<version>-win-x64.exe /VERYSILENT /SUPPRESSMSGBOXES` | Install for every detected Inventor version (every packed version when none is detected); connect no AI app |
-| `... /YEARS=2025,2026` | Only these Inventor versions (plus those that already have ipt-mcp) |
+| `... /YEARS=2025,2026` | Only these Inventor versions; another one that already has ipt-mcp stays as it is |
 | `... /CLIENTS=codex,vscode` | Also connect these AI apps, with the names `install.ps1 -Client` takes |
 | `... /LOG="C:\path\setup.log"` | Write the log there instead of `%TEMP%` |
 | `"%LOCALAPPDATA%\Bimwright\ipt-mcp\setup\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES` | Remove ipt-mcp and keep user data; add `/PURGE` to delete user data too |

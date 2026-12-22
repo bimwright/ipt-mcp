@@ -202,6 +202,25 @@ try {
         Assert ($code -ne 0) 'Setup left out a requested Inventor version and reported success'
         Assert (-not (Test-Path -LiteralPath $script:root) -and -not (Test-Path -LiteralPath $installedApps)) 'Setup changed something'
     }
+    Test 'IC-GUI-04 IC-YRS-02 /YEARS leaves another Inventor version as it is, and the plan says so' {
+        New-Case
+        $other = $Product.ExtraManagedYear
+        Add-ProductManagedYear $other
+        $keptDir = Get-ProductPluginPath $other
+        $bundleManifest = Join-Path (Get-ProductBundleRoot) 'PackageContents.xml'
+        Write-Text $bundleManifest ('<?xml version="1.0" encoding="utf-8"?><ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Inventor" ProductCode="{{B1MW0001-0000-0000-0000-000000000001}}"><Components><ComponentEntry AppName="older release" ModuleName="./Contents/{0}/Bimwright.Ipt.Inv{1}.addin" /></Components></ApplicationPackage>' -f $other, ($other - 2000))
+        $before = @(Get-ChildItem -LiteralPath $keptDir -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ','
+        $plan = Invoke-Bridge 'Preview' @('-Years', "$year")
+        Assert ((@(Get-Listed $plan.years 'action') -join ',') -eq 'installed,unchanged') "Plan: $(@(Get-Listed $plan.years 'action') -join ',')"
+        $notes = @(Get-Listed $plan.warnings)
+        Assert ($notes.Count -eq 1 -and $notes[0] -match "$other") "Warnings: $($notes -join ' | ')"
+        Install-Exe
+        Assert (Test-Path -LiteralPath (Join-Path (Get-ProductPluginPath $year) $pluginDll)) 'Chosen version not installed'
+        Assert ($before -and (@(Get-ChildItem -LiteralPath $keptDir -Recurse -File | Get-FileHash | ForEach-Object { $_.Hash }) -join ',') -eq $before) 'The other version changed'
+        [xml]$installed = [IO.File]::ReadAllText($bundleManifest)
+        $modules = @($installed.ApplicationPackage.Components | ForEach-Object { [string]$_.ComponentEntry.ModuleName })
+        Assert ($modules.Count -eq 2 -and @($modules -match "/$other/").Count -eq 1 -and @($modules -match "/$year/").Count -eq 1) "Inventor would not load both versions: $($modules -join ', ')"
+    }
     Test 'IC-GUI-04 IC-YRS-06 The plan says in plain words that no Inventor was found' {
         New-Case
         # A stand-in engine: a machine that has Inventor cannot show this plan.

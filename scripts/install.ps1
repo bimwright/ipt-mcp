@@ -30,11 +30,12 @@
   Every replacement is recorded and rolled back on error. Other Inventor add-in
   manifests carrying an ipt-mcp ClientId (stray copies in sibling bundles or the
   legacy per-user Addins folder) are removed; a machine-wide copy under
-  %ProgramData% blocks the install. Every plug-in left in the bundle comes from
-  the package: a year already installed but not selected is replaced from the
-  package, or removed with a warning when the package does not ship it. The
-  installed bundle is verified against the package and the server is started
-  once with --help.
+  %ProgramData% blocks the install. With -Years only those Inventor years
+  change: another year already installed keeps its plug-in, with a warning when
+  it does not match the new server. Without -Years every year already installed
+  is replaced from the package, or removed with a warning when the package does
+  not ship it. The installed bundle is verified against the package and the
+  server is started once with --help.
 
 .PARAMETER SourceDir
   Setup root. Defaults to the current setup root when bundle/ or server/ exists
@@ -42,8 +43,9 @@
   the repo root.
 
 .PARAMETER Years
-  Inventor years to install (2022-2027, comma list). Default: the detected
-  years the package ships. With -Uninstall, removes only those years.
+  Inventor years to install or update (2022-2027, comma list). Other years are
+  left as they are. Default: the detected years the package ships and every year
+  already installed. With -Uninstall, removes only those years.
 
 .PARAMETER Client
   MCP clients to configure after installing: a comma list of client names
@@ -247,15 +249,29 @@ function Get-BundleYears([string]$BundleDir) {
     } | ForEach-Object { [int]$_.Name } | Sort-Object)
 }
 
+# The Inventor year a PackageContents.xml component is for; 0 when it names none.
+function Get-ComponentYear($Component) {
+    if ([string]$Component.ComponentEntry.ModuleName -match 'Contents[\\/](\d{4})[\\/]') { return [int]$Matches[1] }
+    return 0
+}
+
 # PackageContents.xml for some of the package's years: Components whose
 # ComponentEntry points into Contents\<other year>\ are left out. XmlWriter to
 # file keeps the utf-8 declaration honest.
-function Save-IptBundleManifest([string]$TemplatePath, [string]$OutPath, [int[]]$Years) {
+# A year in $KeepYears is listed as $ExistingPath, the installed file, has it.
+function Save-IptBundleManifest([string]$TemplatePath, [string]$OutPath, [int[]]$Years, [string]$ExistingPath, [int[]]$KeepYears = @()) {
     [xml]$xml = [IO.File]::ReadAllText($TemplatePath)
-    foreach ($component in @($xml.DocumentElement.SelectNodes('Components'))) {
-        $module = [string]$component.ComponentEntry.ModuleName
-        if ($module -match 'Contents[\\/](\d{4})[\\/]' -and $Years -notcontains [int]$Matches[1]) { [void]$xml.DocumentElement.RemoveChild($component) }
+    $kept = @()
+    if ($KeepYears.Count -and $ExistingPath -and [IO.File]::Exists($ExistingPath)) {
+        [xml]$existing = [IO.File]::ReadAllText($ExistingPath)
+        $kept = @($existing.DocumentElement.SelectNodes('Components') | Where-Object { $KeepYears -contains (Get-ComponentYear $_) })
     }
+    $keptYears = @($kept | ForEach-Object { Get-ComponentYear $_ })
+    foreach ($component in @($xml.DocumentElement.SelectNodes('Components'))) {
+        $year = Get-ComponentYear $component
+        if ($year -and ($Years -notcontains $year -or $keptYears -contains $year)) { [void]$xml.DocumentElement.RemoveChild($component) }
+    }
+    foreach ($component in $kept) { [void]$xml.DocumentElement.AppendChild($xml.ImportNode($component, $true)) }
     $settings = New-Object Xml.XmlWriterSettings
     $settings.Encoding = New-Object Text.UTF8Encoding($false)
     $settings.Indent = $true
@@ -569,8 +585,9 @@ function Get-FileSha256([string]$Path) {
 # The installed bundle must be exactly what the package holds: every source file
 # present with the same bytes, and no extra files left behind at the target.
 # With -Years only those Contents\<year> folders are expected, and -ManifestPath
-# is the PackageContents.xml written for them.
-function Assert-InstalledBundle([string]$SourceDir, [string]$TargetDir, [int[]]$Years, [string]$ManifestPath) {
+# is the PackageContents.xml written for them. $Kept holds the files of kept
+# years (path -> SHA-256 before this install); they must not have changed.
+function Assert-InstalledBundle([string]$SourceDir, [string]$TargetDir, [int[]]$Years, [string]$ManifestPath, [hashtable]$Kept = @{}) {
     $prefix = "Bundle verification failed:"
     $sourceFull = [IO.Path]::GetFullPath($SourceDir).TrimEnd('\') + '\'
     $targetFull = [IO.Path]::GetFullPath($TargetDir).TrimEnd('\') + '\'
@@ -585,9 +602,14 @@ function Assert-InstalledBundle([string]$SourceDir, [string]$TargetDir, [int[]]$
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "$prefix missing file $relative" }
         if ((Get-FileSha256 $expected[$relative]) -ne (Get-FileSha256 $target)) { throw "$prefix $relative differs from the package" }
     }
+    foreach ($relative in @($Kept.Keys)) {
+        $target = Join-Path $targetFull $relative
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "$prefix missing file $relative" }
+        if ($Kept[$relative] -ne (Get-FileSha256 $target)) { throw "$prefix $relative changed although its year was not selected" }
+    }
     foreach ($file in @(Get-ChildItem -LiteralPath $TargetDir -File -Recurse)) {
         $relative = $file.FullName.Substring($targetFull.Length)
-        if (-not $expected.ContainsKey($relative)) { throw "$prefix extra file $relative" }
+        if (-not $expected.ContainsKey($relative) -and -not $Kept.ContainsKey($relative)) { throw "$prefix extra file $relative" }
     }
 }
 
@@ -1959,6 +1981,30 @@ function Get-IptOldServerCopies([string]$InstallRoot, $ClientStates) {
     }
 }
 
+# The one plan -Inspect, -WhatIf and install follow (IC-YRS-01..03). -Years is
+# exactly what changes: another managed year is kept as it is. Without -Years
+# every managed year follows the package, and one it lacks is dropped.
+function Get-IptYearPlan([int[]]$Requested, [int[]]$Packed, [int[]]$Detected, [int[]]$Managed) {
+    $selected = @(if ($Requested.Count) { $Requested | Sort-Object -Unique } else { $Packed | Where-Object { $Detected -contains $_ } })
+    $others = @($Managed | Where-Object { $selected -notcontains $_ })
+    $keep = @(if ($Requested.Count) { $others })
+    $rest = @($others | Where-Object { $keep -notcontains $_ })
+    return [pscustomobject]@{
+        Selected  = $selected
+        Keep      = $keep
+        Refresh   = @($rest | Where-Object { $Packed -contains $_ })
+        Drop      = @($rest | Where-Object { $Packed -notcontains $_ })
+        NotPacked = @($selected | Where-Object { $Packed -notcontains $_ })
+    }
+}
+
+# Version of an installed plug-in, for example 2.5.3+bf47ce05...; empty when unreadable.
+function Get-IptPluginVersion([int]$Year) {
+    $dll = Join-Path $bundleTarget ('Contents\{0}\Bimwright.Ipt.Plugin.Inv{1:00}.dll' -f $Year, ($Year - 2000))
+    if (-not [IO.File]::Exists($dll)) { return '' }
+    return ([string][Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion).Trim()
+}
+
 # State shared by -Inspect and install: package, host, what is installed now.
 function Set-IptResultState([int[]]$Packed, [int[]]$Selected, [int[]]$Managed) {
     if (-not $script:bwResult) { return }
@@ -1972,7 +2018,7 @@ function Set-IptResultState([int[]]$Packed, [int[]]$Selected, [int[]]$Managed) {
     if ($script:bwResult.host.running) { Add-BwNextStep 'CLOSE_HOST' 'Close every Inventor window, then run the installer again.' }
 }
 
-function Add-IptPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [int[]]$Managed, [int[]]$Packed) {
+function Add-IptPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [int[]]$Managed, [int[]]$Packed, [int[]]$Keep = @()) {
     foreach ($year in $Selected) {
         $missing = $Packed.Count -and $Packed -notcontains $year
         Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path $bundleTarget "Contents\$year")
@@ -1985,6 +2031,13 @@ function Add-IptPluginResults([int[]]$Selected, [int[]]$Refresh, [int[]]$Drop, [
     foreach ($year in $Drop) {
         Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path $bundleTarget "Contents\$year"); action = 'dropped'; reason = 'not in this package' })
         Add-BwWarning 'MANAGED_YEAR_DROPPED' "Inventor ${year}: this package has no plug-in for it, so the installed one is removed. Keep an older release for that year or use another Inventor year."
+    }
+    foreach ($year in $Keep) {
+        Add-BwResultItem 'plugins' ([ordered]@{ year = $year; path = (Join-Path $bundleTarget "Contents\$year"); action = 'unchanged'; reason = 'not selected' })
+        $version = Get-IptPluginVersion $year
+        $release = $setupVersion.TrimStart('v')
+        if ($version -eq ('{0}+{1}' -f $release, $(if ($manifest) { $manifest.commit }))) { continue }
+        Add-BwWarning 'MANAGED_YEAR_KEPT' ("Inventor {0} was not selected, so it keeps its ipt-mcp plug-in ({1}) while the server becomes {2}. Some tools may not work in that Inventor until you run the installer again and select it." -f $year, $(if ($version) { $version.Split('+')[0] } else { 'unknown version' }), $release)
     }
 }
 
@@ -2042,8 +2095,10 @@ $bundleTargetFull = [IO.Path]::GetFullPath($bundleTarget).TrimEnd('\')
 # Inventor years (BW-INSTALL-001 IC-YRS). Without -Years: the detected years
 # the package ships. When no Inventor year can be detected, every packed year
 # is installed (Inventor loads only the plug-in of its own year) and the result
-# warns HOST_YEARS_UNKNOWN. Years already installed stay installed: replaced
-# from the package ($refreshYears), or removed when it lacks them ($dropYears).
+# warns HOST_YEARS_UNKNOWN. Years already installed but not selected are kept as
+# they are when the caller named other years ($keepYears); otherwise they are
+# replaced from the package ($refreshYears), or removed when it lacks them
+# ($dropYears).
 $packedYears = @(Get-PackageYears)
 $script:managedBefore = @(Get-ManagedYears)
 $detectedYears = @(Get-InstalledInventorYears)
@@ -2054,9 +2109,11 @@ elseif ($Uninstall) { $selectedYears = @() }
 elseif ($detectedYears.Count) { $selectedYears = @($packedYears | Where-Object { $detectedYears -contains $_ }) }
 else { $selectedYears = @($packedYears); $hostYearsUnknown = $bundleSourceDir -and $packedYears.Count }
 $planYears = $bundleSourceDir -and -not $Uninstall
-$notPackedYears = @(if ($planYears) { $selectedYears | Where-Object { $packedYears -notcontains $_ } })
-$refreshYears = @(if ($planYears) { $script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -contains $_ } })
-$dropYears = @(if ($planYears) { $script:managedBefore | Where-Object { $selectedYears -notcontains $_ -and $packedYears -notcontains $_ } })
+$notPackedYears = @(); $refreshYears = @(); $dropYears = @(); $keepYears = @()
+if ($planYears) {
+    $plan = Get-IptYearPlan $Years $packedYears $selectedYears $script:managedBefore
+    $notPackedYears = $plan.NotPacked; $refreshYears = $plan.Refresh; $dropYears = $plan.Drop; $keepYears = $plan.Keep
+}
 $installYears = @(@($selectedYears) + $refreshYears | Where-Object { $packedYears -contains $_ } | Sort-Object -Unique)
 $hostYearsMessage = "No Inventor 2022-2027 was detected, so every Inventor year this package ships is installed ($($packedYears -join ', ')); Inventor loads only the plug-in of its own year. Use -Years to choose."
 
@@ -2064,7 +2121,7 @@ if ($Inspect) {
     if ($notPackedYears.Count) { Add-BwWarning 'YEAR_NOT_IN_PACKAGE' ("This package does not ship Inventor {0}; an install with these -Years would stop with exit code 30." -f ($notPackedYears -join ', ')) }
     if ($hostYearsUnknown) { Add-BwWarning 'HOST_YEARS_UNKNOWN' $hostYearsMessage }
     Set-IptResultState $packedYears $selectedYears $script:managedBefore
-    Add-IptPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore $packedYears
+    Add-IptPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore $packedYears $keepYears
     $exe = Join-Path $ServerInstallRoot 'ipt-mcp.exe'
     $states = @(Get-IptClientStates $exe)
     Set-BwResultField 'server' ([ordered]@{ path = $exe
@@ -2157,6 +2214,7 @@ try {
     # Post-install verification compares the target against the pristine package;
     # the staged copies are consumed by the move, so keep the package paths.
     $packageBundleDir = $bundleSourceDir
+    $keptFiles = @{}
 
     if (-not $Uninstall -and -not $WhatIfPreference) {
         $script:installStage = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ('iptmcp-install-' + [guid]::NewGuid().ToString('N'))))
@@ -2165,13 +2223,19 @@ try {
             $stageBundle = Join-Path $script:installStage 'bundle'
             Copy-Item -LiteralPath $bundleSourceDir -Destination $stageBundle -Recurse
             # Some of the package's years: leave the others out of the bundle
-            # and out of PackageContents.xml.
-            if (@($packedYears | Where-Object { $installYears -notcontains $_ }).Count) {
+            # and out of PackageContents.xml. A kept year goes into the new
+            # bundle exactly as it is installed now.
+            if ($keepYears.Count -or @($packedYears | Where-Object { $installYears -notcontains $_ }).Count) {
                 foreach ($year in @($packedYears | Where-Object { $installYears -notcontains $_ })) {
                     Remove-Item -LiteralPath (Join-Path $stageBundle "Contents\$year") -Recurse -Force
                 }
+                foreach ($year in $keepYears) {
+                    $installedYear = Join-Path $bundleTarget "Contents\$year"
+                    foreach ($file in @(Get-ChildItem -LiteralPath $installedYear -File -Recurse -Force)) { $keptFiles[$file.FullName.Substring($bundleTargetFull.Length + 1)] = Get-FileSha256 $file.FullName }
+                    Copy-Item -LiteralPath $installedYear -Destination (Join-Path $stageBundle 'Contents') -Recurse -Force
+                }
                 $expectedManifest = Join-Path $script:installStage 'PackageContents.expected.xml'
-                Save-IptBundleManifest -TemplatePath (Join-Path $packageBundleDir 'PackageContents.xml') -OutPath $expectedManifest -Years $installYears
+                Save-IptBundleManifest -TemplatePath (Join-Path $packageBundleDir 'PackageContents.xml') -OutPath $expectedManifest -Years (@($installYears) + $keepYears) -ExistingPath (Join-Path $bundleTarget 'PackageContents.xml') -KeepYears $keepYears
                 Copy-Item -LiteralPath $expectedManifest -Destination (Join-Path $stageBundle 'PackageContents.xml') -Force
             }
             $bundleSourceDir = $stageBundle
@@ -2273,7 +2337,7 @@ try {
             }
         }
         if ($packageBundleDir -and -not $WhatIfPreference) {
-            if ($expectedManifest) { Assert-InstalledBundle -SourceDir $packageBundleDir -TargetDir $bundleTarget -Years $installYears -ManifestPath $expectedManifest }
+            if ($expectedManifest) { Assert-InstalledBundle -SourceDir $packageBundleDir -TargetDir $bundleTarget -Years $installYears -ManifestPath $expectedManifest -Kept $keptFiles }
             else { Assert-InstalledBundle -SourceDir $packageBundleDir -TargetDir $bundleTarget }
             $verified += 'bundle'
         }
@@ -2346,6 +2410,7 @@ if ($skipped.Count) { Write-Host ("Skipped : {0}" -f ($skipped -join ', ')) }
 if ($removedDuplicates.Count) { Write-Host ("Removed : {0}{1}" -f ($removedDuplicates -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
 if ($refreshYears.Count) { Write-Host ("Replaced: {0} - already installed, now from this package{1}" -f ($refreshYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
 if ($dropYears.Count) { Write-Host ("Dropped : {0} - not in this package, removed from the bundle{1}" -f ($dropYears -join ', '), $(if ($WhatIfPreference) { ' (preview)' } else { '' })) }
+if (-not $Uninstall -and $keepYears.Count) { Write-Host ("Kept    : {0} - not selected, plug-in unchanged" -f ($keepYears -join ', ')) }
 if ($verified.Count) { Write-Host ("Verified: {0} match the package" -f ($verified -join ', ')) }
 if (-not $Uninstall) {
     if ($serverCommand) { Write-Host ("Server  : {0} (check: {1})" -f $serverCommand, $serverCheck) }
@@ -2377,7 +2442,7 @@ if ($script:bwResult) {
         Set-BwResultField 'mcp_entry' ([ordered]@{ command = $exe; args = @() })
         if (-not $WhatIfPreference -and $script:managedBefore.Count) { Add-BwNextStep 'RESTART_HOST' 'Restart Inventor so it stops loading ipt-mcp.' }
     } else {
-        Add-IptPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore @()
+        Add-IptPluginResults $selectedYears $refreshYears $dropYears $script:managedBefore @() $keepYears
         Set-BwResultField 'server' ([ordered]@{ path = $exe
             action = $(if (-not $serverCommand) { 'skipped' } elseif ($script:serverExistedBefore) { 'updated' } else { 'installed' })
             smoke_test = $(if ($serverCheck -eq 'OK') { 'pass' } else { 'not_run' }); running = (Test-BwExecutableRunning $exe)
