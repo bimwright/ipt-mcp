@@ -160,8 +160,8 @@ internal static class IPartSupport
             {
                 case "parameter":
                     var parameter = part.ComponentDefinition.Parameters[(string)c["target"]!];
-                    var expected = Convert.ToDouble(part.UnitsOfMeasure.GetValueFromExpression(value, (string)c["units"]!));
-                    var actual = Convert.ToDouble(parameter.Value);
+                    var expected = Convert.ToDouble(part.UnitsOfMeasure.GetValueFromExpression(value, (string)c["units"]!), CultureInfo.InvariantCulture);
+                    var actual = Convert.ToDouble(parameter.Value, CultureInfo.InvariantCulture);
                     if (double.IsNaN(expected) || double.IsInfinity(expected) || Math.Abs(actual - expected) > Math.Max(1e-8, Math.Abs(expected) * 1e-8)) throw new InvalidOperationException("Parameter readback mismatch: " + c["name"]);
                     break;
                 case "suppression":
