@@ -38,7 +38,7 @@ public static partial class Ipt
             MinZ - gapMm <= other.MaxZ && other.MinZ - gapMm <= MaxZ;
 
         public override string ToString() =>
-            $"X {MinX}..{MaxX}  Y {MinY}..{MaxY}  Z {MinZ}..{MaxZ} mm";
+            FormattableString.Invariant($"X {MinX}..{MaxX}  Y {MinY}..{MaxY}  Z {MinZ}..{MaxZ} mm");
     }
 
     /// <summary>

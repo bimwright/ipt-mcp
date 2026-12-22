@@ -166,4 +166,14 @@ public sealed class SolidSpecTests
         Assert.False(SolidSpec.TryParse(many, out _, out var errors));
         Assert.Contains("at most", (string?)errors[0]["message"]);
     }
+
+    [Theory]
+    [MemberData(nameof(RegionalFormats.All), MemberType = typeof(RegionalFormats))]
+    public void Error_messages_write_numbers_with_a_dot_in_any_regional_format(string culture)
+    {
+        string? Error(string item) => (string?)Assert.Single(RegionalFormats.Run(culture, () => Parse(item)).errors)["message"];
+
+        Assert.Contains("(got 5.5..2.5)", Error("[{\"name\":\"b\",\"box\":{\"min\":[5.5,0,0],\"max\":[2.5,1,1]}}]"));
+        Assert.Contains("od/2 (4.5)", Error("[{\"name\":\"t\",\"tube\":{\"a\":[0,0,0],\"b\":[0,0,9],\"od\":9,\"wall\":5}}]"));
+    }
 }

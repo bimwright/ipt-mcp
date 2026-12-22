@@ -207,6 +207,16 @@ public sealed class TypedToolContractTests
     }
 
     [Theory]
+    [MemberData(nameof(RegionalFormats.All), MemberType = typeof(RegionalFormats))]
+    public void Recipe_plan_writes_distances_with_a_dot_in_any_regional_format(string culture)
+    {
+        const string recipe = """{ "features": [ { "sketch": { "name": "S", "profile": { "rect": [10, 10] } } }, { "extrude": { "distance": 2.5 } } ] }""";
+        Assert.True(PartRecipe.TryParse(JToken.Parse(recipe), out var r, out var e), e);
+
+        Assert.Contains(RegionalFormats.Run(culture, () => r.Plan()), step => ((string)step!).Contains("extrude S 2.5 "));
+    }
+
+    [Theory]
     [InlineData("{\"features\":[]}", "recipe.features")]
     [InlineData("{\"features\":[{\"extrude\":{\"distance\":5}}]}", "features[0].extrude.sketch")]
     [InlineData("{\"features\":[{\"sketch\":{\"profile\":{\"rect\":[10,10]}}}]}", "needs at least one extrude")]

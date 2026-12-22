@@ -178,4 +178,16 @@ public sealed class ILogicPolicyTests
         }
         finally { File.Delete(path); }
     }
+
+    [Theory]
+    [MemberData(nameof(RegionalFormats.All), MemberType = typeof(RegionalFormats))]
+    public void A_numeric_result_is_read_with_a_dot_in_any_regional_format(string culture)
+    {
+        var store = new Store();
+        var channel = new ILogicResultChannel(store);
+        channel.Begin();
+        store.Write(4.5);
+
+        Assert.Equal("4.5", RegionalFormats.Run(culture, () => channel.Read()));
+    }
 }

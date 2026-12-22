@@ -64,6 +64,7 @@
     <Compile Include="..\..\src\shared\Handlers\Assembly\CreateDesignViewHandler.cs" LinkBase="Shared\Handlers\Assembly" />
     <Compile Include="..\..\src\shared\Handlers\Vec3Params.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\EnumText.cs" LinkBase="Shared\Handlers" />
+    <Compile Include="..\..\src\shared\Handlers\ValueText.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\Code\ScriptReferences.cs" LinkBase="Shared\Handlers\Code" />
     <Compile Include="..\..\src\shared\Handlers\Code\SendCodeAssemblyLoader.cs" LinkBase="Shared\Handlers\Code" />
     <Compile Include="..\..\src\shared\Handlers\Code\McpTaskResult.cs" LinkBase="Shared\Handlers\Code" />

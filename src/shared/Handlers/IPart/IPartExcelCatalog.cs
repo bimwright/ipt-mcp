@@ -74,7 +74,7 @@ internal sealed class IPartExcelCatalog
         var headers = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i <= 50; i++)
         {
-            var name = Value(col + i, first).ToString().Trim(); if (name.Length == 0) break;
+            var name = ValueText.Of(Value(col + i, first))!.Trim(); if (name.Length == 0) break;
             if (i == 50 || headers.ContainsKey(name)) throw new ArgumentException("Too many or duplicate catalog headers"); headers.Add(name, col + i);
         }
         var keys = new[] { "member", "part_number" }.Concat(columns.Select(c => (string)c["name"]!)).ToArray();

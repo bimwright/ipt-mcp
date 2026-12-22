@@ -153,7 +153,7 @@ public sealed class SolidSpec
         if (!Vec3(o["min"], out var min)) return (path + ".min", "must be [x, y, z] in mm");
         if (!Vec3(o["max"], out var max)) return (path + ".max", "must be [x, y, z] in mm");
         for (var k = 0; k < 3; k++)
-            if (max[k] - min[k] < Eps) return (path, $"max must exceed min on {"xyz"[k]} (got {min[k]}..{max[k]})");
+            if (max[k] - min[k] < Eps) return (path, FormattableString.Invariant($"max must exceed min on {"xyz"[k]} (got {min[k]}..{max[k]})"));
         item.OriginMm = new[] { 0, 0, min[2] };
         item.U = new double[] { 1, 0, 0 };
         item.V = new double[] { 0, 1, 0 };
@@ -170,7 +170,7 @@ public sealed class SolidSpec
         if (!Num(o["od"], out var od) || od <= Eps) return (path + ".od", "must be a number > 0 (mm)");
         var wall = 0.0;
         if (o["wall"] is { Type: not JTokenType.Null } w && (!Num(w, out wall) || wall < 0)) return (path + ".wall", "must be a number >= 0 (mm)");
-        if (wall >= od / 2 - Eps) return (path + ".wall", $"must be less than od/2 ({od / 2}); omit it for a solid rod");
+        if (wall >= od / 2 - Eps) return (path + ".wall", FormattableString.Invariant($"must be less than od/2 ({od / 2}); omit it for a solid rod"));
         var n = Sub(b, a);
         var length = Norm(n);
         if (length < Eps) return (path, "a and b must differ");

@@ -169,7 +169,7 @@ public sealed class HoleHandler : HandlerBase, IInventorCommand
                         if (vp.X > maxX) maxX = vp.X; if (vp.Y > maxY) maxY = vp.Y; if (vp.Z > maxZ) maxZ = vp.Z;
                     }
 
-                    string offMsg = $"Point [{ptArray[0]},{ptArray[1]},{ptArray[2]}] does not land on the selected face.";
+                    string offMsg = FormattableString.Invariant($"Point [{ptArray[0]},{ptArray[1]},{ptArray[2]}] does not land on the selected face.");
                     var offResult = InventorCommandResult.Fail(System.Guid.Empty, "INVALID_ARGUMENT", offMsg, new InventorResponseMeta
                     {
                         TargetId = context.TargetId,

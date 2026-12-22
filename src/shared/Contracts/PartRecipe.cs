@@ -462,7 +462,7 @@ public sealed class PartRecipe
             steps.Add(f switch
             {
                 SketchFeature s => $"{s.Path}: sketch {s.Name} on {(s.PlanePose != null ? "fixed plane" : s.PlaneName)} with {s.Shapes.Count} shape(s), {s.Shapes.Sum(x => x.Inner.Count)} inner loop(s)",
-                ExtrudeFeature e => $"{e.Path}: extrude {e.Sketch} {e.Distance} {e.Direction} {e.Operation}",
+                ExtrudeFeature e => FormattableString.Invariant($"{e.Path}: extrude {e.Sketch} {e.Distance} {e.Direction} {e.Operation}"),
                 PassThroughFeature pf => $"{pf.Path}: {pf.Command}",
                 _ => f.Path,
             });
