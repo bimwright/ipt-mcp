@@ -61,7 +61,7 @@ public sealed class ListIPropertySetsHandler : HandlerBase, IInventorCommand
                 if (includeValues)
                 {
                     string? value = null;
-                    try { value = prop.Value?.ToString(); } catch { }
+                    try { value = ValueText.Of(prop.Value); } catch { }
                     if (value is not null && value.Length > MaxValueChars)
                         value = value.Substring(0, MaxValueChars) + "…";
                     pj["value"] = value is null ? JValue.CreateNull() : JToken.FromObject(value);

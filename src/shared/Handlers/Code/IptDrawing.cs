@@ -106,7 +106,8 @@ public static partial class Ipt
         public string? Sketch { get; }
         public double X { get; }
         public double Y { get; }
-        public override string ToString() => $"{Kind} '{Text}' on {Sheet}{(View == null ? "" : " view " + View)} at ({X}, {Y})";
+        public override string ToString() =>
+            FormattableString.Invariant($"{Kind} '{Text}' on {Sheet}{(View == null ? "" : " view " + View)} at ({X}, {Y})");
     }
 
     /// <summary>

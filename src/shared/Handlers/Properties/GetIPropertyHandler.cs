@@ -50,7 +50,7 @@ public sealed class GetIPropertyHandler : HandlerBase, IInventorCommand
         {
             ["set_name"] = set.Name,
             ["prop_name"] = prop.Name,
-            ["value"] = value is null ? JValue.CreateNull() : JToken.FromObject(value.ToString() ?? ""),
+            ["value"] = value is null ? JValue.CreateNull() : JToken.FromObject(ValueText.Of(value) ?? ""),
         });
     }
 }

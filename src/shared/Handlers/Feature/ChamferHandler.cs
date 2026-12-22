@@ -51,7 +51,7 @@ public sealed class ChamferHandler : HandlerBase, IInventorCommand
             {
                 throw new InvalidOperationException(
                     "Chamfer failed (E_FAIL): selected edge may already be filleted, part of an invalid tangent chain, " +
-                    $"or distance_mm ({distanceMm}) may exceed adjacent geometry ({ex.Message})", ex);
+                    $"or distance_mm ({ValueText.Of(distanceMm)}) may exceed adjacent geometry ({ex.Message})", ex);
             }
 
             if (!part.Update2(false) || feature.HealthStatus != HealthStatusEnum.kUpToDateHealth)

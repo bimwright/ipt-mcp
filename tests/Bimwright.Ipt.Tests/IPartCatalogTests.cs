@@ -64,4 +64,14 @@ public sealed class IPartCatalogTests : IDisposable
         var path=Workbook(Row(5,"A","<v>10</v>"));Assert.Throws<ArgumentException>(()=>IPartExcelCatalog.Read(path,"Missing","C4",Map(),Columns()));
         Assert.Throws<ArgumentException>(()=>IPartExcelCatalog.Read(path,"Shafts","C4",JObject.Parse("{member:'Code',part_number:'PN',Length:'Missing'}"),Columns()));
     }
+
+    [Theory]
+    [MemberData(nameof(RegionalFormats.All), MemberType = typeof(RegionalFormats))]
+    public void Numeric_headers_match_the_mapping_in_any_regional_format(string culture)
+    {
+        var path=Workbook("<c r='F4'><v>2.5</v></c>"+Row(5,"A","<v>10</v>")+"<c r='F5'><v>30.5</v></c>");
+        var mapping=Map();mapping["Length"]="2.5";
+        var catalog=RegionalFormats.Run(culture,()=>IPartExcelCatalog.Read(path,"Shafts","C4",mapping,Columns()));
+        Assert.Equal("30.5",(string?)catalog.Rows[0]["values"]!["Length"]);
+    }
 }

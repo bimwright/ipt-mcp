@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Inventor's UI thread was idle, which could take seconds; it now runs on time.
+- Write numbers with a dot (`2.5`) in the text sent to the agent, whatever the Windows regional format. On a computer that uses a decimal comma, such as Vietnamese, German or Russian Windows, these came out as `2,5`:
+  - the score in a ToolBaker issue draft;
+  - numeric iProperty values in `inventor_get_iproperty`, `inventor_set_iproperty` and `inventor_list_iproperty_sets`, and a numeric iLogic snippet result;
+  - the extrude distance in an `inventor_create_part` dry run, some `inventor_build_solids`, `inventor_hole` and `inventor_chamfer` error messages, and boxes, positions and default values printed by the `Ipt` script helpers.
+- Fix three places that read or stored numbers in the Windows regional format: a number sent to `set_iproperty` inside `inventor_batch_execute` was stored as `2,5`, a numeric column header in an iPart Excel catalog did not match its mapping, and a text parameter that holds a number could be misread in an iPart table.
 
 ## [2.6.1] - 2026-12-20
 

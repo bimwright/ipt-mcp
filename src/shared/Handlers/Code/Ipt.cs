@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Inventor;
 using Newtonsoft.Json.Linq;
+using Bimwright.Ipt.Shared.Handlers;
 
 namespace Bimwright.Ipt.Scripting;
 
@@ -119,7 +120,7 @@ public static partial class Ipt
         $"{TypeName(m.ReturnType)} Ipt.{m.Name}{(m.IsGenericMethod ? "<" + string.Join(", ", m.GetGenericArguments().Select(a => a.Name)) + ">" : "")}(" +
         string.Join(", ", m.GetParameters().Select(p =>
             (p.GetCustomAttribute<ParamArrayAttribute>() != null ? "params " : "") + TypeName(p.ParameterType) + " " + p.Name +
-            (p.IsOptional ? " = " + (p.DefaultValue is string s ? "\"" + s + "\"" : p.DefaultValue?.ToString() ?? "null") : ""))) + ")";
+            (p.IsOptional ? " = " + (p.DefaultValue is string s ? "\"" + s + "\"" : ValueText.Of(p.DefaultValue) ?? "null") : ""))) + ")";
 
     private static string TypeName(Type t)
     {

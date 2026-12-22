@@ -208,4 +208,32 @@ public sealed class BakeIssueDraftRedactionTests : IDisposable
         Assert.Contains("- source: `preset`", body);
         Assert.Contains("- score: `3`", body);
     }
+
+    [Theory]
+    [MemberData(nameof(RegionalFormats.All), MemberType = typeof(RegionalFormats))]
+    public void CreateBakeIssueDraft_writes_the_score_with_a_dot_in_any_regional_format(string culture)
+    {
+        var cfg = Config();
+        BakePaths.EnsureDir(cfg);
+        using (var db = new BakeDb(BakePaths.Db(cfg)))
+        {
+            db.Migrate();
+            db.UpsertSuggestion(new BakeSuggestionRecord
+            {
+                Id = "sug-score",
+                ClusterKey = "preset:score",
+                Source = "preset",
+                Title = "Preset",
+                Description = "Repeated preset",
+                State = BakeSuggestionStates.Open,
+                Score = 4.5,
+                PayloadJson = "{}",
+            });
+        }
+
+        var response = JObject.Parse(RegionalFormats.Run(culture, () => new ToolBakerTools(cfg).CreateBakeIssueDraft("sug-score")));
+
+        Assert.True(response.Value<bool>("ok"), response.ToString());
+        Assert.Contains("- score: `4.5`", (string)response["issue"]!["body"]!);
+    }
 }

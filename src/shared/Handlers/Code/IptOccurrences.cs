@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Bimwright.Ipt.Shared.Contracts;
+using Bimwright.Ipt.Shared.Handlers;
 using Bimwright.Ipt.Shared.Handlers.Assembly;
 using Inventor;
 using Newtonsoft.Json.Linq;
@@ -56,7 +57,7 @@ public static partial class Ipt
         public double[] XAxis { get; set; } = new double[3];
         public double[] YAxis { get; set; } = new double[3];
         public double[] ZAxis { get; set; } = new double[3];
-        public override string ToString() => $"origin [{string.Join(", ", OriginMm)}] x [{string.Join(", ", XAxis)}] y [{string.Join(", ", YAxis)}]";
+        public override string ToString() => $"origin [{ValueText.Join(OriginMm)}] x [{ValueText.Join(XAxis)}] y [{ValueText.Join(YAxis)}]";
     }
 
     /// <summary>The occurrence's origin (mm) and axes — the same values as inventor_list_occurrences field "transform".</summary>
@@ -145,8 +146,8 @@ public static partial class Ipt
         catch (Exception ex) { throw new IptException($"Could not move occurrence '{Safe(() => occurrence.Name)}': {ex.Message}"); }
         var actual = OriginMm(occurrence);
         if (!Same(actual, requestedMm, 1e-4))
-            throw new IptException($"Occurrence '{Safe(() => occurrence.Name)}' stayed at [{string.Join(", ", actual)}] mm instead of " +
-                                   $"[{string.Join(", ", requestedMm.Select(v => Clean(v)))}]; constraints hold its position. " +
+            throw new IptException($"Occurrence '{Safe(() => occurrence.Name)}' stayed at [{ValueText.Join(actual)}] mm instead of " +
+                                   $"[{ValueText.Join(requestedMm.Select(v => Clean(v)))}]; constraints hold its position. " +
                                    "Suppress or delete those constraints first (inventor_list_constraints).");
         return actual;
     }

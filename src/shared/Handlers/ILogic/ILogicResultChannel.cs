@@ -32,7 +32,7 @@ internal sealed class ILogicResultChannel
     internal string? Read()
     {
         if (!_store.TryRead(out var value)) return null;
-        var text = value?.ToString();
+        var text = ValueText.Of(value);
         if (text == _sentinel || string.IsNullOrEmpty(text)) return null;
         if (text!.Length > MaxChars)
             throw new InvalidOperationException("iLogic result exceeds 65536 characters; return a smaller result. The result was not truncated.");

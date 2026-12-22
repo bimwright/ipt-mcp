@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using Bimwright.Ipt.Server.Bake;
@@ -85,7 +86,7 @@ public sealed class ToolBakerTools
             "## Suggestion",
             "- id: `" + suggestion.Id + "`",
             "- source: `" + suggestion.Source + "`",
-            "- score: `" + suggestion.Score + "`",
+            "- score: `" + suggestion.Score.ToString(CultureInfo.InvariantCulture) + "`",
             "",
             "## Payload",
             "```json",

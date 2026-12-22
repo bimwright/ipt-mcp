@@ -35,7 +35,7 @@ public sealed class SetIPropertyHandler : HandlerBase, IInventorCommand
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "prop_name is required");
         if (p["value"] is null || p["value"]!.Type == JTokenType.Null)
             return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, "value is required");
-        string value = p["value"]!.ToString();
+        string value = ValueText.Of(p["value"])!;
 
         PropertySet? set = PropertyAccess.FindSet(doc, setName);
         if (set is null)
@@ -62,7 +62,7 @@ public sealed class SetIPropertyHandler : HandlerBase, IInventorCommand
         {
             ["set_name"] = set.Name,
             ["prop_name"] = prop.Name,
-            ["value"] = written is null ? JValue.CreateNull() : JToken.FromObject(written.ToString() ?? ""),
+            ["value"] = written is null ? JValue.CreateNull() : JToken.FromObject(ValueText.Of(written) ?? ""),
         });
     }
 }

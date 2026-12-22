@@ -111,7 +111,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
             switch (kind)
             {
                 case "parameter":
-                    var parameter = cd.Parameters[target]; Convert.ToDouble(parameter.Value);
+                    var parameter = cd.Parameters[target]; Convert.ToDouble(parameter.Value, CultureInfo.InvariantCulture);
                     c["units"] = parameter.get_Units(); c["heading"] = parameter.Name; initial[name] = parameter.Expression; break;
                 case "suppression":
                     var feature = cd.Features.Cast<PartFeature>().SingleOrDefault(f => f.Name == target) ?? throw new ArgumentException("Feature not found: " + target);
@@ -169,7 +169,7 @@ public sealed class StandardIPartHandler : HandlerBase, IInventorCommand
                 if ((string?)c["kind"] == "parameter")
                 {
                     if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) value += " " + (string)c["units"]!;
-                    var evaluated = Convert.ToDouble(part.UnitsOfMeasure.GetValueFromExpression(value, (string)c["units"]!));
+                    var evaluated = Convert.ToDouble(part.UnitsOfMeasure.GetValueFromExpression(value, (string)c["units"]!), CultureInfo.InvariantCulture);
                     if (double.IsNaN(evaluated) || double.IsInfinity(evaluated)) throw new ArgumentException("Non-finite parameter expression: " + key);
                 }
                 else if ((string?)c["kind"] == "suppression") value = value == "suppress" ? "Suppress" : "Compute";
