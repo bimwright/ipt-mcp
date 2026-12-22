@@ -212,8 +212,12 @@ internal static class ToastVisualTests
         return values;
     }
 
-    /// <summary>A gradual move: only ever toward <paramref name="to"/>, never past it, with values in between.</summary>
-    private static void AssertGradual(List<double> samples, double from, double to, string what, double endTolerance = -1)
+    /// <summary>
+    /// A gradual move: only ever toward <paramref name="to"/>, never past it, with values in between. A layer that the
+    /// card removes when its animation completes has no frame at the end value, and how late its last frame is depends on
+    /// the machine: pass <paramref name="removedAtEnd"/> and check every frame and the settled state instead.
+    /// </summary>
+    private static void AssertGradual(List<double> samples, double from, double to, string what, bool removedAtEnd = false)
     {
         var trace = string.Join(", ", samples.Select(v => v.ToString("0.##")));
         var sign = Math.Sign(to - from);
@@ -231,7 +235,7 @@ internal static class ToastVisualTests
         }
         if (between == 0)
             throw new Exception($"{what} jumped from {from} to {to} without passing through anything in between: [{trace}].");
-        if (Math.Abs(samples[samples.Count - 1] - to) > (endTolerance >= 0 ? endTolerance : margin))
+        if (!removedAtEnd && Math.Abs(samples[samples.Count - 1] - to) > margin)
             throw new Exception($"{what} ended at {samples[samples.Count - 1]}, not {to}: [{trace}].");
     }
 
@@ -354,6 +358,7 @@ internal static class ToastVisualTests
             WaitUntil(() => back.Source != null && frontFrame.HasAnimatedProperties, 800);
             var drift = 0.0;
             var backSeen = false;
+            var overlap = 0.0;
             var backFade = new List<double>();
             var incoming = Sample(() =>
             {
@@ -362,11 +367,14 @@ internal static class ToastVisualTests
                 {
                     backSeen = true;
                     backFade.Add(backFrame.Opacity);
+                    overlap = Math.Max(overlap, frontFrame.Opacity + backFrame.Opacity);
                 }
                 return frontFrame.Opacity;
             }, () => !Animated());
             AssertGradual(incoming, 0, 1, "The new capture fading in");
-            AssertGradual(backFade, 1, 0, "The old capture fading out", endTolerance: 0.30);
+            AssertGradual(backFade, 1, 0, "The old capture fading out", removedAtEnd: true);
+            if (overlap > 1.4) // 1.31 at most with the two fade curves
+                throw new Exception($"The old capture must fade out as the new one fades in, got {overlap:0.##} together.");
             if (!backSeen || back.Source != null || backFrame.Visibility != Visibility.Collapsed || front.Source == null || frontFrame.Opacity != 1)
                 throw new Exception("The cross-fade did not settle on the new capture.");
             if (drift > 0.5)
@@ -378,6 +386,7 @@ internal static class ToastVisualTests
             var fadeOut = new List<double>();
             var closeHeight = new List<double>();
             var shrankBeforeFading = false;
+            var fadeLag = 0.0;
             var closing = Sample(() =>
             {
                 var height = CardHeight();
@@ -385,13 +394,18 @@ internal static class ToastVisualTests
                 {
                     fadeOut.Add(host.Opacity);
                     closeHeight.Add(row.Height);
+                    fadeLag = Math.Max(fadeLag, host.Opacity - row.Height / ThumbnailRow);
                     if (height < open - 1 && host.Opacity >= 1)
                         shrankBeforeFading = true;
                 }
                 return host.Opacity;
             }, () => row.Visibility == Visibility.Collapsed && !Animated());
-            AssertGradual(fadeOut, 1, 0, "Fading the thumbnail out", endTolerance: 0.35);
-            AssertGradual(closeHeight, ThumbnailRow, 0, "Morphing the thumbnail closed", endTolerance: 35);
+            AssertGradual(fadeOut, 1, 0, "Fading the thumbnail out", removedAtEnd: true);
+            AssertGradual(closeHeight, ThumbnailRow, 0, "Morphing the thumbnail closed", removedAtEnd: true);
+            if (fadeLag > 0.2) // 0.08 at most with the two close curves
+                throw new Exception($"The thumbnail must fade at least as fast as its row closes, lagged by {fadeLag:0.##}.");
+            if (row.Height != 0)
+                throw new Exception($"The closed thumbnail row still has a height of {row.Height}.");
             if (shrankBeforeFading)
                 throw new Exception("The card collapsed before the thumbnail finished fading.");
             if (sizeChanges - sizeChangesBeforeClose > 1)
