@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format is based on
   - Capture thumbnails are read and decoded in the background. Until a new capture has loaded, clicking opens the one that is shown.
   - Animations turn off by themselves in a Remote Desktop session.
 
+### Fixed
+
+- Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Inventor's UI thread was idle, which could take seconds; it now runs on time.
+
 ## [2.6.1] - 2026-12-20
 
 Installer fixes and a Windows Setup. The tools are the same as in v2.6.0. If Inventor 2022 or 2023 refused the plug-in after an install from a downloaded ZIP, run the v2.6.1 installer over it.

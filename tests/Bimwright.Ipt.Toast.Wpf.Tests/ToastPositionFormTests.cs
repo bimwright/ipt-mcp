@@ -77,6 +77,7 @@ public sealed class ToastPositionFormTests
     public void Status_controls_apply_corner_drag_reset_and_show_save_failure()
     {
         Exception? error = null;
+        var step = "starting the thread";
         var thread = new Thread(() =>
         {
             try
@@ -88,7 +89,9 @@ public sealed class ToastPositionFormTests
                     options = value;
                     return saveOk;
                 });
+                step = "showing the form";
                 form.Show();
+                step = "using the controls";
                 var panel = (Forms.FlowLayoutPanel)form.Controls[0];
                 var horizontal = (Forms.ComboBox)panel.Controls[2];
                 var vertical = (Forms.ComboBox)panel.Controls[3];
@@ -109,10 +112,11 @@ public sealed class ToastPositionFormTests
                 Assert.Contains("could not be saved", panel.Controls[6].Text);
             }
             catch (Exception ex) { error = ex; }
+            step = "finished";
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(10000));
+        Assert.True(thread.Join(10000), $"The form did not finish in 10 seconds; last step: {step}.");
         if (error != null) throw error;
     }
 
