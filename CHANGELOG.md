@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Fix the text size in `inventor_draw_text`: with `font_size_mm`, text came out 10 times too large (2.5 mm became 25 mm), because Inventor reads the size in centimetres. Text drawn without `font_size_mm` was not affected. Also:
+  - on a computer that uses a decimal comma, the decimals of the size were dropped as well;
+  - text with `&` or `<` was drawn with the formatting tag visible when a size was given;
+  - the size is now read back, and if Inventor did not apply it the tool returns an error and adds no text.
 - Fix the activity toast opening and closing late under the pointer when the computer is busy. The short hover delay waited until Inventor's UI thread was idle, which could take seconds; it now runs on time.
 - Write numbers with a dot (`2.5`) in the text sent to the agent, whatever the Windows regional format. On a computer that uses a decimal comma, such as Vietnamese, German or Russian Windows, these came out as `2,5`:
   - the score in a ToolBaker issue draft;
