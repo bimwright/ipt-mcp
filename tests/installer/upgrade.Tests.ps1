@@ -118,7 +118,7 @@ function New-SetupFixture([string]$Parent = $testRoot) {
 }
 function Invoke-FixtureSetup {
     [CmdletBinding(SupportsShouldProcess=$true)]
-    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall, [object[]]$Years)
+    param($Fixture, [switch]$PruneOldServers, [switch]$Uninstall, [switch]$Inspect, [object[]]$Years)
     # Only OS boundaries are redirected. Main control flow, staging,
     # directory replacement and rollback are production code.
     function Get-UserBundleRoot { Join-Path $Fixture.Root 'plugins-user\Bimwright.Ipt.bundle' }
@@ -412,6 +412,39 @@ try {
         $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
         Assert ((Get-Content -LiteralPath "$installed/Contents/2025/Bimwright.Ipt.Plugin.Inv25.dll" -Raw).Trim() -eq 'new-plugin-2025') 'Installed 2025 plug-in not refreshed'
         Assert (-not (Test-Path -LiteralPath "$installed/Contents/2025/old-only.dll")) 'Stale 2025 dependency survived'
+    }
+    Test 'IC-YRS-02 -Years changes only those years, warns about the others, and -Inspect and -WhatIf say the same' {
+        $fixture = New-SetupFixture; $fixture.HostYears = @(2025, 2027)
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        $entry = '<Components><RuntimeRequirements SeriesMax="{1}" /><ComponentEntry ModuleName="./Contents/{0}/Bimwright.Ipt.Inv{2}.addin" /></Components>'
+        $wrap = '<?xml version="1.0" encoding="utf-8"?><ApplicationPackage SchemaVersion="1.0" AutodeskProduct="Inventor">{0}</ApplicationPackage>'
+        Set-Content -LiteralPath "$($fixture.Source)/bundle/PackageContents.xml" ($wrap -f (($entry -f 2025, 'package', 25) + ($entry -f 2027, 'package', 27)))
+        Set-Content -LiteralPath "$installed/PackageContents.xml" ($wrap -f (($entry -f 2025, 'installed', 25) + ($entry -f 2027, 'installed', 27)))
+        $fixture.Manifest = $null # The edited PackageContents.xml is not in the fixture checksums.
+        $kept = @(Get-ChildItem -LiteralPath "$installed/Contents/2025" -File | Sort-Object Name | ForEach-Object { $_.Name + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|'
+        foreach ($mode in @{ Inspect = $true }, @{ WhatIf = $true }, @{}) {
+            $script:bwResult = New-BwInstallResult 'ipt-mcp' 'install'
+            try { Invoke-FixtureSetup $fixture -Years 2027 @mode 3>&1 6>&1 | Out-Null; $result = $script:bwResult } finally { $script:bwResult = $null }
+            $actions = @($result.plugins | ForEach-Object { '{0} {1}' -f $_.year, $_.action }) -join ', '
+            Assert ($actions -eq '2027 updated, 2025 unchanged') "$($mode.Keys): $actions"
+            Assert (@($result.warnings | Where-Object { $_.code -eq 'MANAGED_YEAR_KEPT' -and $_.message -match '2025' }).Count -eq 1) "$($mode.Keys): $($result.warnings | ConvertTo-Json -Compress)"
+        }
+        Assert ((@(Get-ChildItem -LiteralPath "$installed/Contents/2025" -File | Sort-Object Name | ForEach-Object { $_.Name + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|') -eq $kept) 'The year that was not selected changed'
+        Assert ((Get-Content -LiteralPath "$installed/Contents/2027/Bimwright.Ipt.Plugin.Inv27.dll" -Raw).Trim() -eq 'new-plugin-2027') 'Selected 2027 not updated'
+        [xml]$xml = [IO.File]::ReadAllText("$installed/PackageContents.xml")
+        $entries = @($xml.ApplicationPackage.Components | ForEach-Object { '{0} {1}' -f $_.ComponentEntry.ModuleName, $_.RuntimeRequirements.SeriesMax } | Sort-Object) -join '; '
+        Assert ($entries -eq './Contents/2025/Bimwright.Ipt.Inv25.addin installed; ./Contents/2027/Bimwright.Ipt.Inv27.addin package') "PackageContents.xml: $entries"
+    }
+    Test 'IC-YRS-02 A failed install while keeping another year restores the old bundle' {
+        $fixture = New-SetupFixture; $fixture.SmokeFails = $true
+        Assert-Throws { Invoke-FixtureSetup $fixture -Years 2027 3>$null } 'could not start'
+        Assert-OldInstall $fixture
+    }
+    Test 'Bundle verification fails when a kept file changed' {
+        $fixture = New-SetupFixture
+        $installed = "$($fixture.Root)/plugins-user/Bimwright.Ipt.bundle"
+        $kept = @{ 'Contents\2025\old-only.dll' = 'another hash' }
+        Assert-Throws { Assert-InstalledBundle -SourceDir $installed -TargetDir $installed -Years 2027 -Kept $kept } 'year was not selected'
     }
     Test 'IC-YRS-04 -Uninstall -Years removes one year and keeps the others' {
         $fixture = New-SetupFixture

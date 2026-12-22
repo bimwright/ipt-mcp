@@ -140,7 +140,7 @@ Add `-Years <years>` to choose Inventor years and `-Client <names>` to configure
 The installer:
 
 - refuses to run while Inventor is open (close every Inventor window first);
-- installs the add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` with the add-in for each detected Inventor year the package ships. When no Inventor year can be detected it installs every packed year and warns `HOST_YEARS_UNKNOWN` (Inventor loads only the add-in of its own year). A year already installed is updated with it; a year the package no longer ships is removed (`MANAGED_YEAR_DROPPED`);
+- installs the add-in bundle to `%APPDATA%\Autodesk\ApplicationPlugins\Bimwright.Ipt.bundle` with the add-in for each detected Inventor year the package ships. When no Inventor year can be detected it installs every packed year and warns `HOST_YEARS_UNKNOWN` (Inventor loads only the add-in of its own year). With `-Years` only those years change, and another year that already has ipt-mcp keeps its add-in (`unchanged`, warning `MANAGED_YEAR_KEPT` when it does not match the new server: tell the user that some tools may not work there); without `-Years` every year already installed is updated and one the package no longer ships is removed (`MANAGED_YEAR_DROPPED`);
 - removes stray add-in manifests that carry ipt-mcp's ClientIds (leftovers from older installers);
 - installs the server to the fixed path `%LOCALAPPDATA%\Bimwright\ipt-mcp\server\current\ipt-mcp.exe` and checks that it starts;
 - verifies the installed bundle against the package byte for byte.
