@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format is based on
   - A burst of tool results is drawn at most about 16 times a second and always ends on the latest counts. Turning toasts off still shows at once; so do status cards and previews, unless a redraw is already waiting (at most 60 ms).
   - Capture thumbnails are read and decoded in the background. Until a new capture has loaded, clicking opens the one that is shown.
   - Animations turn off by themselves in a Remote Desktop session.
+- Always name the app and the agent on the activity toast (`Inventor 2027 · Claude`), above the tool name. Until now a resting card showed `ipt-mcp 2027` for about a second and then only the tool, so toasts from several Autodesk apps were easy to mix up. The tool name now shows at once.
+- Keep the rounded top of the activity toast when it opens under the pointer. All four corners used to become smaller; now only the two away from the header do.
+- The activity toast now opens downward unless the full card, with a capture, does not fit between the resting card and the bottom of the screen; only then, and if there is more space above, does it open upward. The place of the card decides, not the corner set in **Status**, and it is checked again after each drag. A card that opens upward is a mirror image: the header stays under the pointer.
+- Show the latest result on the activity toast as a mark in its own colour: a green tick for a success, blue for a capture, violet for an agent report, and a red cross for anything that failed. The mark is written stroke by stroke; results that come fast show the finished mark at once.
+- Slide the activity toast in from above and out the same way, or from below when it opens upward. It used to slide in from the side.
+- Show when the activity toast will close: a thin streak of light runs once around its edge in the last 10 seconds. A new result takes it away, because the card then stays longer. It is hidden while the pointer is on the card, and off when Windows animations are off or over Remote Desktop.
 
 ### Fixed
 

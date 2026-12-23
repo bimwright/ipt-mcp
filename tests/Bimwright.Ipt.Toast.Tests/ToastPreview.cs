@@ -29,10 +29,13 @@ internal sealed class ToastPreview : Window
     private int _index;
     private int _captureIndex;
     private int _identityIndex;
+    // Several hosts, to check that their cards are told apart at a glance; null is a card without an instance.
     private readonly string[] _identities =
     {
-        "ipt-mcp 2027",
-        "ipt-mcp 2022",
+        "Inventor 2027 · Claude",
+        "AutoCAD 2024 · Codex",
+        "Navisworks 2025 · Claude",
+        "Revit 2026 · Antigravity",
         null
     };
     private readonly (string Name, bool Capture)[] _commands =

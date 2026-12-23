@@ -115,7 +115,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         if (_historyHost is { } reportsHost)
             _reports = new IptReportsModule(reportsHost, _reportsDir, _configPath, () => ModalDialogProbe.MainWindow, ReportsHostStatus);
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
-            $"{BrandAssets.ProductName} {_year}", ShowOrFocusReportsWindow,
+            $"{BrandAssets.HostName} {_year}", ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
             _configPath, ShowStatusFromToast);
         _toasts.ShowBranding = _toastSettings.ShowBranding;

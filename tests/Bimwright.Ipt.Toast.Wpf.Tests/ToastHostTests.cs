@@ -274,6 +274,32 @@ public sealed class ToastHostTests
             }
         });
 
+    // TF-01
+    [Fact]
+    public void Card_names_the_app_when_the_host_gives_no_instance_name()
+        => Sta.Run(() =>
+        {
+            var frame = new Window { Title = "Inventor test frame", Left = 80, Top = 80, Width = 900, Height = 600 };
+            ToastNotifier? notifier = null;
+            try
+            {
+                frame.Show();
+                notifier = new ToastNotifier(true, "", _ => { });
+                notifier.UpdateSnapshot(Frame(frame));
+                notifier.SetAgent("claude-code");
+                Assert.True(notifier.Notify(new ToastEvent("extrude", true, new JObject { ["ok"] = true }, null, null, 10, false)));
+                Assert.True(Wait(() => ReadCardIdentity(notifier) == "Inventor · Claude"));
+
+                notifier.SetAgent(null);
+                Assert.True(Wait(() => ReadCardIdentity(notifier) == "Inventor"));
+            }
+            finally
+            {
+                notifier?.Dispose();
+                frame.Close();
+            }
+        });
+
     private static string? ReadCardIdentity(ToastNotifier notifier)
     {
         var host = typeof(ToastNotifier)

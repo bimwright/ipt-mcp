@@ -121,6 +121,54 @@ public sealed class ToastActivityTests
     }
 
     [Fact]
+    public void Idle_progress_runs_from_0_to_1_in_the_last_10_seconds_and_starts_again_with_the_deadline()
+    {
+        var clock = new Clock();
+        var activity = clock.Activity();
+        void At(double seconds) => clock.Now = TimeSpan.FromSeconds(seconds);
+        Assert.Null(activity.IdleProgress());
+
+        activity.Record(Result(), true);
+        var id = Card(activity).CardId;
+        Assert.Null(activity.IdleProgress());
+        At(9.9);
+        Assert.Null(activity.IdleProgress());
+        At(10);
+        Assert.Equal(0, activity.IdleProgress()!.Value, 6);
+        At(12.5);
+        Assert.Equal(0.25, activity.IdleProgress()!.Value, 6);
+
+        activity.Record(Result(), true); // a new result
+        Assert.Null(activity.IdleProgress());
+        At(27.5);
+        Assert.Equal(0.5, activity.IdleProgress()!.Value, 6);
+
+        activity.PointerEntered(id); // held open: nothing runs out
+        Assert.Null(activity.IdleProgress());
+        At(100);
+        Assert.Null(activity.IdleProgress());
+        activity.PointerLeft(id);
+        Assert.Null(activity.IdleProgress());
+        At(110);
+        Assert.Equal(0, activity.IdleProgress()!.Value, 6);
+
+        At(130); // past the deadline, before the tick
+        Assert.Equal(1, activity.IdleProgress()!.Value, 6);
+        activity.Tick(true);
+        Assert.Null(activity.IdleProgress());
+    }
+
+    [Fact]
+    public void Idle_progress_of_a_card_shown_for_less_than_10_seconds_uses_all_of_it()
+    {
+        var clock = new Clock();
+        var activity = clock.Activity();
+        activity.ShowStatus("Agent connected", "Ready", 6);
+        clock.Advance(3);
+        Assert.Equal(0.5, activity.IdleProgress()!.Value, 6);
+    }
+
+    [Fact]
     public void Idle_expires_twenty_seconds_after_latest_result_not_latest_render()
     {
         var clock = new Clock();

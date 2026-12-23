@@ -49,6 +49,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private readonly Func<bool, bool> _setPaused;
         private double _compactHeight;
         private bool _growUp;
+        private bool _chooseSide;
         private IReadOnlyList<ToastBounds> _dragWorkAreas;
         private IReadOnlyList<ToastBounds> _dragMonitorsPx;
         private IReadOnlyList<ToastBounds> _cachedMonitorsPx;
@@ -60,6 +61,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private double _lastPosBasisPx;
         private double _lastPosDipPerPx;
         private bool _lastPosGrowUp;
+        private bool _lastPosExpanded;
+        private bool _updatingRoom;
         private bool _lastPosRight;
         private bool _lastPosBottom;
         private bool _lastPosDragEnabled;
@@ -181,7 +184,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             if (_window == null)
                 return;
             _window.CancelHeaderDrag();
-            _growUp = _positionOptions().Bottom;
+            _chooseSide = true;
             PositionWindow(_window, animate: true);
         }
 
@@ -271,6 +274,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 _window.ReconcilePointerOutside();
             if (_aggregator.Tick(frameUsable))
                 Render();
+            _window?.UpdateRimLight();
             // Follow the owner when it moves or resizes, except while the user is dragging.
             if (_window != null && !_window.IsDragging && !_window.IsPositionAnimating)
                 PositionWindow(_window);
@@ -337,29 +341,32 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             subscriber.Join();
         }
 
-        /// <summary>SystemEvents raises this on its own thread; the cached geometry belongs to the toast thread.</summary>
+        /// <summary>
+        /// SystemEvents raises this on its own thread. The placement caches belong to the toast thread,
+        /// so they are cleared there; the next timer tick then places the open card again.
+        /// </summary>
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
             if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
                 return;
 
-            void Refresh()
-            {
-                _cachedMonitorsPx = null;
-                _lastPosWindow = null;
-            }
-
             try
             {
                 if (_dispatcher.CheckAccess())
-                    Refresh();
+                    ClearPlacementCache();
                 else
-                    _dispatcher.BeginInvoke(new Action(Refresh));
+                    _dispatcher.BeginInvoke(new Action(ClearPlacementCache));
             }
             catch
             {
                 // The event can race the end of the toast thread.
             }
+        }
+
+        private void ClearPlacementCache()
+        {
+            _cachedMonitorsPx = null;
+            _lastPosWindow = null;
         }
 
         private void ReconcileVisible(ActivitySnapshot card)
@@ -444,8 +451,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 surface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 _compactHeight = surface.DesiredSize.Height;
             }
-            _growUp = _positionOptions().Bottom;
-            window.PrepareExpansion = extra => PrepareExpansion(window, extra);
+            _chooseSide = true;
+            window.IdleProgress = _aggregator.IdleProgress;
             window.DragStarted = () => OnDragStarted(window);
             window.ConstrainDrag = point => ConstrainDrag(window, point);
             if (_geometry == null)
@@ -598,7 +605,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
         private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (ReferenceEquals(sender, _window) && !_window.IsDragging)
+            if (ReferenceEquals(sender, _window) && !_window.IsDragging && !_updatingRoom)
                 PositionWindow(_window);
         }
 
@@ -632,18 +639,29 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         private static double WindowHeight(McpToastWindow window) =>
             window.ActualHeight > 0 ? window.ActualHeight : ((FrameworkElement)window.Content).DesiredSize.Height;
 
+        /// <summary>
+        /// Height of the resting card's window in device pixels. Windows are whole pixels high, rounded up; a fraction
+        /// here would move the header by a pixel each time a drop changes the side.
+        /// </summary>
+        private double RestingHeightPx(McpToastWindow window, double pxPerDip) =>
+            Math.Ceiling((_compactHeight > 0 ? _compactHeight : WindowHeight(window)) * pxPerDip - 0.001);
+
         private void PositionWindow(McpToastWindow window, bool animate = false)
         {
             if (window.IsDragging)
                 return;
 
             var options = _positionOptions();
-            window.SetPositionPreferences(options.DragEnabled, options.Right, _growUp);
             if (_position != null)
             {
                 var point = _position();
                 if (point.HasValue && IsFinite(point.Value.X) && IsFinite(point.Value.Y))
-                { _lastPosWindow = null; window.SetPosition(point.Value.Y, point.Value.X); return; }
+                {
+                    window.SetPositionPreferences(options.DragEnabled, options.Right, _growUp);
+                    _lastPosWindow = null;
+                    window.SetPosition(point.Value.Y, point.Value.X);
+                    return;
+                }
             }
 
             if (_geometry == null && TryGetOwnerGeometryPx(out var ownerPx, out var ownerWorkPx, out var ownerDipPerPx))
@@ -654,8 +672,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 
             var geometry = GetGeometry();
             var width = WindowWidth(window);
-            var height = WindowHeight(window);
-            var basis = _compactHeight > 0 ? _compactHeight : height;
+            var basis = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
             var workAreas = GetWorkAreasDip(geometry.Item2);
 
             // Anchor with the compact height so the fixed edge stays put while the card
@@ -664,6 +681,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             var rawAnchor = ToastPlacement.Anchor(geometry.Item1, width, basis, options);
             var targetWork = ToastPlacement.NearestWorkArea(rawAnchor, workAreas, geometry.Item2);
             var anchor = ToastPlacement.Clamp(rawAnchor, targetWork);
+            UpdateRoom(window, options, anchor, targetWork, 1);
+            var height = WindowHeight(window);
             var bounds = ToastPlacement.Clamp(new ToastBounds(anchor.Left,
                 anchor.Top - (_growUp ? height - basis : 0), width, height), targetWork);
 
@@ -692,16 +711,11 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 widthPx = WindowWidth(window) * winPxPerDip;
                 heightPx = WindowHeight(window) * winPxPerDip;
             }
-            var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
-            var basisPx = basisDip * winPxPerDip;
+            var basisPx = RestingHeightPx(window, winPxPerDip);
 
-            // A taskbar or docked bar that changes moves only the work area and raises no DisplaySettingsChanged.
-            // The owner's area is read live, so a cache that does not hold it is out of date.
-            if (_cachedMonitorsPx != null && !ContainsArea(_cachedMonitorsPx, ownerWorkPx))
-            {
-                _cachedMonitorsPx = null;
-                _lastPosWindow = null;
-            }
+            // Resizing, hiding or docking a bar changes the work area without a display event. ownerWorkPx is read live.
+            if (_cachedMonitorsPx != null && !ContainsBounds(_cachedMonitorsPx, ownerWorkPx))
+                ClearPlacementCache();
 
             if (!animate && !window.IsPositionAnimating && window.IsVisible
                 && ReferenceEquals(_lastPosWindow, window)
@@ -709,7 +723,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 && _lastPosOwnerPx.Width == ownerPx.Width && _lastPosOwnerPx.Height == ownerPx.Height
                 && Math.Abs(_lastPosWidthPx - widthPx) < 0.5 && Math.Abs(_lastPosHeightPx - heightPx) < 0.5
                 && Math.Abs(_lastPosBasisPx - basisPx) < 0.5 && Math.Abs(_lastPosDipPerPx - ownerDipPerPx) < 1e-6
-                && _lastPosGrowUp == _growUp
+                && _lastPosGrowUp == _growUp && _lastPosExpanded == window.HasExpandedRows
                 && _lastPosRight == options.Right && _lastPosBottom == options.Bottom
                 && _lastPosDragEnabled == options.DragEnabled
                 && _lastPosOffsetX == options.OffsetX && _lastPosOffsetY == options.OffsetY)
@@ -722,6 +736,8 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             var allMonitorsPx = GetCachedMonitorWorkAreasPx();
             var destWorkPx = ToastPlacement.NearestWorkArea(rawAnchorPx, allMonitorsPx, ownerWorkPx);
             var anchorPx = ToastPlacement.Clamp(rawAnchorPx, destWorkPx);
+            UpdateRoom(window, options, anchorPx, destWorkPx, winPxPerDip);
+            heightPx = window.TryGetWindowDeviceRect(out _, out liveSizePx) ? liveSizePx.Height : WindowHeight(window) * winPxPerDip;
             var boundsPx = ToastPlacement.Clamp(new ToastBounds(anchorPx.Left,
                 anchorPx.Top - (_growUp ? heightPx - basisPx : 0), widthPx, heightPx), destWorkPx);
 
@@ -748,6 +764,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
                 _lastPosBasisPx = basisPx;
                 _lastPosDipPerPx = ownerDipPerPx;
                 _lastPosGrowUp = _growUp;
+                _lastPosExpanded = window.HasExpandedRows;
                 _lastPosRight = options.Right;
                 _lastPosBottom = options.Bottom;
                 _lastPosDragEnabled = options.DragEnabled;
@@ -782,25 +799,21 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             return new ToastBounds(left, top, widthPx, heightPx);
         }
 
-        private void PrepareExpansion(McpToastWindow window, double extra)
+        /// <summary>
+        /// Decides which way the resting card will open, and gives a card that opens upward its free room above
+        /// before it is needed. The tallest card counts (hover rows, capture and wordmark), so a capture that arrives
+        /// later still fits. An open card keeps its side until it closes, is dropped somewhere else or gets a new corner.
+        /// </summary>
+        private void UpdateRoom(McpToastWindow window, ToastPositionOptions options, ToastBounds compact, ToastBounds work, double scale)
         {
-            if (!ReferenceEquals(window, _window) || window.IsDragging || window.HasExpandedRows)
-                return;
-            if (_geometry == null && window.TryGetWindowDeviceRect(out var topLeftPx, out var sizePx)
-                && TryGetOwnerGeometryPx(out _, out var ownerWorkPx, out var ownerDipPerPx))
-            {
-                var winPxPerDip = GetWindowPxPerDip(window, ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0);
-                var currentPx = new ToastBounds(topLeftPx.X, topLeftPx.Y, sizePx.Width, sizePx.Height);
-                var destWorkPx = ToastPlacement.NearestWorkArea(currentPx, GetCachedMonitorWorkAreasPx(), ownerWorkPx);
-                _growUp = ToastPlacement.GrowUp(currentPx, destWorkPx, extra * winPxPerDip, _positionOptions().Bottom);
-                PositionWindow(window);
-                return;
-            }
-            var geometry = GetGeometry();
-            var current = new ToastBounds(window.Left, window.Top, WindowWidth(window), WindowHeight(window));
-            var work = ToastPlacement.NearestWorkArea(current, GetWorkAreasDip(geometry.Item2), geometry.Item2);
-            _growUp = ToastPlacement.GrowUp(current, work, extra, _positionOptions().Bottom);
-            PositionWindow(window);
+            if (_chooseSide || !window.IsVisible || !window.HasExpandedRows)
+                _growUp = ToastPlacement.GrowUp(compact, work, window.MaxExtraHeight * scale);
+            _chooseSide = false;
+            // One DIP less than there is, so rounding cannot push the card down from the edge of the work area.
+            var room = _growUp ? Math.Max(0, Math.Min(window.MaxExtraHeight, Math.Floor((compact.Top - work.Top) / scale) - 1)) : 0;
+            _updatingRoom = true;
+            try { window.SetPositionPreferences(options.DragEnabled, options.Right, _growUp, room); }
+            finally { _updatingRoom = false; }
         }
 
         private void OnDragStarted(McpToastWindow window)
@@ -833,10 +846,11 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         {
             var workAreas = _dragWorkAreas ?? GetWorkAreasDip(GetGeometry().Item2);
             var fallback = workAreas.Count > 0 ? workAreas[0] : GetGeometry().Item2;
+            var cardTop = window.CardTop;
             var bounds = ToastPlacement.ClampToMonitors(
-                new ToastBounds(point.X, point.Y, WindowWidth(window), WindowHeight(window)),
+                new ToastBounds(point.X, point.Y + cardTop, WindowWidth(window), WindowHeight(window) - cardTop),
                 workAreas, fallback);
-            return new Point(bounds.Left, bounds.Top);
+            return new Point(bounds.Left, bounds.Top - cardTop);
         }
 
         private Point ConstrainDragPixels(McpToastWindow window, Point pointPx, Point pointerPx)
@@ -844,6 +858,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             var monitors = _dragMonitorsPx ?? GetCachedMonitorWorkAreasPx();
             var fallback = monitors.Count > 0 ? monitors[0] : PrimaryWorkAreaPx();
             double widthPx, heightPx;
+            var scale = GetWindowPxPerDip(window, 1.0);
             if (window.TryGetWindowDeviceRect(out _, out var sizePx))
             {
                 widthPx = sizePx.Width;
@@ -851,14 +866,14 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             }
             else
             {
-                var scale = GetWindowPxPerDip(window, 1.0);
                 widthPx = WindowWidth(window) * scale;
                 heightPx = WindowHeight(window) * scale;
             }
+            var cardTopPx = window.CardTop * scale;
             var bounds = ToastPlacement.ClampToMonitors(
-                new ToastBounds(pointPx.X, pointPx.Y, widthPx, heightPx),
+                new ToastBounds(pointPx.X, pointPx.Y + cardTopPx, widthPx, heightPx - cardTopPx),
                 monitors, fallback, pointerPx.X, pointerPx.Y);
-            return new Point(bounds.Left, bounds.Top);
+            return new Point(bounds.Left, bounds.Top - cardTopPx);
         }
 
         private void SaveDrag(McpToastWindow window, Point point)
@@ -868,15 +883,15 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             if (!ReferenceEquals(window, _window))
                 return;
             var options = _positionOptions();
-            _growUp = options.Bottom;
+            _chooseSide = true;
 
+            // The offset is that of the resting card, which is the header: at the fixed edge the card opens from.
             if (_geometry == null && window.TryGetWindowDeviceRect(out var winTopLeftPx, out var winSizePx)
                 && TryGetOwnerGeometryPx(out var ownerPx, out _, out var ownerDipPerPx))
             {
                 var ownerPxPerDip = ownerDipPerPx > 0 ? 1.0 / ownerDipPerPx : 1.0;
                 var winPxPerDip = GetWindowPxPerDip(window, ownerPxPerDip);
-                var basisDip = _compactHeight > 0 ? _compactHeight : WindowHeight(window);
-                var basisPx = basisDip * winPxPerDip;
+                var basisPx = RestingHeightPx(window, winPxPerDip);
                 var anchorPx = AnchorPx(ownerPx, winSizePx.Width, basisPx, ownerPxPerDip,
                     new ToastPositionOptions(options.Right, options.Bottom));
                 var offsetX = (winTopLeftPx.X - anchorPx.Left) * ownerDipPerPx;
@@ -965,7 +980,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             return _cachedMonitorsPx ?? (_cachedMonitorsPx = GetAllMonitorWorkAreasPx());
         }
 
-        private static bool ContainsArea(IReadOnlyList<ToastBounds> areas, ToastBounds area)
+        private static bool ContainsBounds(IReadOnlyList<ToastBounds> areas, ToastBounds area)
         {
             for (var i = 0; i < areas.Count; i++)
             {

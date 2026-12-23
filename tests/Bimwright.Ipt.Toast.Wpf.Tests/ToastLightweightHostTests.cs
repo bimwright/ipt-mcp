@@ -337,6 +337,66 @@ public sealed class ToastLightweightHostTests
             finally { host.Shutdown(); }
         });
 
+    // TF-03, TF-04: the owner tracker places the card ten times a second, also while it is open.
+    [Fact]
+    public void Card_that_opens_upward_stays_put_and_keeps_its_side_while_the_owner_tracker_runs()
+        => WithFrame(frame =>
+        {
+            // At the bottom of the screen the full card fits only above the resting one.
+            frame.Height = 300;
+            frame.Top = SystemParameters.WorkArea.Bottom - frame.Height;
+            var activity = new ActivityAggregator();
+            var host = new ToastHost(Snapshot(frame), activity, "Inventor 2027", _ => { }, usable: _ => true, motion: () => false);
+            try
+            {
+                host.SetPosition(new ToastPositionOptions(false, true));
+                if (activity.RecordResult("First", "Done", true, null, true)) host.RequestResultRender();
+                var toast = new Toast(host);
+                Assert.True(Wait(() => toast.HasWindow));
+                var window = toast.Window!;
+                var home = toast.Settle();
+                Assert.True(toast.Do(() => window.CardTop) > 0, "the card must open upward here");
+
+                var changes = 0;
+                var ticks = 0;
+                var cursor = new Point(-500, -500);
+                toast.Do(() =>
+                {
+                    window.SizeChanged += (_, _) => Interlocked.Increment(ref changes);
+                    window.LocationChanged += (_, _) => Interlocked.Increment(ref changes);
+                    Field<DispatcherTimer>(host, "_track").Tick += (_, _) => Interlocked.Increment(ref ticks);
+                    SetField(window, "_usesNativeCursor", false);
+                    SetField(window, "_cursorPosition", (Func<Point>)(() => cursor));
+                    window.CapturePointerBaseline();
+                    cursor = new Point(28, 14);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+                    cursor = new Point(34, 16);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseMoveEvent });
+                });
+                Assert.True(Wait(() => toast.Do(() => window.HasExpandedRows)), "the card did not open");
+                var open = Stopwatch.StartNew();
+                Assert.True(Wait(() => open.ElapsedMilliseconds >= 1200 && Volatile.Read(ref ticks) >= 5), "the owner tracker did not run");
+                Assert.Equal(0, Volatile.Read(ref changes));
+                Assert.Equal(home, toast.Rect());
+
+                // The window moves up until the full card would fit below. The open card follows and keeps its side.
+                var before = WindowRect(frame);
+                frame.Top -= 420;
+                var moved = WindowRect(frame);
+                Assert.True(Wait(() => toast.Rect().Bottom - moved.Bottom == home.Bottom - before.Bottom), "the open card did not follow the window");
+                Assert.True(toast.Do(() => window.HasExpandedRows && window.CardTop > 0), "an open card must not change its side");
+
+                // At rest the side is chosen again.
+                toast.Do(() =>
+                {
+                    cursor = new Point(-500, -500);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+                });
+                Assert.True(Wait(() => toast.Do(() => !window.HasExpandedRows && window.CardTop == 0)), "a resting card with room below must open downward");
+            }
+            finally { host.Shutdown(); }
+        });
+
     [Fact]
     public void Card_expands_on_each_toast_thread_when_the_host_is_stopped_and_started_again()
         => WithFrame(frame =>

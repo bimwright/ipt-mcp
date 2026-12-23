@@ -109,7 +109,7 @@ internal sealed class ToastHost
     {
         var agent = _agentName;
         if (agent == null) return _identity;
-        return (string.IsNullOrWhiteSpace(_identity) ? BrandAssets.ProductName : _identity) + " · " + agent;
+        return (string.IsNullOrWhiteSpace(_identity) ? BrandAssets.HostName : _identity) + " · " + agent;
     }
     public void SetPosition(ToastPositionOptions options, Action<ToastPositionOptions>? changed = null)
     {

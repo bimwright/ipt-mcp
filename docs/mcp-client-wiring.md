@@ -77,7 +77,7 @@ Important binding rules:
 - Leaving a running session that this gateway already selected requires `rebind=true` (otherwise `TARGET_REBIND_REQUIRED`); `auto` or a year selector never moves an existing selection.
 - Malformed selectors return `INVALID_TARGET_SELECTOR`. `inventor_get_current_target` and `inventor_list_available_targets` never change the selection.
 - Under `--read-only`, `inventor_switch_target` is not registered. Pass `--target pid:<n>` at startup, or run with a single Inventor instance open.
-- Each toast card title shows the gateway, Inventor year, and latest calling agent (`ipt-mcp 2027 - Claude`), and hovering reveals `PID <n>` so you can match it to the selected session.
+- Each toast card shows the app, Inventor year, and latest calling agent (`Inventor 2027 - Claude`), and hovering reveals `PID <n>` so you can match it to the selected session.
 
 ## Active Document Confirmation and Document Targeting
 
