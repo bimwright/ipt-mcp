@@ -1,6 +1,7 @@
 using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -431,6 +432,112 @@ public sealed class ToastLightweightHostTests
             }
         });
 
+    // RD-02, RD-03, RD-05
+    [Fact]
+    public void Ready_card_shows_once_a_day_for_20_seconds_and_an_agent_connection_replaces_it()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using var notifier = Session(state);
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true); // no usable Inventor window yet
+            notifier.UpdateSnapshot(Snapshot(frame));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: false);
+            Assert.Null(FieldValue(notifier, "_host"));
+            Assert.False(File.Exists(state));
+
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+            Assert.True(Wait(() => toast.HasWindow));
+            Assert.Equal("ipt-mcp is ready", toast.Do(() => toast.Card.Title));
+            Assert.Equal("Inventor 2027", toast.Do(() => toast.Card.Body));
+            Assert.Equal(TimeSpan.FromSeconds(20), Field<TimeSpan>(Field<ActivityAggregator>(notifier, "_activity"), "_idleTime"));
+            Assert.Equal("2026-12-24", File.ReadAllText(state));
+
+            using (var second = Session(state))
+            {
+                second.UpdateSnapshot(Snapshot(frame));
+                second.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                Assert.Null(FieldValue(second, "_host"));
+            }
+
+            Assert.True(notifier.NotifyConnection("TCP:1234"));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            toast.Drain();
+            Assert.Equal(L.T("toast.connected.title"), toast.Do(() => toast.Card.Title));
+        }));
+
+    // RD-05
+    [Fact]
+    public void Ready_card_never_covers_activity_or_a_connection_card_that_waited_for_the_window()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using (var busy = Session(state))
+            {
+                busy.UpdateSnapshot(Snapshot(frame));
+                Assert.True(busy.Notify(Result("first_tool", true)));
+                var toast = new Toast(Field<ToastHost>(busy, "_host"));
+                Assert.True(Wait(() => toast.HasWindow));
+                var card = toast.Window!.CardId;
+                busy.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                toast.Drain();
+                Assert.Equal(card, toast.Window!.CardId);
+                Assert.False(toast.Do(() => toast.Card.IsStatus));
+            }
+
+            File.Delete(state); // the next session may show the card again
+            using var connected = Session(state);
+            Assert.False(connected.NotifyConnection("TCP:1234")); // kept until there is a window
+            connected.UpdateSnapshot(Snapshot(frame));
+            var open = new Toast(Field<ToastHost>(connected, "_host"));
+            Assert.True(Wait(() => open.HasWindow));
+            connected.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            open.Drain();
+            Assert.Equal(L.T("toast.connected.title"), open.Do(() => open.Card.Title));
+        }));
+
+    // RD-04: while toasts are off the add-in does not refresh the window snapshot. A notifier that waits for a usable
+    // window would stay undecided and open the card late, when toasts are turned on again.
+    [Fact]
+    public void Ready_card_stays_away_when_toasts_are_off_at_start_and_turned_on_later()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using (var silent = Session(state, enabled: false))
+            {
+                silent.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                silent.Enabled = true;
+                silent.UpdateSnapshot(Snapshot(frame));
+                silent.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                Assert.Null(FieldValue(silent, "_host"));
+                Assert.False(File.Exists(state), "a silent session must leave the day to a later one");
+            }
+
+            using var later = Session(state);
+            later.UpdateSnapshot(Snapshot(frame));
+            later.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            Assert.True(Wait(() => FieldValue(later, "_host") is ToastHost host && new Toast(host).HasWindow));
+        }));
+
+    // RD-04
+    [Fact]
+    public void Ready_card_stays_away_when_toasts_are_paused_at_start_and_resumed_later()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            var config = Path.Combine(Path.GetDirectoryName(state)!, "iptmcp.config.json");
+            ToastConfigStore.SaveEnableToast(config, true);
+            Assert.True(ToastSnooze.PauseForToday(config));
+            using var notifier = Session(state, configPath: config);
+            notifier.UpdateSnapshot(Snapshot(frame));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            Assert.Null(FieldValue(notifier, "_host"));
+
+            Assert.True(notifier.ResumeFromPause());
+            var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+            Assert.True(Wait(() => toast.HasWindow));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            toast.Drain();
+            Assert.Equal(L.T("toast.status.enabled"), toast.Do(() => toast.Card.Title));
+            Assert.False(File.Exists(state), "a silent session must leave the day to a later one");
+        }));
+
 #if NETFRAMEWORK
     /// <summary>
     /// .NET Framework puts the SystemEvents window on the first subscribing STA thread. Were that the toast thread,
@@ -516,6 +623,20 @@ public sealed class ToastLightweightHostTests
             SetField(Manager, "_lastRenderTimestamp", Stopwatch.GetTimestamp() + 3600 * Stopwatch.Frequency);
         });
     }
+
+    /// <summary>RD-07: a state file of its own for each test, never the one in %LOCALAPPDATA%.</summary>
+    private static void WithReadyState(Action<string> body)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ipt-ready-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try { body(Path.Combine(dir, "ready-shown.txt")); }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>One Inventor session on 24 December 2026.</summary>
+    private static ToastNotifier Session(string readyState, bool enabled = true, string? configPath = null) =>
+        new(enabled, "Inventor 2027", _ => { }, configPath: configPath,
+            ready: new DailyReadyNotice(readyState, () => new DateTime(2026, 12, 24, 9, 0, 0)));
 
     private static void WithFrame(Action<Window> body) => Sta.Run(() =>
     {

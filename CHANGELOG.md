@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Show **ipt-mcp is ready** as a toast in the first Inventor session of each day, on the computer's own clock. It names the Inventor year and closes after 20 seconds. It does not appear when toasts are off or paused.
+
 ### Changed
 
 - `install.ps1 -Years` and the Windows Setup now change only the Inventor versions you choose, as in rvt-mcp. Until now every version that already had ipt-mcp was updated as well. A version you leave out keeps its add-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.

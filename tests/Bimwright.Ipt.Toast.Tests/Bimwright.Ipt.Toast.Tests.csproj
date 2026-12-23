@@ -28,6 +28,7 @@
     <Compile Include="../../src/shared/Views/Toast/ObservableObject.cs" Link="ObservableObject.cs" />
     <Compile Include="../../src/shared/Views/Toast/ToastCardViewModel.cs" Link="ToastCardViewModel.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/ToastSnooze.cs" Link="ToastSnooze.cs" />
+    <Compile Include="../../src/shared/Views/Toast/Model/DailyReadyNotice.cs" Link="DailyReadyNotice.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/ActivityAggregator.Ipt.cs" Link="ActivityAggregator.Ipt.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/McpToastViewModel.cs" Link="McpToastViewModel.cs" />
     <Compile Include="../../src/shared/Views/Toast/Model/ToastContent.cs" Link="ToastContent.cs" />

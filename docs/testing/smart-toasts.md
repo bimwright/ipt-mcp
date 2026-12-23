@@ -16,6 +16,7 @@ The card is the one rvt-mcp and dwg-mcp show (same window, counters, thumbnail a
 - Deliberate hover opens the activity timeline after 140 ms; leaving has 120 ms grace. It displays up to three virtualized rows, keeps earlier scroll position and follows new results at the bottom. Entries retain bounded/redacted summaries, completion time and measured duration. New results glide/fade/pop when motion is enabled; reduced motion and Remote Desktop sessions update directly.
 - `inventor_report_task_result` is STA-independent: it answers on the listener thread, so the report still lands while the STA is jammed behind a timed-out `send_code`.
 - `inventor_health` does not toast.
+- `ipt-mcp is ready` is a status card for the first Inventor session of a local day: 20 seconds, body `Inventor {year}`. `ConnectionWatch` asks once a second, before it reports a connection, so **Agent connected** replaces it; it never covers activity. The day is kept in `ready-shown.txt` in the data root, which all Inventor sessions share. With toasts off or paused at the first check the session is decided at once: no card, the day stays free, and turning toasts on later does not bring the card up.
 - Appearance is `toastTheme` (`light`, the default, or `dark`; a legacy `auto` and any other value read as `light`, and Inventor's own theme is not read; the same value themes the Reports window, live) and `toastOpacity` (50-100, step 2, default 80). The retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored, and nothing samples the screen behind the card.
 
 ## Brand motion contract
@@ -59,6 +60,7 @@ dependency; it needs the .NET 10 SDK and an interactive session, and briefly sho
 - Status mark: its colour and shape follow the latest result, it is written over time on a new card, a burst or reduced motion shows the finished mark at once, and it is finished before the card glides to another corner or is dragged.
 - Rim light: one lap in the last 10 seconds before the card closes. It hides while the pointer holds the card, never changes the card's size, stays off with reduced motion and stops when the card closes.
 - Opening side: downward unless the tallest card does not fit below and there is more space above. The header never moves, an upward card never moves or resizes its window, and its free room lets clicks through and stays inside the work area. A drop chooses the side again. The slide follows the side.
+- Ready card (`--ready-card` runs only this): `ipt-mcp is ready` and the Inventor year are shown in full.
 - A status card uses the shared slot and × dismisses it; a report row click reaches the host with its report id and leaves the card open.
 - Optical glass and appearance: the violet Report counter, counter filters, the report orb ripple, the 50-100 % glass opacity preview, the light/dark theme and the card view model bindings (no WPF binding errors).
 
