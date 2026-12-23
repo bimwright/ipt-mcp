@@ -27,8 +27,7 @@ namespace Bimwright.Ipt.Shared.Views
             _prompt = UpdateNoticeText.BuildAgentPrompt(info);
 
             Title = BrandAssets.ProductName + " update available";
-            Width = 480;
-            SizeToContent = SizeToContent.Height;
+            SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.ToolWindow;
             ShowInTaskbar = false;
@@ -38,11 +37,10 @@ namespace Bimwright.Ipt.Shared.Views
             Topmost = true;
             WindowStartupLocation = WindowStartupLocation.Manual;
             FontFamily = new FontFamily("Segoe UI");
-            FontSize = 13;
+            FontSize = 12;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
             Resources.MergedDictionaries.Add(BimwrightStyles.Dictionary);
-            ScrollBarFadeBehavior.SetIsEnabled(this, true);
 
             var bg = (Brush)FindResource("BimBackground");
             var fg = (Brush)FindResource("BimText");
@@ -55,9 +53,9 @@ namespace Bimwright.Ipt.Shared.Views
             Background = bg;
             Foreground = fg;
 
-            var root = new StackPanel { Margin = new Thickness(16, 14, 16, 12) };
+            var root = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
 
-            // Header: version pill on the left, subtle release-page link on the right.
+            // Header: version pill on the left; what is new is read on the release page.
             var header = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -80,7 +78,7 @@ namespace Bimwright.Ipt.Shared.Views
             Grid.SetColumn(versionPill, 0);
             header.Children.Add(versionPill);
 
-            var openLink = CreateLinkButton("Open release page ↗", primary, FontWeights.SemiBold);
+            var openLink = CreateLinkButton("What's new ↗", primary, FontWeights.SemiBold);
             openLink.Click += (_, __) => OpenUrl(_info.ReleaseUrl);
             Grid.SetColumn(openLink, 1);
             header.Children.Add(openLink);
@@ -90,59 +88,23 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 Text = "A new version of " + BrandAssets.ProductName + " is available (" + info.LatestVersion + "). Copy the prompt below and paste it to your AI agent to update.",
                 TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 10),
+                Margin = new Thickness(0, 0, 0, 8),
             });
 
-            if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
-            {
-                root.Children.Add(new TextBlock
-                {
-                    Text = "What's new",
-                    Foreground = secondary,
-                    FontSize = 12,
-                    FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(0, 0, 0, 4),
-                });
-                root.Children.Add(new Border
-                {
-                    Background = surface,
-                    BorderBrush = border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Margin = new Thickness(0, 0, 0, 10),
-                    Child = new TextBox
-                    {
-                        Text = info.ReleaseNotes,
-                        IsReadOnly = true,
-                        TextWrapping = TextWrapping.Wrap,
-                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                        MaxHeight = 160,
-                        BorderThickness = new Thickness(0),
-                        Background = Brushes.Transparent,
-                        Foreground = fg,
-                        FontSize = 12,
-                        Padding = new Thickness(10, 8, 10, 8),
-                    },
-                });
-            }
-
-            var promptExpanded = string.IsNullOrWhiteSpace(info.ReleaseNotes);
+            var promptExpanded = false; // the prompt stays folded until the user wants to read it
             var promptBox = new Border
             {
                 Background = surface,
                 BorderBrush = border,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(0, 4, 0, 12),
-                Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed,
+                Margin = new Thickness(0, 4, 0, 10),
+                Visibility = Visibility.Collapsed,
                 Child = new TextBox
                 {
                     Text = _prompt,
                     IsReadOnly = true,
                     TextWrapping = TextWrapping.Wrap,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    MaxHeight = 130,
                     BorderThickness = new Thickness(0),
                     Background = Brushes.Transparent,
                     Foreground = fg,
@@ -151,9 +113,9 @@ namespace Bimwright.Ipt.Shared.Views
                     Padding = new Thickness(8, 6, 8, 6),
                 },
             };
-            var promptToggle = CreateLinkButton((promptExpanded ? "▾ " : "▸ ") + "Preview agent update prompt", secondary, FontWeights.Normal);
+            var promptToggle = CreateLinkButton("▸ Preview agent update prompt", secondary, FontWeights.Normal);
             promptToggle.HorizontalAlignment = HorizontalAlignment.Left;
-            promptToggle.Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8);
+            promptToggle.Margin = new Thickness(0, 0, 0, 8);
             promptToggle.Click += (_, __) =>
             {
                 promptExpanded = !promptExpanded;
@@ -177,6 +139,7 @@ namespace Bimwright.Ipt.Shared.Views
 
             var skip = CreateLinkButton("Skip this version", secondary, FontWeights.Normal);
             skip.HorizontalAlignment = HorizontalAlignment.Left;
+            skip.Margin = new Thickness(0, 0, 14, 0);
             skip.Click += (_, __) => { UpdateChecker.SkipVersion(_info.LatestVersion, _statePath); Close(); };
             Grid.SetColumn(skip, 0);
             footer.Children.Add(skip);
@@ -191,7 +154,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Content = "Copy prompt",
                 Style = (Style)FindResource(BimwrightStyles.PrimaryButtonKey),
                 Margin = new Thickness(0, 0, 8, 0),
-                MinWidth = 104,
+                MinWidth = 92,
             };
             _copy.Click += (_, __) => CopyPrompt();
             var close = new Button
@@ -199,7 +162,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Content = "Close",
                 Style = (Style)FindResource(BimwrightStyles.ToolbarButtonKey),
                 IsCancel = true,
-                MinWidth = 72,
+                MinWidth = 64,
             };
             close.Click += (_, __) => Close();
             actions.Children.Add(_copy);
@@ -211,8 +174,12 @@ namespace Bimwright.Ipt.Shared.Views
             root.Children.Add(footerDivider);
             Content = root;
 
+            // The button row decides the width when it needs more than the text does.
+            footer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Width = Math.Max(336, footer.DesiredSize.Width);
+
             Loaded += (_, __) => PlaceBottomRight();
-            SizeChanged += (_, __) => ClampInsideWorkArea();
+            SizeChanged += (_, e) => KeepBottomRight(e);
         }
 
         private static Button CreateLinkButton(string text, Brush foreground, FontWeight weight)
@@ -261,16 +228,12 @@ namespace Bimwright.Ipt.Shared.Views
             catch { }
         }
 
-        private void ClampInsideWorkArea()
+        /// <summary>Opening the prompt changes the size: the corner the card sits in stays where it is.</summary>
+        private void KeepBottomRight(SizeChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            try
-            {
-                var area = SystemParameters.WorkArea;
-                if (Top + ActualHeight > area.Bottom - 16)
-                    Top = Math.Max(area.Top + 16, area.Bottom - ActualHeight - 16);
-            }
-            catch { }
+            Left += e.PreviousSize.Width - e.NewSize.Width;
+            Top += e.PreviousSize.Height - e.NewSize.Height;
         }
 
         private static void OpenUrl(string url)

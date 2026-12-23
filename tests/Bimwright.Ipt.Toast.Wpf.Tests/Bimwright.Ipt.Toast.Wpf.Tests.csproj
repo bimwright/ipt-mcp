@@ -21,6 +21,11 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
+  <!-- UpdateCheck.cs uses HttpClient, which is not a default reference on .NET Framework. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
   <!--
     The real toast host and card, linked like a plugin shell would — the types live in this
     assembly so internal rendering state and animation clocks are directly testable.
@@ -49,6 +54,8 @@
     <Compile Include="..\..\src\shared\Views\ActivityHistoryView.cs" Link="Shared\Views\ActivityHistoryView.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Shared\Views\HistoryWindow.cs" />
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Shared\Views\BimwrightStyles.cs" />
+    <Compile Include="..\..\src\shared\Views\UpdateNoticeWindow.cs" Link="Shared\Views\UpdateNoticeWindow.cs" />
+    <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Shared\Update\UpdateCheck.cs" />
     <Compile Include="..\..\src\shared\Reports\**\*.cs" LinkBase="Shared\Reports" />
     <Compile Include="..\..\src\shared\Logging\*.cs" LinkBase="Shared\Logging" />
   </ItemGroup>

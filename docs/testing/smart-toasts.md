@@ -40,7 +40,7 @@ dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release
 dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release -- --lightweight
 # Interactive preview with simulated results (no Inventor, no model edits)
 dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release -- --demo
-# The Inventor-specific host (dedicated thread, anchoring, parking, bursts, display changes) on net48, net8 and net10
+# The Inventor-specific host (dedicated thread, anchoring, parking, bursts, display changes, ready card) and the update card on net48, net8 and net10
 dotnet test tests/Bimwright.Ipt.Toast.Wpf.Tests -c Debug
 # Host-free model: card state machine, content builder, layout, config, status text, source policy
 dotnet test tests/Bimwright.Ipt.Tests -c Debug --filter "FullyQualifiedName~Toast|FullyQualifiedName~StatusText|FullyQualifiedName~ToolActivity"

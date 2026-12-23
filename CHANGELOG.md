@@ -25,6 +25,7 @@ All notable changes to this project are documented here. The format is based on
 - Show the latest result on the activity toast as a mark in its own colour: a green tick for a success, blue for a capture, violet for an agent report, and a red cross for anything that failed. The mark is written stroke by stroke; results that come fast show the finished mark at once.
 - Slide the activity toast in from above and out the same way, or from below when it opens upward. It used to slide in from the side.
 - Show when the activity toast will close: a thin streak of light runs once around its edge in the last 10 seconds. A new result takes it away, because the card then stays longer. It is hidden while the pointer is on the card, and off when Windows animations are off or over Remote Desktop.
+- Make the update card in Inventor much smaller. It no longer lists the release notes: **What's new** opens the release page. The prompt for your AI agent is now four lines: what to update, the installed and latest version, and the release page.
 
 ### Fixed
 
