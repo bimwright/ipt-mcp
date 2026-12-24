@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#phien-ban-ho-tro"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#cong-cu"><img src="https://img.shields.io/badge/MCP-154%20tools-6C47FF" alt="MCP 154 tools" /></a>
+  <a href="#cong-cu"><img src="https://img.shields.io/badge/MCP-155%20tools-6C47FF" alt="MCP 155 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | Ứng dụng chủ | Autodesk Inventor 2022-2027 (Windows) |
 | Kiến trúc | MCP stdio server .NET 10 + add-in theo từng năm trong tiến trình Inventor (điều phối STA) |
 | Kênh truyền cục bộ | Loopback TCP (2022-2024) và Named Pipe (2025-2027), xác thực bằng token phiên |
-| Bề mặt công cụ | 154 công cụ có kiểu rõ ràng trên 19 nhóm (148 khi bật `--disable-send-code`), kèm C# và ToolBaker |
-| Kiểm soát an toàn | Chế độ `--read-only` (40 công cụ chỉ đọc), ghim PID/tài liệu, giới hạn đầu ra, checkpoint |
+| Bề mặt công cụ | 155 công cụ có kiểu rõ ràng trên 19 nhóm (149 khi bật `--disable-send-code`), kèm C# và ToolBaker |
+| Kiểm soát an toàn | Chế độ `--read-only` (41 công cụ chỉ đọc), ghim PID/tài liệu, giới hạn đầu ra, checkpoint |
 | Giao thức MCP | MCP stdio (Tools, Prompts, chú thích quyền rõ ràng, giới hạn dung lượng phản hồi) |
 | Giấy phép | Apache-2.0 |
 
@@ -147,7 +147,7 @@ Gói phát hành đóng gói sẵn add-in cho đủ 6 năm (`2022-2027`, liệt 
 | `feature` | Có | 0 | 17 | `inventor_extrude`, `inventor_fillet`, `inventor_hole`, `inventor_create_part`, `inventor_build_solids`, `inventor_batch_execute` |
 | `export` | Có | 1 | 12 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
 | `assembly` | Có | 0 | 9 | `inventor_place_occurrence`, `inventor_place_occurrences`, `inventor_add_constraint`, `inventor_create_design_view` |
-| `assembly_query` | Có | 6 | 6 | `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
+| `assembly_query` | Có | 7 | 7 | `inventor_audit_model`, `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
 | `drawing_query` | Có | 2 | 2 | `inventor_get_drawing_info`, `inventor_find_view_geometry` |
 | `drawing` | Có | 0 | 20 | `inventor_new_drawing`, `inventor_add_drawing_view`, `inventor_add_section_view`, `inventor_add_drawing_dimension`, `inventor_export_drawing` |
 | `sheet_fabrication_query` | Có | 1 | 1 | `inventor_sheet_fabrication_info` |
@@ -158,16 +158,16 @@ Gói phát hành đóng gói sẵn add-in cho đủ 6 năm (`2022-2027`, liệt 
 | `toolbaker` | Có | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | Có | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-Khởi động mặc định (`--toolsets all`) mở **154 công cụ** (**148** khi bật `--disable-send-code`; **40** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
-Danh mục đầy đủ 154 công cụ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md).
+Khởi động mặc định (`--toolsets all`) mở **155 công cụ** (**149** khi bật `--disable-send-code`; **41** khi bật `--read-only`). Dùng `--toolsets <csv>` để thu hẹp phạm vi.
+Danh mục đầy đủ 155 công cụ: [docs/tools.md](docs/tools.md). Benchmark: [docs/benchmarks/README.md](docs/benchmarks/README.md).
 
 ## An toàn và phân quyền
 
 - Kênh truyền loopback cục bộ xác thực bằng token phiên ngẫu nhiên (không bao giờ trả ra qua công cụ meta).
 - Bắt buộc xác nhận PID và tài liệu đang mở trước khi ghi (`inventor_switch_target(target="pid:<n>", verify=true)`).
-- `--read-only` loại bỏ toàn bộ công cụ ghi và thực thi mã ngay lúc đăng ký, chỉ giữ lại 40 công cụ chỉ đọc.
+- `--read-only` loại bỏ toàn bộ công cụ ghi và thực thi mã ngay lúc đăng ký, chỉ giữ lại 41 công cụ chỉ đọc.
 - `inventor_send_code` và ghi mã nguồn iLogic bị chặn bởi `--disable-send-code` hoặc công tắc máy chủ `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1`.
-- Không phê duyệt wildcard rộng `mcp__ipt-mcp__*`; hãy dùng danh sách cho phép 40 công cụ chỉ đọc đã kiểm chứng trong [docs/safety.md](docs/safety.md).
+- Không phê duyệt wildcard rộng `mcp__ipt-mcp__*`; hãy dùng danh sách cho phép 41 công cụ chỉ đọc đã kiểm chứng trong [docs/safety.md](docs/safety.md).
 - Chính sách bảo mật, auto mode, ToolBaker, giới hạn đầu ra và ghi nhật ký tùy chọn: [docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md) | [docs/toolbaker.md](docs/toolbaker.md).
 
 ## Tài liệu
@@ -178,9 +178,9 @@ Danh mục đầy đủ 154 công cụ: [docs/tools.md](docs/tools.md). Benchmar
 | [AGENTS.md](AGENTS.md) | Hướng dẫn cài đặt, kiểm tra bản cập nhật và vận hành cho AI agent |
 | [docs/install.md](docs/install.md) | Setup ZIP, kiểm tra checksum, nâng cấp, gỡ cài đặt, build từ nguồn |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Cấu hình cho Claude, Antigravity, Codex, Grok Build, Pi, OpenCode, Devin, Kilo, Hermes, OpenClaw |
-| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 154 công cụ MCP, nhắm mục tiêu tài liệu, bộ chọn, hộp thoại |
+| [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 155 công cụ MCP, nhắm mục tiêu tài liệu, bộ chọn, hộp thoại |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, giới hạn đầu ra, tệp spill, nhật ký gọi lệnh |
-| [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 40 công cụ chỉ đọc, quyền, chính sách C#/iLogic, health |
+| [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 41 công cụ chỉ đọc, quyền, chính sách C#/iLogic, health |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast WPF thông minh, báo cáo tác vụ, nút ribbon, lịch sử lệnh |
 | [docs/workflows.md](docs/workflows.md) | Quy trình part, bảng Excel, iPart, assembly, drawing, kim loại tấm, smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | Vòng đời ToolBaker, chính sách điều phối và code module |

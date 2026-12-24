@@ -9,7 +9,7 @@ using Xunit;
 namespace Bimwright.Ipt.Tests;
 
 /// <summary>
-/// Declares the surface: 154 all-enabled, 148 code-off and 40 read-only.
+/// Declares the surface: 155 all-enabled, 149 code-off and 41 read-only.
 /// These expectations do not claim that the current source has been built or tested.
 /// </summary>
 public sealed class RegistrationCountTests
@@ -44,7 +44,7 @@ public sealed class RegistrationCountTests
         var distinct = names.Distinct(StringComparer.Ordinal).ToArray();
         Assert.Equal(distinct.Length, names.Length);
 
-        Assert.Equal(154, names.Length);
+        Assert.Equal(155, names.Length);
     }
 
     [Fact]
@@ -101,9 +101,10 @@ public sealed class RegistrationCountTests
             "inventor_place_occurrences", "inventor_delete_occurrences", "inventor_set_occurrence_state",
             "inventor_set_appearance", "inventor_reset_appearance",
             "inventor_create_design_view",
-            // assembly_query (5 read-only)
+            // assembly_query (7 read-only)
             "inventor_list_interfaces", "inventor_check_interference", "inventor_measure_min_distance",
             "inventor_get_assembly_bom", "inventor_list_constraints", "inventor_list_occurrences",
+            "inventor_audit_model",
             // sheet_fabrication (7 write) + sheet_fabrication_query (1 read-only)
             "inventor_new_sheet_fabrication_part", "inventor_sheet_fabrication_face", "inventor_sheet_fabrication_flange",
             "inventor_sheet_fabrication_cut", "inventor_flat_pattern", "inventor_set_sheet_fabrication_thickness",
@@ -114,7 +115,7 @@ public sealed class RegistrationCountTests
             "inventor_list_commands", "inventor_run_command", "inventor_undo",
         };
 
-        Assert.Equal(154, expected.Length);
+        Assert.Equal(155, expected.Length);
         foreach (var e in expected)
             Assert.True(names.Contains(e), $"missing expected tool: {e}");
         // and nothing extra beyond the expected surface
@@ -137,7 +138,7 @@ public sealed class RegistrationCountTests
     public void Disabling_source_execution_hides_upsert_but_keeps_existing_rule_execution()
     {
         var names = ToolNames(new InventorMcpConfig { Toolsets = { "all" }, EnableSendCode = false });
-        Assert.Equal(148, names.Length);
+        Assert.Equal(149, names.Length);
         Assert.DoesNotContain("inventor_ilogic_upsert_rule", names);
         Assert.DoesNotContain("inventor_ilogic_run_snippet", names);
         Assert.Contains("inventor_ilogic_run_rule", names);
@@ -182,9 +183,10 @@ public sealed class RegistrationCountTests
         Assert.DoesNotContain(typeof(SheetFabricationTools), types);
         Assert.Contains(typeof(ILogicTools), types);
         Assert.Equal(12, types.Length);
-        Assert.Equal(40, names.Length);
+        Assert.Equal(41, names.Length);
         Assert.Contains($"({names.Length} tools)", Program.HelpText());
         Assert.Contains("inventor_find_view_geometry", names);
+        Assert.Contains("inventor_audit_model", names);
 
         // Dropped: every write/export/code/toolbaker_write owner.
         Assert.DoesNotContain(typeof(DocumentTools), types);
@@ -213,6 +215,6 @@ public sealed class RegistrationCountTests
         var names = ToolNames(new InventorMcpConfig());
         Assert.Contains("inventor_send_code", names);
         Assert.Contains("inventor_ilogic_run_snippet", names);
-        Assert.Equal(154, names.Length);
+        Assert.Equal(155, names.Length);
     }
 }

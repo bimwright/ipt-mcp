@@ -41,8 +41,8 @@ public sealed class McpProtocolSmokeTests
     }
 
     [Theory]
-    [InlineData(false, 154)]
-    [InlineData(true, 40)]
+    [InlineData(false, 155)]
+    [InlineData(true, 41)]
     public async Task Combined_excel_and_point_dimension_catalog_preserves_both_surfaces(bool readOnly, int count)
     {
         var responses = await RunProtocolHandshake(readOnly: readOnly);
@@ -68,6 +68,28 @@ public sealed class McpProtocolSmokeTests
         Assert.Equal(new[] { "orientation", "point1_ref", "point2_ref", "value" }, tool["inputSchema"]!["required"]!.Values<string>().OrderBy(x => x).ToArray());
         Assert.IsType<JObject>(tool["inputSchema"]!["properties"]!["value"]);
         Assert.False(tool["annotations"]!.Value<bool>("readOnlyHint"));
+        var reply = JObject.Parse((string)responses[2]["result"]!["content"]![0]!["text"]!);
+        Assert.Equal("NO_TARGET", (string?)reply["error"]?["code"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Audit_model_binds_over_MCP_and_is_available_in_read_only_mode(bool readOnly)
+    {
+        var args = new JObject
+        {
+            ["checks"] = new JArray("documents", "references", "sketches"),
+            ["include_mass"] = false,
+            ["max_items"] = 25,
+        };
+        var responses = await RunProtocolHandshake(readOnly: readOnly, expressionTool: "inventor_audit_model", expressionArguments: args);
+        var tools = (JArray)responses[1]["result"]!["tools"]!;
+        var audit = Assert.Single(tools, t => (string?)t["name"] == "inventor_audit_model");
+        Assert.True(audit["annotations"]!.Value<bool>("readOnlyHint"));
+        Assert.False(audit["annotations"]!.Value<bool>("destructiveHint"));
+        Assert.True(audit["annotations"]!.Value<bool>("idempotentHint"));
+        Assert.False(audit["annotations"]!.Value<bool>("openWorldHint"));
         var reply = JObject.Parse((string)responses[2]["result"]!["content"]![0]!["text"]!);
         Assert.Equal("NO_TARGET", (string?)reply["error"]?["code"]);
     }
@@ -283,8 +305,8 @@ public sealed class McpProtocolSmokeTests
     // without calling initialize and still receive instructions, capabilities (including tasks & skills),
     // registration-ordered tools/list, prompts/list and tool results.
     [Theory]
-    [InlineData(false, 154)]
-    [InlineData(true, 40)]
+    [InlineData(false, 155)]
+    [InlineData(true, 41)]
     public async Task Modern_2026_07_28_server_discover_and_stateless_requests_work_over_stdio(bool readOnly, int expectedToolCount)
     {
         using var profile = new Profile();

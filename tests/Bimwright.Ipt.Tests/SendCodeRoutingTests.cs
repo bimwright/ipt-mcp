@@ -28,6 +28,11 @@ public sealed class SendCodeRoutingTests : IDisposable
     [InlineData("return doc.File.ReferencedFileDescriptors;", "inventor_get_document_info")]
     [InlineData("foreach (var c in doc.ComponentDefinition.Constraints) { var h = c.HealthStatus; }", "inventor_list_constraints")]
     [InlineData("foreach (Document d in app.Documents) { var dirty = d.Dirty; }", "inventor_list_open_documents")]
+    [InlineData("foreach (var c in asm.Constraints) _ = c.HealthStatus; foreach (var fd in doc.File.ReferencedFileDescriptors) _ = fd.ReferenceMissing;", "inventor_audit_model")]
+    [InlineData("foreach (var c in asm.Constraints) _ = c.HealthStatus; var dirty = doc.Dirty;", "inventor_audit_model")]
+    [InlineData("foreach (PartFeature f in pd.Features) _ = f.HealthStatus;", "inventor_audit_model")]
+    [InlineData("foreach (PlanarSketch s in pd.Sketches) _ = s.ConstraintStatus;", "inventor_audit_model")]
+    [InlineData("occ.GetDegreesOfFreedom(out t, out tv, out r, out rv, out c);", "inventor_audit_model")]
     [InlineData("foreach (var d in doc.AllReferencedDocuments) { if (d.Dirty) d.Save2(); }", "inventor_save_all")]
     [InlineData("doc.Save2();", "inventor_save_document")]
     [InlineData("doc.SaveAs(path, false);", "inventor_save_document")]
@@ -100,7 +105,7 @@ public sealed class SendCodeRoutingTests : IDisposable
         using var stream = typeof(CodeTools).Assembly.GetManifestResourceStream("Bimwright.Ipt.SendCodeRouting.json")!;
         using var reader = new StreamReader(stream);
         var rules = (JArray)JObject.Parse(reader.ReadToEnd())["rules"]!;
-        Assert.Equal(16, rules.Count);
+        Assert.Equal(17, rules.Count);
         Assert.Equal(rules.Count, rules.Select(r => (string?)r["id"]).Distinct().Count());
         var methods = Program.ResolveToolTypesForRegistration(new InventorMcpConfig()).SelectMany(t => t.GetMethods());
         foreach (var rule in rules)

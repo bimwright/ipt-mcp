@@ -242,6 +242,7 @@ public sealed class ToolCatalogInputSchemaContractTests : IDisposable
             ("get_assembly_bom", () => asmQuery.GetAssemblyBom(max_rows: 100, ct: cts.Token)),
             ("list_constraints", () => asmQuery.ListConstraints(ct: cts.Token)),
             ("list_occurrences", () => asmQuery.ListOccurrences(selector: JsonElem("[\"A:1\"]"), fields: new[] { "name" }, output: "inline", document: "A1.iam", ct: cts.Token)),
+            ("audit_model", () => asmQuery.AuditModel(document: "A1.iam", checks: new[] { "references", "constraints", "sketches" }, root_dir: @"C:\proj", include_mass: true, max_items: 25, ct: cts.Token)),
 
             // DrawingQueryTools
             ("get_drawing_info", () => drawQuery.GetDrawingInfo(document: "D1.idw", sheet: "Sheet:1", include: "summary", max_items: 100, offset: 0, references: true, styles: false, timeout_ms: 10000, ct: cts.Token)),

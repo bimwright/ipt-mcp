@@ -196,7 +196,7 @@ internal static partial class Program
             "Tool exposure (progressive disclosure):",
             "  --toolsets <csv>        Comma list of toolsets to enable. 'all' exposes every",
             "                          known toolset.",
-            "  --read-only             Register only tools annotated read-only (40 tools).",
+            "  --read-only             Register only tools annotated read-only (41 tools).",
             "",
             "ToolBaker:",
             "  --disable-toolbaker     Disable ToolBaker tools (default ON).",

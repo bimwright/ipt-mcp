@@ -27,6 +27,7 @@ public static class BakedToolDispatchAuthorizer
         "measure_min_distance",
         "get_assembly_bom",
         "list_constraints",
+        "audit_model",
         "list_bodies",
         "list_features",
         "probe_brep"

@@ -101,6 +101,22 @@
       "reason": "For occurrence clearance checks, consider this read-only tool with explicit occurrence pairs/selectors and supported references; arbitrary geometric operands may still need a script."
     },
     {
+      "id": "model-audit",
+      "query_only": true,
+      "all_patterns": ["\\.\\s*(?:HealthStatus|GetDegreesOfFreedom|ConstraintStatus|RequiresUpdate)\\b"],
+      "any_patterns": [
+        "\\.\\s*(?:ReferenceMissing|ReferencedFileDescriptors|ReferencedDocumentDescriptors)\\b",
+        "\\.\\s*GetDegreesOfFreedom\\s*\\(",
+        "\\.\\s*ConstraintStatus\\b",
+        "\\.\\s*RequiresUpdate\\b",
+        "\\.\\s*Dirty\\b",
+        "\\.\\s*Features\\b"
+      ],
+      "tool": "inventor_audit_model",
+      "args_sketch": {},
+      "reason": "For a combined model-health audit (missing references, sick constraints/features, DOF, unsaved/update state, or 2D sketch constraint status), consider this read-only tool in one call. Pass checks=[\"sketches\"] to include 2D sketches or root_dir to flag external files."
+    },
+    {
       "id": "document-references",
       "query_only": true,
       "any_patterns": ["\\.\\s*ReferencedFileDescriptors\\b", "\\.\\s*ReferenceMissing\\b"],

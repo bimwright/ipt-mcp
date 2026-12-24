@@ -14,7 +14,7 @@
   <a href="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml"><img src="https://github.com/bimwright/ipt-mcp/actions/workflows/build.yml/badge.svg" alt="build" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license" /></a>
   <a href="#支持的版本"><img src="https://img.shields.io/badge/Inventor-2022--2027-F5A300" alt="Inventor 2022-2027" /></a>
-  <a href="#工具"><img src="https://img.shields.io/badge/MCP-154%20tools-6C47FF" alt="MCP 154 tools" /></a>
+  <a href="#工具"><img src="https://img.shields.io/badge/MCP-155%20tools-6C47FF" alt="MCP 155 tools" /></a>
   <a href="https://github.com/bimwright/ipt-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/bimwright/ipt-mcp" alt="latest release" /></a>
   <a href="https://bimwright.dev"><img src="https://img.shields.io/badge/website-bimwright.dev-0B5FFF" alt="website: bimwright.dev" /></a>
 </p>
@@ -32,8 +32,8 @@
 | 宿主应用 | Autodesk Inventor 2022-2027 (Windows) |
 | 架构 | .NET 10 MCP stdio 服务器 + 按年份编译的进程内 Inventor 插件（STA 线程调度） |
 | 本地传输 | Loopback TCP (2022-2024) 与 Named Pipe (2025-2027)，会话令牌认证 |
-| 工具范围 | 19 个工具集共 154 个类型化工具（`--disable-send-code` 下 148 个），含 C# 脚本与 ToolBaker |
-| 安全控制 | `--read-only` 模式（40 个只读工具）、显式 PID 与文档锁定、输出预算与检查点 |
+| 工具范围 | 19 个工具集共 155 个类型化工具（`--disable-send-code` 下 149 个），含 C# 脚本与 ToolBaker |
+| 安全控制 | `--read-only` 模式（41 个只读工具）、显式 PID 与文档锁定、输出预算与检查点 |
 | MCP 协议 | MCP stdio（Tools、Prompts、显式权限注解、响应体积预算） |
 | 许可证 | Apache-2.0 |
 
@@ -147,7 +147,7 @@ Autodesk Inventor .NET API (2022-2027)
 | `feature` | 是 | 0 | 17 | `inventor_extrude`, `inventor_fillet`, `inventor_hole`, `inventor_create_part`, `inventor_build_solids`, `inventor_batch_execute` |
 | `export` | 是 | 1 | 12 | `inventor_capture_view`, `inventor_export_step`, `inventor_export_sat`, `inventor_export_dxf`, `inventor_view_fit` |
 | `assembly` | 是 | 0 | 9 | `inventor_place_occurrence`, `inventor_place_occurrences`, `inventor_add_constraint`, `inventor_create_design_view` |
-| `assembly_query` | 是 | 6 | 6 | `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
+| `assembly_query` | 是 | 7 | 7 | `inventor_audit_model`, `inventor_get_assembly_bom`, `inventor_list_constraints`, `inventor_check_interference`, `inventor_measure_min_distance` |
 | `drawing_query` | 是 | 2 | 2 | `inventor_get_drawing_info`, `inventor_find_view_geometry` |
 | `drawing` | 是 | 0 | 20 | `inventor_new_drawing`, `inventor_add_drawing_view`, `inventor_add_section_view`, `inventor_add_drawing_dimension`, `inventor_export_drawing` |
 | `sheet_fabrication_query` | 是 | 1 | 1 | `inventor_sheet_fabrication_info` |
@@ -158,16 +158,16 @@ Autodesk Inventor .NET API (2022-2027)
 | `toolbaker` | 是 | 3 | 3 | `inventor_list_baked_tools`, `inventor_list_bake_suggestions`, `inventor_create_bake_issue_draft` |
 | `toolbaker_write` | 是 | 0 | 3 | `inventor_run_baked_tool`, `inventor_accept_bake_suggestion`, `inventor_dismiss_bake_suggestion` |
 
-默认启动（`--toolsets all`）暴露 **154 个工具**（`--disable-send-code` 下 **148 个**；`--read-only` 下 **40 个**）。可使用 `--toolsets <csv>` 按需裁剪。
-完整 154 工具目录：[docs/tools.md](docs/tools.md)。基准测试：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
+默认启动（`--toolsets all`）暴露 **155 个工具**（`--disable-send-code` 下 **149 个**；`--read-only` 下 **41 个**）。可使用 `--toolsets <csv>` 按需裁剪。
+完整 155 工具目录：[docs/tools.md](docs/tools.md)。基准测试：[docs/benchmarks/README.md](docs/benchmarks/README.md)。
 
 ## 安全与权限
 
 - 仅限本地回环通信，使用每会话随机令牌认证（MCP meta 工具永不返回令牌）。
 - 写入前必须显式确认 PID 与当前活动文档（`inventor_switch_target(target="pid:<n>", verify=true)`）。
-- `--read-only` 在注册阶段即移除所有写入和代码执行工具，仅保留 40 个只读工具。
+- `--read-only` 在注册阶段即移除所有写入和代码执行工具，仅保留 41 个只读工具。
 - `inventor_send_code` 与 iLogic 源码编写受 `--disable-send-code` 及宿主开关 `BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1` 控制。
-- 切勿批准宽泛的 `mcp__ipt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经过测试验证的 40 工具只读白名单。
+- 切勿批准宽泛的 `mcp__ipt-mcp__*` 通配符；请使用 [docs/safety.md](docs/safety.md) 中经过测试验证的 41 工具只读白名单。
 - 详细安全策略、自动模式、ToolBaker、响应预算与可选日志：[docs/safety.md](docs/safety.md) | [docs/configuration.md](docs/configuration.md) | [docs/toolbaker.md](docs/toolbaker.md)。
 
 ## 文档
@@ -178,9 +178,9 @@ Autodesk Inventor .NET API (2022-2027)
 | [AGENTS.md](AGENTS.md) | AI Agent 安装、更新验证与运行规则 |
 | [docs/install.md](docs/install.md) | Setup ZIP、校验和、升级、卸载与源码构建 |
 | [docs/mcp-client-wiring.md](docs/mcp-client-wiring.md) | Claude、Antigravity、Codex、Grok Build、Pi、OpenCode、Devin、Kilo、Hermes、OpenClaw 配置 |
-| [docs/tools.md](docs/tools.md) | 全部 154 个 MCP 工具目录、文档定位、选择器与对话框策略 |
+| [docs/tools.md](docs/tools.md) | 全部 155 个 MCP 工具目录、文档定位、选择器与对话框策略 |
 | [docs/configuration.md](docs/configuration.md) | CLI 参数、环境变量、输出预算、溢出文件与调用日志 |
-| [docs/safety.md](docs/safety.md) | 目标锁定、40 工具只读白名单、权限、C#/iLogic 策略与健康检查 |
+| [docs/safety.md](docs/safety.md) | 目标锁定、41 工具只读白名单、权限、C#/iLogic 策略与健康检查 |
 | [docs/host-ui.md](docs/host-ui.md) | 智能 WPF 活动卡片、任务报告、Ribbon 开关与命令历史 |
 | [docs/workflows.md](docs/workflows.md) | 零件、Excel 表、iPart、装配体、工程图、钣金工作流与冒烟清单 |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker 生命周期、调度策略与代码模块 |

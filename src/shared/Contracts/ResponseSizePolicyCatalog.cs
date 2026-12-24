@@ -17,6 +17,7 @@ public static class ResponseSizePolicyCatalog
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["get_assembly_bom"] = "Retry with a smaller max_rows.",
+            ["audit_model"] = "Retry with a smaller max_items or narrower checks (e.g. checks=[\"references\",\"constraints\"]).",
             ["list_interfaces"] = "Retry with an exact occurrence=<name>.",
             ["list_constraints"] = "No filter yet — fetch a subset via send_code.",
             ["list_parameters"] = "No filter yet — fetch a subset via send_code.",
