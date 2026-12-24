@@ -4,6 +4,7 @@ internal static class SendCodeTaskGuide
 {
     internal const string Text =
         "Typed tools first (task -> tool; use only tools exposed on this connection):\n" +
+        "Model health audit (refs, constraints, features, DOF, unsaved, sketches) -> inventor_audit_model\n" +
         "Dirty documents / references -> inventor_list_open_documents / inventor_get_document_info(references=true)\n" +
         "Occurrence tree / bbox / transforms -> inventor_list_occurrences(fields)\n" +
         "Constraint health -> inventor_list_constraints\n" +

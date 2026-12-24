@@ -113,6 +113,27 @@ public sealed class AssemblyQueryTools
         return Call("list_occurrences", p, ct);
     }
 
+    [McpServerTool(Name = "inventor_audit_model", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false),
+     Description("Audit an open or loaded assembly or part in one read-only call (never opens, updates or saves documents). Checks: documents (unsaved, requires_update), references (missing files, optional outside root_dir), constraints (sick health across root and loaded subassemblies; suppressed ignored), dof (top-level free occurrences), features (sick features per unique part; suppressed and beyond-stop-node ignored), and opt-in sketches (under/over-constrained 2D sketches). Default checks omit sketches. Returns status (errors|incomplete|warnings|clean — never clean when incomplete or unreadable), complete, summary, document, counts, per-check groups capped at max_items (1-500, default 50), not_applicable, not_finished, and optional mass_g when include_mass=true. " + JsonArg.DocumentDoc)]
+    public Task<string> AuditModel(
+        [Description("Optional open/loaded part or assembly path or display name; omit for the active document.")] string? document = null,
+        [Description("Check groups to run (default: documents, references, constraints, dof, features; add sketches to check 2D sketch constraints).")] string[]? checks = null,
+        [Description("Optional absolute root directory; reports referenced files located outside it (requires references check).")] string? root_dir = null,
+        [Description("When true, also compute total mass_g (default false).")] bool include_mass = false,
+        [Description("Maximum detail items returned per check group (1-500, default 50); full counts are always reported.")] int max_items = 50,
+        CancellationToken ct = default)
+    {
+        var p = new JObject
+        {
+            ["document"] = document,
+            ["include_mass"] = include_mass,
+            ["max_items"] = max_items,
+        };
+        if (checks is not null) p["checks"] = new JArray(checks);
+        if (root_dir is not null) p["root_dir"] = root_dir;
+        return Call("audit_model", p, ct);
+    }
+
     private static string Error(string code, string message)
         => ToolResponse.Error(code, message);
 

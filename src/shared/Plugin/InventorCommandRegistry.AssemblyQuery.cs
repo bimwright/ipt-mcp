@@ -16,6 +16,7 @@ public static partial class InventorCommandRegistry
         add(new GetAssemblyBomHandler());
         add(new ListConstraintsHandler());
         add(new ListOccurrencesHandler());
+        add(new AuditModelHandler());
     }
 }
 #endif

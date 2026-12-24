@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Add `inventor_audit_model` (`assembly_query`, read-only) to inspect an open or loaded assembly or part in one call without opening, updating or saving documents: missing or outside-`root_dir` references, sick assembly constraints across root and loaded subassemblies, unconstrained top-level occurrences (DOF), sick features per unique part, unsaved or `requires_update` documents, opt-in 2D sketch constraint checks, and optional `include_mass`. Returns `errors`, `incomplete`, `warnings`, or `clean` (never `clean` when unreadable or unfinished before deadline). Catalog counts move from 154 / 148 / 40 to **155 / 149 / 41**.
 - Show **ipt-mcp is ready** as a toast in the first Inventor session of each day, on the computer's own clock. It names the Inventor year and closes after 20 seconds. It does not appear when toasts are off or paused.
 
 ### Changed

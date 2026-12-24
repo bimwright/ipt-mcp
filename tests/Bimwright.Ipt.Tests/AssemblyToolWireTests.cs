@@ -180,6 +180,38 @@ public sealed class AssemblyToolWireTests : IDisposable
             "measure_min_distance", "a_occurrence", "a_ref", "b_occurrence", "b_ref");
         AssertEnvelope(await CaptureAsync(() => tools.GetAssemblyBom(25)), "get_assembly_bom", "max_rows");
         AssertEnvelope(await CaptureAsync(() => tools.ListConstraints()), "list_constraints");
+
+        var auditPayload = new JObject
+        {
+            ["status"] = "warnings",
+            ["complete"] = true,
+            ["summary"] = "1 warning: 1 free occurrence",
+            ["checks"] = new JObject(),
+            ["not_applicable"] = new JArray(),
+            ["not_finished"] = new JArray(),
+        };
+        var (auditEnv, auditResult) = await CaptureWithResultAsync(
+            () => tools.AuditModel(document: "VALVE.iam", checks: ["references", "constraints", "sketches"],
+                root_dir: @"D:\work\valve", include_mass: true, max_items: 25),
+            auditPayload);
+        AssertEnvelope(auditEnv, "audit_model", "document", "checks", "root_dir", "include_mass", "max_items");
+        Assert.Equal("VALVE.iam", (string?)auditEnv["params"]?["document"]);
+        Assert.Equal(new[] { "references", "constraints", "sketches" }, auditEnv["params"]!["checks"]!.Values<string>());
+        Assert.Equal(@"D:\work\valve", (string?)auditEnv["params"]?["root_dir"]);
+        Assert.True(auditEnv["params"]!.Value<bool>("include_mass"));
+        Assert.Equal(25, auditEnv["params"]!.Value<int>("max_items"));
+        Assert.Equal("warnings", (string?)auditResult["status"]);
+        Assert.True(auditResult.Value<bool>("complete"));
+        Assert.Null(auditResult["ok"]);
+        Assert.Null(auditResult["error"]);
+
+        // Omitting checks and root_dir leaves those optional keys off the wire while keeping defaults.
+        var auditDefaults = await CaptureAsync(() => tools.AuditModel());
+        AssertEnvelope(auditDefaults, "audit_model", "document", "include_mass", "max_items");
+        Assert.False(((JObject)auditDefaults["params"]!).ContainsKey("checks"));
+        Assert.False(((JObject)auditDefaults["params"]!).ContainsKey("root_dir"));
+        Assert.False(auditDefaults["params"]!.Value<bool>("include_mass"));
+        Assert.Equal(50, auditDefaults["params"]!.Value<int>("max_items"));
     }
 
     [Fact]

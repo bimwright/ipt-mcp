@@ -11,6 +11,7 @@ public sealed class BakedToolAuthorizerAssemblyTests
     [InlineData("measure_min_distance")]
     [InlineData("get_assembly_bom")]
     [InlineData("list_constraints")]
+    [InlineData("audit_model")]
     [InlineData("list_bodies")]
     [InlineData("list_features")]
     [InlineData("probe_brep")]

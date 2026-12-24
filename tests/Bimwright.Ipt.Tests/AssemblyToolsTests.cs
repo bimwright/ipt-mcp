@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Bimwright.Ipt.Tests;
 
-/// <summary>Declared assembly surface: 9 write + 6 read-only tools, toolset wiring.</summary>
+/// <summary>Declared assembly surface: 9 write + 7 read-only tools, toolset wiring.</summary>
 public sealed class AssemblyToolsTests
 {
     private static string[] ToolNamesOf(Type toolType)
@@ -31,7 +31,7 @@ public sealed class AssemblyToolsTests
     public void AssemblyQueryTools_exposes_exactly_the_five_readonly_tools()
     {
         var names = ToolNamesOf(typeof(AssemblyQueryTools));
-        Assert.Equal(new[] { "inventor_check_interference", "inventor_get_assembly_bom",
+        Assert.Equal(new[] { "inventor_audit_model", "inventor_check_interference", "inventor_get_assembly_bom",
                              "inventor_list_constraints", "inventor_list_interfaces",
                              "inventor_list_occurrences", "inventor_measure_min_distance" },
                      names.OrderBy(x => x).ToArray());

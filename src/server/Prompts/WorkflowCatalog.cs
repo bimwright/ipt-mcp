@@ -150,6 +150,7 @@ internal static class WorkflowCatalog
     {
         if (config.ReadOnly)
             return "This gateway is read-only. Prefer the registered read-only typed tools:\n"
+                + "- Model health audit (missing refs, sick constraints/features, DOF, unsaved, sketches) -> inventor_audit_model\n"
                 + "- Dirty documents / references -> inventor_list_open_documents, inventor_get_document_info, inventor_get_document_state\n"
                 + "- Occurrence tree / bbox / transforms -> inventor_list_occurrences\n"
                 + "- Constraint health -> inventor_list_constraints\n"

@@ -2,6 +2,7 @@
   "profile": "read-only",
   "source": "built server tools/list; verified by tests/stdio/release-contract.py",
   "tools": [
+    "inventor_audit_model",
     "inventor_check_interference",
     "inventor_create_bake_issue_draft",
     "inventor_find_view_geometry",

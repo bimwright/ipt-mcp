@@ -1,6 +1,6 @@
-# MCP Tool Catalog (154 Tools)
+# MCP Tool Catalog (155 Tools)
 
-`ipt-mcp` exposes **154 tools** across **19 toolsets** by default (`--toolsets all`): **148 tools** with `--disable-send-code`, and **40 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
+`ipt-mcp` exposes **155 tools** across **19 toolsets** by default (`--toolsets all`): **149 tools** with `--disable-send-code`, and **41 read-only tools** under `--read-only`. All MCP tool names start with `inventor_`.
 
 All length inputs use **mm** and angles use **degrees**; the add-in converts to Inventor's internal centimeters and radians at the handler boundary.
 
@@ -164,9 +164,9 @@ Assembly composition, constraints, iMates, bulk occurrence edits, appearances, a
 | `inventor_set_appearance` | No | Apply RGB/opacity or library appearance overrides to selector-matched occurrences or part bodies in one undo step. |
 | `inventor_reset_appearance` | No | Remove appearance overrides from occurrences or part bodies in one undo step. |
 
-## `assembly_query` (6 tools, 6 read-only)
+## `assembly_query` (7 tools, 7 read-only)
 
-Numeric self-check and assembly inspection battery; all 6 survive `--read-only`.
+Numeric self-check and assembly inspection battery; all 7 survive `--read-only`.
 
 | Tool | Read-only | Purpose |
 |---|---:|---|
@@ -176,6 +176,7 @@ Numeric self-check and assembly inspection battery; all 6 survive `--read-only`.
 | `inventor_get_assembly_bom` | Yes | Return full occurrence tree (grounded flag, translation/rotation DOF) plus grouped BOM. |
 | `inventor_list_constraints` | Yes | List every assembly constraint with `type`, `health`, `suppressed`, and both occurrence names. |
 | `inventor_list_occurrences` | Yes | Selector-filtered occurrence report with chosen fields (`path`, `file`, `bbox_mm`, `transform`, `visibility`, `grounded`, `material`, `mass`, `volume`). |
+| `inventor_audit_model` | Yes | Single-call read-only health audit for an assembly or part: missing/external references, sick constraints/features, free occurrences (DOF), unsaved/requires-update documents, opt-in 2D sketches, and optional mass. |
 
 ## `drawing_query` (2 tools, 2 read-only)
 
