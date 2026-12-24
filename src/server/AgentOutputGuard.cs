@@ -10,10 +10,21 @@ namespace Bimwright.Ipt.Server;
 /// <summary>One policy at the MCP exit, including server-only and validation results.</summary>
 internal static class AgentOutputGuard
 {
+    internal readonly record struct GuardEvaluation(
+        CallToolResult Result,
+        string Action,
+        int OriginalBytes,
+        int FinalBytes,
+        string? ErrorCode = null,
+        string? ErrorMessage = null);
+
     internal static int Measure(CallToolResult result)
         => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(result, McpJsonUtilities.DefaultOptions).Length;
 
     internal static CallToolResult Apply(string toolName, CallToolResult result, InventorMcpConfig config)
+        => Evaluate(toolName, result, config).Result;
+
+    internal static GuardEvaluation Evaluate(string toolName, CallToolResult result, InventorMcpConfig config)
     {
         var command = toolName.StartsWith("inventor_", StringComparison.Ordinal) ? toolName.Substring(9) : toolName;
         var originalBytes = Measure(result);
@@ -24,12 +35,15 @@ internal static class AgentOutputGuard
         }
         catch (JsonReaderException) { }
         var limit = config.EnableOutputGuard ? Math.Min(config.OutputBudgetBytes, config.MaxResponseBytes) : config.MaxResponseBytes;
+        var action = "pass";
         if (originalBytes <= limit && config.EnableOutputGuard && originalBytes >= config.OutputWarningBytes)
         {
             var strong = originalBytes > config.OutputStrongWarningBytes;
+            action = strong ? "strong_warning" : "warning";
             result.Content = result.Content.Concat(new[] { new TextContentBlock { Text = $"Response size {(strong ? "strong warning" : "warning")}: {originalBytes} UTF-8 bytes. {Bimwright.Ipt.Shared.Contracts.ResponseSizePolicyCatalog.GetNarrowingHint(command)}" } }).ToList();
         }
-        if (Measure(result) <= limit) return result;
+        var currentBytes = action == "pass" ? originalBytes : Measure(result);
+        if (currentBytes <= limit) return new GuardEvaluation(result, action, originalBytes, currentBytes);
 
         var readOnly = ToolCatalog.IsReadOnly(command);
         JObject? data = null;
@@ -61,16 +75,21 @@ internal static class AgentOutputGuard
                     spilled["size_hint"] = size.DeepClone();
                 if (command == "send_code" && data?["bake_hint"] is JObject bake)
                     spilled["bake_hint"] = bake.DeepClone();
-                return Payload(spilled, result.IsError == true);
+                var spilledResult = Payload(spilled, result.IsError == true);
+                return new GuardEvaluation(spilledResult, "spilled", originalBytes, Measure(spilledResult));
             }
             catch (System.IO.IOException) { }
             catch (System.UnauthorizedAccessException) { }
         }
         if (readOnly)
-            return Payload(new JObject { ["ok"] = false, ["error"] = new JObject {
+        {
+            var msg = $"Response {originalBytes} UTF-8 bytes exceeds the {limit}-byte final response budget. {Bimwright.Ipt.Shared.Contracts.ResponseSizePolicyCatalog.GetNarrowingHint(command)} Do not repeat the same unscoped request.";
+            var rejected = Payload(new JObject { ["ok"] = false, ["error"] = new JObject {
                 ["code"] = "RESPONSE_TOO_LARGE",
-                ["message"] = $"Response {originalBytes} UTF-8 bytes exceeds the {limit}-byte final response budget. {Bimwright.Ipt.Shared.Contracts.ResponseSizePolicyCatalog.GetNarrowingHint(command)} Do not repeat the same unscoped request."
+                ["message"] = msg
             } }, true);
+            return new GuardEvaluation(rejected, "rejected_too_large", originalBytes, Measure(rejected), "RESPONSE_TOO_LARGE", msg);
+        }
 
         // A completed write must never be presented as a rejected, replayable operation.
         var compact = Bimwright.Ipt.Shared.Contracts.ResponseEffectSummary.Compact(data, originalBytes);
@@ -82,13 +101,16 @@ internal static class AgentOutputGuard
             compact["bake_hint"] = bakeHint.DeepClone();
         if (command == "send_code" || command == "run_baked_tool") compact["mutation_applied"] = JValue.CreateNull();
         var summary = Payload(compact, result.IsError == true || data?.Value<bool?>("ok") == false);
-        if (Measure(summary) <= limit) return summary;
+        var summaryBytes = Measure(summary);
+        if (summaryBytes <= limit) return new GuardEvaluation(summary, "compacted", originalBytes, summaryBytes);
         compact.Remove("items"); compact.Remove("files"); compact["locators_omitted"] = true;
         summary = Payload(compact, summary.IsError == true);
-        if (Measure(summary) <= limit) return summary;
+        summaryBytes = Measure(summary);
+        if (summaryBytes <= limit) return new GuardEvaluation(summary, "compacted", originalBytes, summaryBytes);
         // Pathological error objects/locators cannot bypass the independent transport fence.
-        return Payload(new JObject { ["outcome_unknown"] = true, ["response_compacted"] = true,
+        var unknown = Payload(new JObject { ["outcome_unknown"] = true, ["response_compacted"] = true,
             ["original_response_bytes"] = originalBytes, ["size_warning"] = "Write outcome needs readback. Do not replay this write." }, result.IsError == true);
+        return new GuardEvaluation(unknown, "outcome_unknown", originalBytes, Measure(unknown));
     }
 
     private static CallToolResult Payload(JObject data, bool error) => new() {

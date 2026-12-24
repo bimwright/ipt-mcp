@@ -18,7 +18,7 @@ internal sealed class TargetBinding
     internal readonly record struct ProcessProbe(bool Running, DateTime? StartUtc);
 
     private sealed record Selection(string TargetId, int ProcessId, DateTime? StartUtc, string SelectedBy,
-        string? DocumentId = null, string? DocumentTitle = null);
+        string? DocumentId = null, string? DocumentTitle = null, string? DocumentPath = null);
 
     private readonly object _gate = new();
     private readonly string? _configSelector;
@@ -41,19 +41,19 @@ internal sealed class TargetBinding
     internal string? SelectedBy { get { lock (_gate) return _current?.SelectedBy; } }
 
     /// <summary>The confirmed document of <paramref name="target"/> (document_target_v1), or null when not confirmed.</summary>
-    internal (string Id, string? Title)? PinnedDocument(TargetDescriptor target)
+    internal (string Id, string? Title, string? Path)? PinnedDocument(TargetDescriptor target)
     {
         lock (_gate)
-            return _current is { DocumentId: { } id } cur && IsSelection(cur, target) ? (id, cur.DocumentTitle) : null;
+            return _current is { DocumentId: { } id } cur && IsSelection(cur, target) ? (id, cur.DocumentTitle, cur.DocumentPath) : null;
     }
 
     /// <summary>Pins the document writes must run on; ignored unless <paramref name="target"/> is still the selection.</summary>
-    internal bool PinDocument(TargetDescriptor target, string documentId, string? title)
+    internal bool PinDocument(TargetDescriptor target, string documentId, string? title, string? path = null)
     {
         lock (_gate)
         {
             if (_current is not { } cur || !IsSelection(cur, target)) return false;
-            _current = cur with { DocumentId = documentId, DocumentTitle = title };
+            _current = cur with { DocumentId = documentId, DocumentTitle = title, DocumentPath = path };
             return true;
         }
     }
@@ -120,7 +120,8 @@ internal sealed class TargetBinding
     /// verification leaves the previous selection exactly as it was (FC-TGT-01, owner decision Q2).
     /// </summary>
     internal TargetDescriptor Switch(string selector, IReadOnlyList<TargetDescriptor> live, bool rebind = false,
-        bool dryRun = false, (TargetDescriptor Target, string DocumentId, string? DocumentTitle)? verified = null)
+        bool dryRun = false, (TargetDescriptor Target, string DocumentId, string? DocumentTitle)? verified = null,
+        string? verifiedPath = null)
     {
         var key = (selector ?? "").Trim();
         if (!IsValidSelector(key))
@@ -147,7 +148,7 @@ internal sealed class TargetBinding
             {
                 if (!dryRun)
                     _current = verified is { } same
-                        ? cur with { SelectedBy = "switch_target", DocumentId = same.DocumentId, DocumentTitle = same.DocumentTitle }
+                        ? cur with { SelectedBy = "switch_target", DocumentId = same.DocumentId, DocumentTitle = same.DocumentTitle, DocumentPath = verifiedPath }
                         : cur with { SelectedBy = "switch_target" };
                 return matches[0];
             }
@@ -170,7 +171,7 @@ internal sealed class TargetBinding
             }
             if (dryRun) return matches[0];
             Bind(matches[0], "switch_target");
-            if (verified is { } doc) _current = _current! with { DocumentId = doc.DocumentId, DocumentTitle = doc.DocumentTitle };
+            if (verified is { } doc) _current = _current! with { DocumentId = doc.DocumentId, DocumentTitle = doc.DocumentTitle, DocumentPath = verifiedPath };
             return matches[0];
         }
     }

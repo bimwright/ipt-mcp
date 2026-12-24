@@ -232,6 +232,7 @@ public sealed class PluginClient
         var @params = parameters as JObject ?? JObject.FromObject(parameters);
         ServerLogger.LogStart(requestId, command, logParams ?? @params);
         var ok = false;
+        bool? pluginOk = null;
         string? err = null;
         string? errCode = null;
         string? targetId = null;
@@ -284,8 +285,9 @@ public sealed class PluginClient
             pluginDurationMs = result.Meta?.DurationMs;
             // Owner decision Q-B: an open/create command that activated a new document moves the pin to it.
             if (result.Meta?.RepinDocumentId is { Length: > 0 } repin)
-                _binding.PinDocument(target, repin, result.Meta.DocumentTitle);
+                _binding.PinDocument(target, repin, result.Meta.DocumentTitle, (result.Data as JObject)?.Value<string>("path"));
             data = result.Data;
+            pluginOk = result.Ok;
             if (!result.Ok)
             {
                 var code = result.Error?.Code ?? InventorErrorCodes.API_ERROR;
@@ -296,7 +298,8 @@ public sealed class PluginClient
                 // for the caller while the journal still records a failed invocation.
                 if (DrawingInput.Commands.Contains(command) && result.Data is JObject drawing && drawing.Value<bool?>("ok") == false)
                     return drawing;
-                throw new InventorGatewayException(code, message, result.Data);
+                var errData = AttachExecutionState(code, result.Data);
+                throw new InventorGatewayException(code, message, errData);
             }
 
             ok = true;
@@ -316,13 +319,35 @@ public sealed class PluginClient
         {
             sw.Stop();
             ServerLogger.LogFinish(requestId, command, ok, sw.ElapsedMilliseconds, err, errCode, targetId,
-                responseBytes, pluginDurationMs, data);
+                responseBytes, pluginDurationMs, data, pluginOk);
         }
     }
 
-    internal (string Id, string? Title)? PinnedDocument(TargetDescriptor target) => _binding.PinnedDocument(target);
+    internal (string Id, string? Title, string? Path)? PinnedDocument(TargetDescriptor target) => _binding.PinnedDocument(target);
 
-    internal bool PinDocument(TargetDescriptor target, string documentId, string? title) => _binding.PinDocument(target, documentId, title);
+    internal bool PinDocument(TargetDescriptor target, string documentId, string? title, string? path = null) => _binding.PinDocument(target, documentId, title, path);
+
+    private static JToken? AttachExecutionState(string code, JToken? existing)
+    {
+        JObject? patch = code switch
+        {
+            InventorErrorCodes.TIMEOUT => new JObject { ["execution_state"] = "uncertain", ["outcome_unknown"] = true, ["retry_safe"] = false },
+            InventorErrorCodes.HOST_BUSY => new JObject { ["execution_state"] = "not_started", ["retry_safe"] = true },
+            InventorErrorCodes.DOCUMENT_CHANGED or InventorErrorCodes.DOCUMENT_UNCONFIRMED or InventorErrorCodes.PAIRING_REQUIRED
+                => new JObject { ["execution_state"] = "not_started", ["retry_safe"] = false },
+            _ => null,
+        };
+        if (patch is null) return existing;
+        if (existing is JObject obj)
+        {
+            var merged = (JObject)obj.DeepClone();
+            foreach (var prop in patch.Properties())
+                if (!merged.ContainsKey(prop.Name)) merged[prop.Name] = prop.Value;
+            return merged;
+        }
+        if (existing is not null) patch["detail"] = existing;
+        return patch;
+    }
 
     internal static bool SupportsDocumentTarget(TargetDescriptor target) =>
         target.Capabilities?.Contains(DocumentTargetPolicy.Protocol, StringComparer.Ordinal) == true;
@@ -366,7 +391,7 @@ public sealed class PluginClient
     /// Family contract FC-PAIR-01 / FC-DOC-03: a write is not sent to an add-in without document_target_v1,
     /// nor before the target and its document are confirmed. Returns the pinned document for the envelope.
     /// </summary>
-    private (string Id, string? Title)? GateWrite(string command, JObject @params, TargetDescriptor target)
+    private (string Id, string? Title, string? Path)? GateWrite(string command, JObject @params, TargetDescriptor target)
     {
         var pinned = _binding.PinnedDocument(target);
         // Commands without an MCP tool (health, internal calls) are left to the add-in's own check.
@@ -380,7 +405,7 @@ public sealed class PluginClient
                 $"{command} was not sent: writes need a confirmed Inventor and document. Check with the user that " +
                 (string.IsNullOrEmpty(target.DocumentTitle) ? "this Inventor" : $"'{target.DocumentTitle}'") +
                 $" is what to change, then call inventor_switch_target(target=\"pid:{target.ProcessId}\", verify=true) and repeat the call.",
-                new JObject { ["selected_target_id"] = target.TargetId, ["document_title"] = target.DocumentTitle });
+                new JObject { ["selected_target_id"] = target.TargetId, ["document_title"] = target.DocumentTitle, ["execution_state"] = "not_started", ["retry_safe"] = false });
         return pinned;
     }
 
@@ -400,6 +425,7 @@ public sealed class PluginClient
         var target = Targeted(live => _binding.Switch(selector, live, rebind, dryRun: true));
         string id;
         string? title;
+        string? path;
         try
         {
             if (!SupportsDocumentTarget(target)) throw PairingRequired(target, "verify");
@@ -408,6 +434,7 @@ public sealed class PluginClient
             if (id.Length == 0)
                 throw new InventorGatewayException(InventorErrorCodes.API_ERROR, $"Inventor {target.TargetId} did not report its active document.");
             title = (string?)data!["document_title"];
+            path = (string?)data["document_path"];
         }
         catch (InventorGatewayException ex)
         {
@@ -418,7 +445,7 @@ public sealed class PluginClient
                 $"{ex.Message} Verifying {target.TargetId} failed, so the selection is unchanged: " +
                 (selected is null ? "no Inventor is selected." : $"this session still uses {selected}, with the same confirmed document if any."), data);
         }
-        return Targeted(live => _binding.Switch(selector, live, rebind, verified: (target, id, title)));
+        return Targeted(live => _binding.Switch(selector, live, rebind, verified: (target, id, title), verifiedPath: path));
     }
 
     // Windows Error Reporting can keep a crashing Inventor alive for a few seconds while it writes the dump.
@@ -440,13 +467,15 @@ public sealed class PluginClient
                     $"Inventor {target.TargetId} exited during this call; it most likely crashed inside the command. " +
                     "Edits since the last save are lost. Do not resend the call. Tell the user, and confirm with them before " +
                     "switching to another Inventor and reopening the model. Inventor's own crash files, if written: " +
-                    @"%TEMP%\Inventor*.dmp and Inventor*data.tmp, %LOCALAPPDATA%\Autodesk\CER.");
+                    @"%TEMP%\Inventor*.dmp and Inventor*data.tmp, %LOCALAPPDATA%\Autodesk\CER.",
+                    new JObject { ["execution_state"] = "uncertain", ["outcome_unknown"] = true, ["retry_safe"] = false });
             if (Environment.TickCount64 >= deadline) break;
             await Task.Delay(250, ct);
         }
         return new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
             $"The add-in of {target.TargetId} closed the connection while Inventor is still running " +
-            "(it may be writing a crash report or showing a dialog). Call inventor_health before retrying; do not automatically resend mutations.");
+            "(it may be writing a crash report or showing a dialog). Call inventor_health before retrying; do not automatically resend mutations.",
+            new JObject { ["execution_state"] = "uncertain", ["outcome_unknown"] = true, ["retry_safe"] = false });
     }
 
     private static bool IsPipe(TargetDescriptor target) => string.Equals(target.Transport, "pipe", StringComparison.OrdinalIgnoreCase);
@@ -567,7 +596,8 @@ public sealed class PluginClient
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
                 $"The add-in pipe of {target.TargetId} does not exist (the add-in is not listening). Nothing was sent, so the command did not run. " +
-                "Call inventor_health or inventor_list_available_targets before retrying.");
+                "Call inventor_health or inventor_list_available_targets before retrying.",
+                new JObject { ["execution_state"] = "not_started", ["retry_safe"] = false });
         }
         catch (Exception) when (connectBudget.IsCancellationRequested && stage == "connect")
         {
@@ -576,29 +606,34 @@ public sealed class PluginClient
             throw new InventorGatewayException(InventorErrorCodes.TARGET_BUSY,
                 $"Target {target.TargetId} did not accept the connection in time. Nothing was sent, so the command did not run. " +
                 "The add-in may still be serving a long call (an add-in older than this gateway serves one call at a time). " +
-                "Wait for that call to finish or ask the user, then retry; check inventor_health first.");
-        }
-        catch (Exception) when ((responseBudget?.IsCancellationRequested == true) || connectBudget.IsCancellationRequested)
-        {
-            throw new InventorGatewayException(InventorErrorCodes.TIMEOUT,
-                $"Target {target.TargetId} {stage} timed out. A transmitted operation may still complete; inspect its outcome before retrying mutations.");
+                "Wait for that call to finish or ask the user, then retry; check inventor_health first.",
+                new JObject { ["execution_state"] = "not_started", ["retry_safe"] = true });
         }
         catch (InventorGatewayException) { throw; }
+        catch (Exception) when ((responseBudget?.IsCancellationRequested == true) || (stage == "connect" && connectBudget.IsCancellationRequested))
+        {
+            throw new InventorGatewayException(InventorErrorCodes.TIMEOUT,
+                $"Target {target.TargetId} {stage} timed out. A transmitted operation may still complete; inspect its outcome before retrying mutations.",
+                new JObject { ["execution_state"] = "uncertain", ["outcome_unknown"] = true, ["retry_safe"] = false });
+        }
         catch (UnauthorizedAccessException) when (stage == "connect" && IsPipe(target))
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
                 $"Access denied connecting to the Named Pipe of {target.TargetId}. Nothing was sent, so the command did not run. " +
-                "Run both Inventor and the MCP client as the same Windows user and elevation level (both normal, or both Run as administrator).");
+                "Run both Inventor and the MCP client as the same Windows user and elevation level (both normal, or both Run as administrator).",
+                new JObject { ["execution_state"] = "not_started", ["retry_safe"] = false });
         }
         catch (Exception ex) when (stage == "connect")
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
-                $"Cannot reach target {target.TargetId}: {ex.Message}. Nothing was sent, so the command did not run.");
+                $"Cannot reach target {target.TargetId}: {ex.Message}. Nothing was sent, so the command did not run.",
+                new JObject { ["execution_state"] = "not_started", ["retry_safe"] = false });
         }
         catch (Exception ex)
         {
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
-                $"Cannot reach target {target.TargetId}: {ex.Message}. A transmitted operation may still complete; do not automatically resend mutations.");
+                $"Cannot reach target {target.TargetId}: {ex.Message}. A transmitted operation may still complete; do not automatically resend mutations.",
+                new JObject { ["execution_state"] = "uncertain", ["outcome_unknown"] = true, ["retry_safe"] = false });
         }
         finally
         {
