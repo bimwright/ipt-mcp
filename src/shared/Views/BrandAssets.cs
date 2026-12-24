@@ -31,8 +31,13 @@ namespace Bimwright.Ipt.Shared.Views
         public const string Wordmark = "BIMwright";
         /// <summary>Lowercase product tag used in tooltips.</summary>
         public const string ProductTag = "bimwright ipt-mcp";
-        /// <summary>Gateway name in the toast title, followed by the Inventor year.</summary>
+        /// <summary>Gateway name in window titles.</summary>
         public const string ProductName = "ipt-mcp";
+        /// <summary>
+        /// App name in the toast title, followed by the Inventor year. Several hosts can show toasts at once, so the card
+        /// names the app, not the gateway.
+        /// </summary>
+        public const string HostName = "Inventor";
     }
 }
 #endif

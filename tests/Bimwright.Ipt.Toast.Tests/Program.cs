@@ -4,19 +4,35 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Bimwright.Ipt.Shared.Views.Toast;
 
 internal static class Program
 {
-    // FC-TST-02: hovering a card reveals the PID of the process that hosts the toast (Inventor in production).
+    // FC-TST-02: the PID is that of the process that hosts the toast (Inventor in production).
     private static readonly string Pid = " · PID " + System.Diagnostics.Process.GetCurrentProcess().Id;
+
+    /// <summary>
+    /// The checks raise their own mouse events and pass in the pointer position. Windows also reports the real pointer
+    /// to a card that opens or moves under it, even when nobody touches the mouse. Without a pressed button that ends
+    /// the drag of a check, and a pointer that rests on the card opens it. Keep the real pointer out, so that a run
+    /// does not depend on where it is.
+    /// </summary>
+    private static void IgnoreRealPointer()
+    {
+        const int wmMouseFirst = 0x0200, wmMouseLast = 0x020E;
+        UIElement.IsHitTestVisibleProperty.OverrideMetadata(typeof(McpToastWindow), new UIPropertyMetadata(false));
+        ComponentDispatcher.ThreadFilterMessage += (ref MSG message, ref bool handled) =>
+            handled |= message.message >= wmMouseFirst && message.message <= wmMouseLast;
+    }
 
     [STAThread]
     private static int Main(string[] args)
     {
         try
         {
+            if (args.Length != 1 || args[0] != "--demo") IgnoreRealPointer();
             if (args.Length == 1 && args[0] == "--lightweight")
             {
                 LightweightContractTests.Run();
@@ -65,6 +81,11 @@ internal static class Program
                 PositionVisualTests.Run(includeNativeDrag: false);
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--ready-card")
+            {
+                ReadyCardChecks.Run();
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--manager")
             {
                 CheckCompactBody();
@@ -102,6 +123,7 @@ internal static class Program
             CheckNaNSafePlacement();
             CheckBrandingFollowsPreference();
             CheckIdentityRow();
+            ReadyCardChecks.Run();
             CheckThumbnailRow();
             CheckStationaryPointerFiltering();
             HoverRegressionTests.Run();
@@ -197,12 +219,12 @@ internal static class Program
                 var miniPill = (Border)typeof(McpToastWindow).GetField("_miniPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var miniStatusPill = (Border)typeof(McpToastWindow).GetField("_miniStatusPill", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
                 var counterRow = (Viewbox)typeof(McpToastWindow).GetField("_counterRow", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
-                if (PlainText(titleBlock) != "ipt-mcp" + Pid)
-                    throw new Exception("The activity card must name the product and owning process PID in its title: " + PlainText(titleBlock));
+                if (PlainText(titleBlock) != "Inventor" || (string)titleBlock.ToolTip != "Inventor" + Pid)
+                    throw new Exception("FC-TST-02: the resting card must name the app, with the owning process PID in the tooltip: " + PlainText(titleBlock));
                 if (toolBlock.Text != "List Rooms")
                     throw new Exception("The primary line must name the latest tool.");
-                if (identityRow.Height != 0 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
-                    throw new Exception("Resting Dynamic Island must stay a 1-row pill with mini count badge until hover.");
+                if (identityRow.Height != 16 || dockExpandRow.Height != 0 || miniPill.Visibility != Visibility.Visible || miniStatusPill.Visibility != Visibility.Collapsed)
+                    throw new Exception("The resting card must show the app line, the tool line and the mini count badge only.");
                 if (miniPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniStatusPill.CornerRadius != new CornerRadius(McpToastTheme.MiniPillCornerRadius)
                     || miniPill.CornerRadius.TopLeft > miniPill.Height / 2.0 + 0.01)
@@ -226,8 +248,8 @@ internal static class Program
                 root.Arrange(new Rect(root.DesiredSize));
                 var compactTotalHeight = root.DesiredSize.Height;
                 var visibleCapsuleHeight = compactTotalHeight - root.Margin.Top - root.Margin.Bottom;
-                if (visibleCapsuleHeight > 52)
-                    throw new Exception($"Resting 1-row Dynamic Island capsule should stay compact (~50 DIP), got {visibleCapsuleHeight:0.#}.");
+                if (visibleCapsuleHeight > 57)
+                    throw new Exception($"The resting two-line card should stay compact (~55 DIP), got {visibleCapsuleHeight:0.#}.");
 
                 // Expand the dock row to verify the unified 4-column counter dock layout (success, failed, capture, report).
                 dockExpandRow.Visibility = Visibility.Visible;
@@ -315,6 +337,7 @@ internal static class Program
 
     private static void CheckBrandingFollowsPreference()
     {
+        const string expectedTitle = "Inventor";
         var show = false;
         var aggregator = new ActivityAggregator();
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator, showBranding: () => show);
@@ -328,13 +351,13 @@ internal static class Program
             if (window == null)
                 throw new Exception("The activity card was not created.");
             var footer = BrandRow(window);
-            if (TitleText(window) != "ipt-mcp" + Pid || ToolText(window) != "List Rooms"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Rooms"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("A card opened with branding off must omit the wordmark row.");
             show = true;
             manager.ApplyShowBranding();
             Pump();
-            if (TitleText(window) != "ipt-mcp" + Pid || ToolText(window) != "List Rooms"
+            if (TitleText(window) != expectedTitle || ToolText(window) != "List Rooms"
                 || footer.Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island compact until hover.");
         }
@@ -347,7 +370,7 @@ internal static class Program
         var snapshot = new ActivitySnapshot(1, false, 1, 0, 0, "List Rooms", "Done", true, false);
 
         var window = new McpToastWindow(snapshot, null, null, null, null, null,
-            instanceIdentity: "ipt-mcp 2027");
+            instanceIdentity: "Inventor 2027");
         try
         {
             var pidBrush = (System.Windows.Media.Brush)typeof(McpToastWindow)
@@ -355,13 +378,13 @@ internal static class Program
                 .GetValue(window);
             if (Math.Abs(pidBrush.Opacity) > 0.001)
                 throw new Exception("FC-TST-02: PID must start hidden (Opacity = 0) until deliberate hover.");
-            if (TitleText(window) != "ipt-mcp 2027" + Pid || ToolText(window) != "List Rooms")
-                throw new Exception("The title must carry the supplied instance identity above the tool.");
+            if (TitleText(window) != "Inventor 2027" || ToolText(window) != "List Rooms")
+                throw new Exception("The title must carry the app and year above the tool.");
             window.SetShowBranding(false);
-            if (TitleText(window) != "ipt-mcp 2027" + Pid || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Inventor 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding off must keep the title and collapse the wordmark row.");
             window.SetShowBranding(true);
-            if (TitleText(window) != "ipt-mcp 2027" + Pid || BrandRow(window).Visibility != Visibility.Collapsed)
+            if (TitleText(window) != "Inventor 2027" || BrandRow(window).Visibility != Visibility.Collapsed)
                 throw new Exception("Turning branding on keeps the resting Dynamic Island collapsed until hover.");
         }
         finally { window.CloseImmediate(); }
@@ -369,8 +392,8 @@ internal static class Program
         var plain = new McpToastWindow(snapshot, null, null, null, null, null);
         try
         {
-            if (TitleText(plain) != "ipt-mcp" + Pid)
-                throw new Exception("A card without identity must fall back to the product name.");
+            if (TitleText(plain) != "Inventor")
+                throw new Exception("A card without instance metadata must still name the app.");
         }
         finally { plain.CloseImmediate(); }
         Console.WriteLine("PASS: title names the instance independently of branding");

@@ -103,4 +103,43 @@ public sealed class ConnectionWatchTests
 
         watch.Dispose();
     }
+
+    [Fact]
+    public void The_poll_callback_runs_before_a_connection_is_announced()
+    {
+        var calls = new List<string>();
+        using var watch = new ConnectionWatch(new FakeTransport { Connected = true }, _ => calls.Add("attach"),
+            intervalMs: 60_000, onPoll: () => calls.Add("poll"));
+
+        watch.Poll();
+        watch.Poll();
+
+        Assert.Equal(new[] { "poll", "attach", "poll" }, calls);
+    }
+
+    [Fact]
+    public void The_poll_callback_runs_without_an_agent_and_when_the_transport_cannot_be_read()
+    {
+        var t = new FakeTransport { Connected = false };
+        var polls = 0;
+        using var watch = new ConnectionWatch(t, _ => { }, intervalMs: 60_000, onPoll: () => polls++);
+
+        watch.Poll();
+        t.ThrowOnRead = true;
+        watch.Poll();
+
+        Assert.Equal(2, polls);
+    }
+
+    [Fact]
+    public void A_throwing_poll_callback_does_not_stop_the_connection_notice()
+    {
+        var infos = new List<string>();
+        using var watch = new ConnectionWatch(new FakeTransport { Connected = true }, infos.Add,
+            intervalMs: 60_000, onPoll: () => throw new System.InvalidOperationException("boom"));
+
+        watch.Poll();
+
+        Assert.Single(infos);
+    }
 }

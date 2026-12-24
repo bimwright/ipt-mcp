@@ -45,6 +45,8 @@ internal static class RecentActivityVisualTests
     }
 
     /// <summary>
+    /// Title "Inventor 2027 · Claude", plus " · PID n" from a deliberate hover until the pointer leaves (also with
+    /// branding off): the agent follows the latest call.
     /// Q11-Toast footer: Pause for today on the left and a Settings gear on the right of the expanded card. The gear
     /// calls the host (which opens the Status dialog) and keeps the card open; pause never opens Settings.
     /// </summary>
@@ -53,7 +55,7 @@ internal static class RecentActivityVisualTests
         var cursor = new Point(10, 10);
         var clicks = 0; var pauses = 0; var paused = false; var settingsOpens = 0;
         var window = new McpToastWindow(Snapshot(), null, null, _ => clicks++, null, null,
-            () => cursor, () => true, "ipt-mcp 2027 · Claude", () => paused, value => { pauses++; paused = value; return paused; },
+            () => cursor, () => true, "Inventor 2027 · Claude", () => paused, value => { pauses++; paused = value; return paused; },
             onOpenSettings: () => settingsOpens++);
         try
         {
@@ -61,7 +63,29 @@ internal static class RecentActivityVisualTests
             window.CapturePointerBaseline();
             window.SetPosition(50, 50); window.Show(); window.PlayEnterAnimation();
             Pump(350);
+            var title = Field<TextBlock>(window, "_titleText");
+            var pid = Field<SolidColorBrush>(window, "_pidBrush");
+            int processId;
+            using (var process = Process.GetCurrentProcess()) processId = process.Id;
+            if (Program.PlainText(title) != "Inventor 2027 · Claude" || pid.Opacity != 0
+                || (string)title.ToolTip != "Inventor 2027 · Claude · PID " + processId)
+                throw new Exception("The title must name the app and agent, with the PID in the tooltip only: " + Program.PlainText(title));
+            var compactAt = title.TranslatePoint(new Point(0, 0), window);
+
+            Raise(window, Mouse.MouseEnterEvent); // stationary pointer under a new card
+            Pump(250);
+            if (pid.Opacity != 0)
+                throw new Exception("A stationary pointer revealed the PID.");
+            var mark = Field<ToastStatusMark>(window, "_mark");
+            for (var i = 0; i < 100 && mark.IsPlaying; i++) Pump(20); // a new card rests once its mark is written
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
+            var fade = Sample(() => pid.Opacity, () => pid.Opacity == 1 && !pid.HasAnimatedProperties);
+            AssertGradual(fade, 0, 1, "PID reveal");
+            window.UpdateLayout();
+            if ((title.TranslatePoint(new Point(0, 0), window) - compactAt).Length > .1
+                || Program.PlainText(title) != "Inventor 2027 · Claude · PID " + processId)
+                throw new Exception("A deliberate hover must add the PID without moving the title: " + Program.PlainText(title));
+
             var row = Field<Border>(window, "_detailsRow");
             Sample(() => row.Height, () => row.Height > 0 && !row.HasAnimatedProperties);
             var footer = Field<Grid>(window, "_detailsFooterRow");
@@ -123,9 +147,22 @@ internal static class RecentActivityVisualTests
             window.SetDarkTheme(false);
             if (!ReferenceEquals(settingsGlyph.Foreground, ToastPalette.Light.TextSecondary))
                 throw new Exception("Switching back to light theme must re-theme the settings icon.");
+
+            window.SetIdentityTitle("Inventor 2027 · Codex");
+            if (Program.PlainText(title) != "Inventor 2027 · Codex · PID " + processId)
+                throw new Exception("An update from another agent must rename the title.");
+            window.SetIdentityTitle(null);
+            if (Program.PlainText(title) != "Inventor · PID " + processId)
+                throw new Exception("No identity must fall back to the app name.");
+
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
+            Sample(() => pid.Opacity, () => pid.Opacity == 0 && !pid.HasAnimatedProperties);
+            if (Program.PlainText(title) != "Inventor")
+                throw new Exception("The hidden PID must not take room from the app name: " + Program.PlainText(title));
         }
         finally { window.CloseImmediate(); }
+        if (window.HasAnimatedProperties || Field<SolidColorBrush>(window, "_pidBrush").HasAnimatedProperties)
+            throw new Exception("Close retained PID animation clocks.");
 
         var plain = new McpToastWindow(Snapshot(), null, null, null, null, null, () => new Point(10, 10), () => true);
         try
@@ -185,14 +222,14 @@ internal static class RecentActivityVisualTests
                 throw new Exception("A stationary pointer exposed recent activity.");
 
             cursor = new Point(20, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
             Pump(250);
             if (row.Visibility != Visibility.Collapsed)
                 throw new Exception("A quick pointer pass flashed recent activity.");
 
             cursor = new Point(24, 10); Raise(window, Mouse.MouseEnterEvent);
-            Pump(80);
+            Pump(80, DispatcherPriority.Send);
             if (row.Height != 0)
                 throw new Exception("Recent activity did not wait for the intent delay.");
             var openHeight = new List<double>();
@@ -215,7 +252,7 @@ internal static class RecentActivityVisualTests
                 throw new Exception("Reading the detail panel invoked the card dismiss action.");
 
             cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent);
-            Pump(40);
+            Pump(40, DispatcherPriority.Send);
             if (Math.Abs(row.Height - expanded) > .1)
                 throw new Exception("Leaving must allow a short boundary-crossing grace period.");
             var closeHeight = new List<double>();
@@ -255,7 +292,7 @@ internal static class RecentActivityVisualTests
             var entries = panel.Entries;
 
             // Re-enter during the grace period: keep the same preview without animation.
-            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40);
+            cursor = new Point(90, 90); Raise(window, Mouse.MouseLeaveEvent); Pump(40, DispatcherPriority.Send);
             cursor = new Point(22, 10); Raise(window, Mouse.MouseEnterEvent); Pump(160);
             if (row.HasAnimatedProperties || !ReferenceEquals(entries, panel.Entries))
                 throw new Exception("Boundary re-entry restarted or replaced the preview.");
@@ -532,7 +569,7 @@ internal static class RecentActivityVisualTests
     {
         var aggregator = new ActivityAggregator();
         aggregator.RecordResult("Get Document Info", "Done", true, null, true);
-        var identity = "ipt-mcp 2027";
+        var identity = "Inventor 2027";
         var paused = false;
         var manager = new McpToastManager(Dispatcher.CurrentDispatcher, aggregator,
             motionEnabled: () => true, instanceIdentity: () => identity,
@@ -544,21 +581,21 @@ internal static class RecentActivityVisualTests
             var window = Field<McpToastWindow>(manager, "_window");
             var identityRun = Field<System.Windows.Documents.Run>(window, "_titleIdentityRun");
             var pidBrush = Field<SolidColorBrush>(window, "_pidBrush");
-            if (identityRun.Text != "ipt-mcp 2027" || Math.Abs(pidBrush.Opacity) > 0.001)
+            if (identityRun.Text != "Inventor 2027" || Math.Abs(pidBrush.Opacity) > 0.001)
                 throw new Exception("Card must show base identity and keep PID hidden on initial appear.");
 
-            identity = "ipt-mcp 2027 · " + AgentDisplayName.For("claude-code");
+            identity = "Inventor 2027 · " + AgentDisplayName.For("claude-code");
             aggregator.RecordResult("List Parameters", "Done", true, null, true);
             manager.Render();
             Pump(50);
-            if (identityRun.Text != "ipt-mcp 2027 · Claude")
+            if (identityRun.Text != "Inventor 2027 · Claude")
                 throw new Exception("Expected agent suffix in card title.");
 
-            identity = "ipt-mcp 2027 · " + AgentDisplayName.For("codex-mcp-client");
+            identity = "Inventor 2027 · " + AgentDisplayName.For("codex-mcp-client");
             aggregator.RecordResult("Export STEP", "Done", true, null, true);
             manager.Render();
             Pump(50);
-            if (identityRun.Text != "ipt-mcp 2027 · Codex")
+            if (identityRun.Text != "Inventor 2027 · Codex")
                 throw new Exception("Expected subsequent agent swap to update open card title.");
         }
         finally { manager.DismissAllImmediate(); }
@@ -566,7 +603,7 @@ internal static class RecentActivityVisualTests
         // Hover PID fade in / fade out independently of showBranding, skipping stationary cursor.
         var cursor = new Point(10, 10);
         var hoverWin = new McpToastWindow(Snapshot(), null, null, null, null, null, () => cursor, () => true,
-            instanceIdentity: "ipt-mcp 2027 · Claude");
+            instanceIdentity: "Inventor 2027 · Claude");
         try
         {
             hoverWin.SetShowBranding(false);
@@ -675,10 +712,14 @@ internal static class RecentActivityVisualTests
         if (!condition()) throw new Exception(failure);
     }
 
-    private static void Pump(int milliseconds)
+    /// <summary>
+    /// Pass Send for a wait that must end inside the card's hover delays (120 and 140 ms, Input priority): on a busy
+    /// machine both timers can be overdue at once, and Send is handled first.
+    /// </summary>
+    private static void Pump(int milliseconds, DispatcherPriority priority = DispatcherPriority.Background)
     {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        var timer = new DispatcherTimer(priority) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start(); Dispatcher.PushFrame(frame);
     }

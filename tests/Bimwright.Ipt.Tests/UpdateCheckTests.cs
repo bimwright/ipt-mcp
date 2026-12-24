@@ -9,9 +9,8 @@ public sealed class UpdateCheckTests : IDisposable
     private string State => Path.Combine(_dir, "update-check.json");
     public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
 
-    private static string Release(string tag, bool prerelease = false, string url = "https://github.com/bimwright/ipt-mcp/releases/tag/", string? body = null) =>
-        $"{{\"tag_name\":\"{tag}\",\"prerelease\":{prerelease.ToString().ToLowerInvariant()},\"draft\":false,\"html_url\":\"{url}{tag}\"" +
-        (body == null ? "" : $",\"body\":{Newtonsoft.Json.JsonConvert.SerializeObject(body)}") + "}";
+    private static string Release(string tag, bool prerelease = false, string url = "https://github.com/bimwright/ipt-mcp/releases/tag/") =>
+        $"{{\"tag_name\":\"{tag}\",\"prerelease\":{prerelease.ToString().ToLowerInvariant()},\"draft\":false,\"html_url\":\"{url}{tag}\"}}";
 
     [Theory]
     [InlineData("0.2.1", "0.2.1")]
@@ -32,9 +31,13 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Equal("v0.2.1", info!.CurrentVersion);
         Assert.Equal("v0.2.2", info.LatestVersion);
         Assert.Equal("https://github.com/bimwright/ipt-mcp/releases/tag/v0.2.2", info.ReleaseUrl);
-        var prompt = UpdateNoticeText.BuildAgentPrompt(info);
-        Assert.Contains("IptMcp.Setup-v0.2.2-win-x64.zip", prompt);
-        Assert.Contains("Ask me before running any command", prompt);
+        Assert.Equal(new[]
+        {
+            "Please help me update ipt-mcp (the Inventor MCP server and add-in by bimwright).",
+            "Installed version: v0.2.1",
+            "Latest version: v0.2.2",
+            "Release page: https://github.com/bimwright/ipt-mcp/releases/tag/v0.2.2"
+        }, UpdateNoticeText.BuildAgentPrompt(info).Replace("\r\n", "\n").Split('\n'));
     }
 
     [Theory]
@@ -86,21 +89,26 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.False(UpdateChecker.IsDisabled(_ => null));
     }
 
+    // UP-09
     [Fact]
-    public async Task Release_notes_are_formatted_cached_and_trimmed_before_distribution()
+    public async Task A_state_file_with_release_notes_from_an_older_version_still_loads()
     {
-        var body = "Summary of **updates**.\n\n### Fixed\n- Fix [#16](https://github.com/bimwright/ipt-mcp/pull/16): `CLIENT_SANDBOXED`.\n\n### Distribution\nSetup ZIP details.\n\nSource commit: abc123.";
-        var now = new DateTime(2026, 11, 26, 8, 0, 0, DateTimeKind.Utc);
-        var info = await UpdateChecker.CheckAsync("2.5.1", State, _ => Task.FromResult<string?>(Release("v2.5.2", body: body)), now);
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(State, "{\"lastCheckedUtc\":\"2026-12-24T08:00:00Z\",\"latestTag\":\"v2.6.2\","
+            + "\"latestUrl\":\"https://github.com/bimwright/ipt-mcp/releases/tag/v2.6.2\",\"latestNotes\":\"Fixed\",\"skippedVersion\":\"v2.6.1\"}");
+        var calls = 0;
+        Task<string?> Fetch(CancellationToken _) { calls++; return Task.FromResult<string?>(null); }
 
-        Assert.NotNull(info);
-        Assert.Contains("Summary of updates.", info!.ReleaseNotes);
-        Assert.Contains("• Fix #16: CLIENT_SANDBOXED.", info.ReleaseNotes);
-        Assert.DoesNotContain("Distribution", info.ReleaseNotes);
-        Assert.DoesNotContain("Source commit", info.ReleaseNotes);
+        var info = await UpdateChecker.CheckAsync("2.6.1", State, Fetch, new DateTime(2026, 12, 24, 9, 0, 0, DateTimeKind.Utc));
 
-        var cached = UpdateChecker.FromState("2.5.1", UpdateCheckState.Load(State));
-        Assert.Equal(info.ReleaseNotes, cached!.ReleaseNotes);
+        Assert.Equal(0, calls); // the saved answer is still fresh
+        Assert.Equal("v2.6.2", info!.LatestVersion);
+        Assert.Equal("https://github.com/bimwright/ipt-mcp/releases/tag/v2.6.2", info.ReleaseUrl);
+        Assert.False(info.IsSkipped);
+
+        UpdateChecker.SkipVersion(info.LatestVersion, State);
+        Assert.True(UpdateChecker.FromState("2.6.1", UpdateCheckState.Load(State))!.IsSkipped);
+        Assert.DoesNotContain("latestNotes", File.ReadAllText(State));
     }
 
     [Fact]

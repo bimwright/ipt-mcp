@@ -114,8 +114,9 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);
         if (_historyHost is { } reportsHost)
             _reports = new IptReportsModule(reportsHost, _reportsDir, _configPath, () => ModalDialogProbe.MainWindow, ReportsHostStatus);
+        var hostTitle = $"{BrandAssets.HostName} {_year}";
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
-            $"{BrandAssets.ProductName} {_year}", ShowOrFocusReportsWindow,
+            hostTitle, ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
             _configPath, ShowStatusFromToast);
         _toasts.ShowBranding = _toastSettings.ShowBranding;
@@ -158,8 +159,10 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         catch { _closeDocumentHooked = false; }
 
         // Rising-edge watch (rvt-mcp IdlingUpdater parity — Inventor has no Idling event):
-        // each client attach/re-attach gets one "Agent connected" toast.
-        _connectionWatch = new ConnectionWatch(_server, info => _toasts?.NotifyConnection(info));
+        // each client attach/re-attach gets one "Agent connected" toast. The same one-second beat opens the
+        // "ipt-mcp is ready" card, once a day.
+        _connectionWatch = new ConnectionWatch(_server, info => _toasts?.NotifyConnection(info),
+            onPoll: () => _toasts?.ShowReadyOncePerDay(hostTitle, _server?.IsRunning == true));
 
         StartUpdateNotice(runtimeLayout.DataRoot, server.Stopping);
         }

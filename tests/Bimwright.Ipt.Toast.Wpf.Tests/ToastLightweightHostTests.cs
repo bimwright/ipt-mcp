@@ -1,6 +1,7 @@
 using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -337,6 +338,66 @@ public sealed class ToastLightweightHostTests
             finally { host.Shutdown(); }
         });
 
+    // TF-03, TF-04: the owner tracker places the card ten times a second, also while it is open.
+    [Fact]
+    public void Card_that_opens_upward_stays_put_and_keeps_its_side_while_the_owner_tracker_runs()
+        => WithFrame(frame =>
+        {
+            // At the bottom of the screen the full card fits only above the resting one.
+            frame.Height = 300;
+            frame.Top = SystemParameters.WorkArea.Bottom - frame.Height;
+            var activity = new ActivityAggregator();
+            var host = new ToastHost(Snapshot(frame), activity, "Inventor 2027", _ => { }, usable: _ => true, motion: () => false);
+            try
+            {
+                host.SetPosition(new ToastPositionOptions(false, true));
+                if (activity.RecordResult("First", "Done", true, null, true)) host.RequestResultRender();
+                var toast = new Toast(host);
+                Assert.True(Wait(() => toast.HasWindow));
+                var window = toast.Window!;
+                var home = toast.Settle();
+                Assert.True(toast.Do(() => window.CardTop) > 0, "the card must open upward here");
+
+                var changes = 0;
+                var ticks = 0;
+                var cursor = new Point(-500, -500);
+                toast.Do(() =>
+                {
+                    window.SizeChanged += (_, _) => Interlocked.Increment(ref changes);
+                    window.LocationChanged += (_, _) => Interlocked.Increment(ref changes);
+                    Field<DispatcherTimer>(host, "_track").Tick += (_, _) => Interlocked.Increment(ref ticks);
+                    SetField(window, "_usesNativeCursor", false);
+                    SetField(window, "_cursorPosition", (Func<Point>)(() => cursor));
+                    window.CapturePointerBaseline();
+                    cursor = new Point(28, 14);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+                    cursor = new Point(34, 16);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseMoveEvent });
+                });
+                Assert.True(Wait(() => toast.Do(() => window.HasExpandedRows)), "the card did not open");
+                var open = Stopwatch.StartNew();
+                Assert.True(Wait(() => open.ElapsedMilliseconds >= 1200 && Volatile.Read(ref ticks) >= 5), "the owner tracker did not run");
+                Assert.Equal(0, Volatile.Read(ref changes));
+                Assert.Equal(home, toast.Rect());
+
+                // The window moves up until the full card would fit below. The open card follows and keeps its side.
+                var before = WindowRect(frame);
+                frame.Top -= 420;
+                var moved = WindowRect(frame);
+                Assert.True(Wait(() => toast.Rect().Bottom - moved.Bottom == home.Bottom - before.Bottom), "the open card did not follow the window");
+                Assert.True(toast.Do(() => window.HasExpandedRows && window.CardTop > 0), "an open card must not change its side");
+
+                // At rest the side is chosen again.
+                toast.Do(() =>
+                {
+                    cursor = new Point(-500, -500);
+                    window.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseLeaveEvent });
+                });
+                Assert.True(Wait(() => toast.Do(() => !window.HasExpandedRows && window.CardTop == 0)), "a resting card with room below must open downward");
+            }
+            finally { host.Shutdown(); }
+        });
+
     [Fact]
     public void Card_expands_on_each_toast_thread_when_the_host_is_stopped_and_started_again()
         => WithFrame(frame =>
@@ -370,6 +431,112 @@ public sealed class ToastLightweightHostTests
                 Assert.False(thread.IsAlive);
             }
         });
+
+    // RD-02, RD-03, RD-05
+    [Fact]
+    public void Ready_card_shows_once_a_day_for_20_seconds_and_an_agent_connection_replaces_it()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using var notifier = Session(state);
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true); // no usable Inventor window yet
+            notifier.UpdateSnapshot(Snapshot(frame));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: false);
+            Assert.Null(FieldValue(notifier, "_host"));
+            Assert.False(File.Exists(state));
+
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+            Assert.True(Wait(() => toast.HasWindow));
+            Assert.Equal("ipt-mcp is ready", toast.Do(() => toast.Card.Title));
+            Assert.Equal("Inventor 2027", toast.Do(() => toast.Card.Body));
+            Assert.Equal(TimeSpan.FromSeconds(20), Field<TimeSpan>(Field<ActivityAggregator>(notifier, "_activity"), "_idleTime"));
+            Assert.Equal("2026-12-24", File.ReadAllText(state));
+
+            using (var second = Session(state))
+            {
+                second.UpdateSnapshot(Snapshot(frame));
+                second.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                Assert.Null(FieldValue(second, "_host"));
+            }
+
+            Assert.True(notifier.NotifyConnection("TCP:1234"));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            toast.Drain();
+            Assert.Equal(L.T("toast.connected.title"), toast.Do(() => toast.Card.Title));
+        }));
+
+    // RD-05
+    [Fact]
+    public void Ready_card_never_covers_activity_or_a_connection_card_that_waited_for_the_window()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using (var busy = Session(state))
+            {
+                busy.UpdateSnapshot(Snapshot(frame));
+                Assert.True(busy.Notify(Result("first_tool", true)));
+                var toast = new Toast(Field<ToastHost>(busy, "_host"));
+                Assert.True(Wait(() => toast.HasWindow));
+                var card = toast.Window!.CardId;
+                busy.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                toast.Drain();
+                Assert.Equal(card, toast.Window!.CardId);
+                Assert.False(toast.Do(() => toast.Card.IsStatus));
+            }
+
+            File.Delete(state); // the next session may show the card again
+            using var connected = Session(state);
+            Assert.False(connected.NotifyConnection("TCP:1234")); // kept until there is a window
+            connected.UpdateSnapshot(Snapshot(frame));
+            var open = new Toast(Field<ToastHost>(connected, "_host"));
+            Assert.True(Wait(() => open.HasWindow));
+            connected.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            open.Drain();
+            Assert.Equal(L.T("toast.connected.title"), open.Do(() => open.Card.Title));
+        }));
+
+    // RD-04: while toasts are off the add-in does not refresh the window snapshot. A notifier that waits for a usable
+    // window would stay undecided and open the card late, when toasts are turned on again.
+    [Fact]
+    public void Ready_card_stays_away_when_toasts_are_off_at_start_and_turned_on_later()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            using (var silent = Session(state, enabled: false))
+            {
+                silent.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                silent.Enabled = true;
+                silent.UpdateSnapshot(Snapshot(frame));
+                silent.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+                Assert.Null(FieldValue(silent, "_host"));
+                Assert.False(File.Exists(state), "a silent session must leave the day to a later one");
+            }
+
+            using var later = Session(state);
+            later.UpdateSnapshot(Snapshot(frame));
+            later.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            Assert.True(Wait(() => FieldValue(later, "_host") is ToastHost host && new Toast(host).HasWindow));
+        }));
+
+    // RD-04
+    [Fact]
+    public void Ready_card_stays_away_when_toasts_are_paused_at_start_and_resumed_later()
+        => WithReadyState(state => WithFrame(frame =>
+        {
+            var config = Path.Combine(Path.GetDirectoryName(state)!, "iptmcp.config.json");
+            ToastConfigStore.SaveEnableToast(config, true);
+            Assert.True(ToastSnooze.PauseForToday(config));
+            using var notifier = Session(state, configPath: config);
+            notifier.UpdateSnapshot(Snapshot(frame));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            Assert.Null(FieldValue(notifier, "_host"));
+
+            Assert.True(notifier.ResumeFromPause());
+            var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+            Assert.True(Wait(() => toast.HasWindow));
+            notifier.ShowReadyOncePerDay("Inventor 2027", mcpRunning: true);
+            toast.Drain();
+            Assert.Equal(L.T("toast.status.enabled"), toast.Do(() => toast.Card.Title));
+            Assert.False(File.Exists(state), "a silent session must leave the day to a later one");
+        }));
 
 #if NETFRAMEWORK
     /// <summary>
@@ -456,6 +623,20 @@ public sealed class ToastLightweightHostTests
             SetField(Manager, "_lastRenderTimestamp", Stopwatch.GetTimestamp() + 3600 * Stopwatch.Frequency);
         });
     }
+
+    /// <summary>RD-07: a state file of its own for each test, never the one in %LOCALAPPDATA%.</summary>
+    private static void WithReadyState(Action<string> body)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ipt-ready-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try { body(Path.Combine(dir, "ready-shown.txt")); }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>One Inventor session on 24 December 2026.</summary>
+    private static ToastNotifier Session(string readyState, bool enabled = true, string? configPath = null) =>
+        new(enabled, "Inventor 2027", _ => { }, configPath: configPath,
+            ready: new DailyReadyNotice(readyState, () => new DateTime(2026, 12, 24, 9, 0, 0)));
 
     private static void WithFrame(Action<Window> body) => Sta.Run(() =>
     {

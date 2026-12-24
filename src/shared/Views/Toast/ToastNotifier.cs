@@ -126,14 +126,16 @@ internal sealed class ToastNotifier : IDisposable
     }
     private volatile InventorUiSnapshot _ui = InventorUiSnapshot.Empty;
     private string? _pendingConnection;
+    private DailyReadyNotice? _ready;   // null once this session is decided
 
     /// <param name="openSettings">
     /// The expanded card's Settings gear (toast thread): the host opens the Status dialog the way the ribbon
     /// Status button does. Null hides the gear.
     /// </param>
+    /// <param name="ready">Tests pass their own state file; null uses the one all Inventor sessions share.</param>
     public ToastNotifier(bool enabled, string identity, Action<string> openReport,
         int idleSeconds = ToastConfigStore.DefaultIdleSeconds, string? configPath = null,
-        Action? openSettings = null)
+        Action? openSettings = null, DailyReadyNotice? ready = null)
     {
         _idleSeconds = ToastConfigStore.NormalizeIdleSeconds(idleSeconds);
         _activity = new ActivityAggregator(() => _idleSeconds);
@@ -142,6 +144,7 @@ internal sealed class ToastNotifier : IDisposable
         _openReport = openReport;
         _openSettings = openSettings;
         _configPath = configPath;
+        _ready = ready ?? new DailyReadyNotice();
     }
 
     public int IdleSeconds => _idleSeconds;
@@ -260,6 +263,33 @@ internal sealed class ToastNotifier : IDisposable
             }
         }
         catch { return false; }
+    }
+
+    /// <summary>
+    /// "ipt-mcp is ready" in the first Inventor session of the day; see <see cref="DailyReadyNotice"/>. Called about
+    /// once a second off Inventor's STA. Like every status card it never covers open activity, and a connection
+    /// replaces it.
+    /// </summary>
+    public void ShowReadyOncePerDay(string host, bool mcpRunning)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_disposed || _ready == null) return;
+                // While notifications are off the window snapshot is not refreshed, so waiting for a usable frame would
+                // leave this session undecided and open the card late, when they are turned on again. Decide now: silent.
+                var active = IsActiveGate;
+                var frameUsable = !active || CanShowStatus();
+                var show = _ready.ShouldShow(mcpRunning, frameUsable, () => active);
+                if (mcpRunning && frameUsable) _ready = null; // decided: no need to read the pause setting every second
+                // An "Agent connected" card that waited for this window already says that ipt-mcp is ready.
+                if (!show || _activity.IsShowingStatus) return;
+                var toast = EnsureHost();
+                if (_activity.ShowStatus(L.T("toast.connected.summary"), host, DailyReadyNotice.Seconds)) toast.RequestRender();
+            }
+        }
+        catch { }
     }
 
     /// <summary>One on/off confirmation is allowed even when notifications have just been disabled.</summary>
