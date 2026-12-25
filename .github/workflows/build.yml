@@ -78,12 +78,9 @@ jobs:
           python-version: '3.12'
       - name: Test every MCP tool over isolated stdio
         run: python tests/stdio/release-contract.py --server src/server/bin/Release/net10.0/Bimwright.Ipt.Server.dll --output artifacts/stdio
-      # The host-free toast model tests are part of Bimwright.Ipt.Tests above. Two WPF checks follow:
-      # the card regression harness shared with rvt-mcp and dwg-mcp (a console app, exit code 0 = pass),
-      # and the Inventor toast host tests on net48, net8 and net10. windows-latest supplies
-      # .NET Framework 4.8, and setup-dotnet installs both modern SDKs.
-      - name: Toast card regression (WPF harness)
-        run: dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release
+      # The host-free toast model tests are part of Bimwright.Ipt.Tests above. The Inventor toast host tests
+      # follow on net48, net8 and net10. windows-latest supplies .NET Framework 4.8, and setup-dotnet
+      # installs both modern SDKs. The card itself is rvt-mcp's and is tested there.
       - name: Test (toast host, WPF)
         run: dotnet test tests/Bimwright.Ipt.Toast.Wpf.Tests -c Release --logger "trx;LogFileName=ipt-toast-wpf-tests.trx"
       - name: Upload test results

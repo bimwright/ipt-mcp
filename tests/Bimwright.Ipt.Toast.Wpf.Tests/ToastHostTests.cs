@@ -11,7 +11,7 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests;
 
 /// <summary>
 /// The Inventor-specific toast host around rvt-mcp's card: real dedicated dispatcher and unowned HWNDs;
-/// no Inventor SDK/application required. The card itself is covered by tests/Bimwright.Ipt.Toast.Tests.
+/// no Inventor SDK/application required. The card itself is tested in rvt-mcp.
 /// </summary>
 public sealed class ToastHostTests
 {

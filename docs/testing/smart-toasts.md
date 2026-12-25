@@ -34,41 +34,16 @@ Off by default. The ribbon choice persists as `showBranding` in `iptmcp.config.j
 Automated test commands:
 
 ```bash
-# The card, identical to the rvt-mcp / dwg-mcp harness: a console app, exit code 0 = every check passed
-dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release
-# Only the lightweight-card contract: no effects, window resizes, burst drawing, background thumbnails, Remote Desktop
-dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release -- --lightweight
-# Interactive preview with simulated results (no Inventor, no model edits)
-dotnet run --project tests/Bimwright.Ipt.Toast.Tests -c Release -- --demo
 # The Inventor-specific host (dedicated thread, anchoring, parking, bursts, display changes, ready card) and the update card on net48, net8 and net10
 dotnet test tests/Bimwright.Ipt.Toast.Wpf.Tests -c Debug
 # Host-free model: card state machine, content builder, layout, config, status text, source policy
 dotnet test tests/Bimwright.Ipt.Tests -c Debug --filter "FullyQualifiedName~Toast|FullyQualifiedName~StatusText|FullyQualifiedName~ToolActivity"
 ```
 
-The harness is a Windows-only STA console app using the production card window and manager with real WPF and no Inventor
-dependency; it needs the .NET 10 SDK and an interactive session, and briefly shows test cards. Exit code 0 requires all of:
+The card's look and motion have no automated test in this repository. The card files are rvt-mcp's with names changed,
+and rvt-mcp's CI runs the card checks. After porting a card change, look at the card in Inventor.
 
-- One merged body for outcome and context, keeping errors and capture hints and dropping blank or duplicate context.
-- The five-row card: title names the app (`Inventor`, or the instance identity such as `Inventor 2027`, plus `| <Agent>` when known and `PID <pid>` on hover), the line under it names the latest tool,
-- Daily pause (`Pause for today` / `Resume` on expanded card and in `ToastPositionForm` **Status**, persisting `toastSnoozedDate` in `iptmcp.config.json`), ribbon resume behavior, and server `client_name` forwarding, Success | Failed | Capture counters are spread evenly with the first lined up with the tool line, the brand row is right-aligned, and the height never depends on the result text.
-- Odometer counters: only changed digits roll, a new value continues the roll, a number that gains a digit widens gradually, a burst settles on the last value without resizing the card, and unchanged counters do not animate.
-- Thumbnail: centred on both axes in one fixed frame, opens with the card growing around it, cross-fades to the next capture, fades out before the card closes, ends fully open after an interrupted close, and never animates when Windows animation effects are off. A path outside the local-image policy never renders.
-- The × background stays transparent on hover; the wordmark fades in on hover and out on leave. Reduced-motion preferences are honoured and every animation clock is released on close.
-- `ActivityAggregator → McpToastManager` sets finite coordinates before `Show`, never animating from WPF's default `NaN` position (the failure that crashed rvt-mcp's card on Revit 2027).
-- A stationary pointer baseline is filtered; 100 results land in one card that updates without replaying the enter animation; a card is replaced during its fade; closing is synchronous.
-- Status mark: its colour and shape follow the latest result, it is written over time on a new card, a burst or reduced motion shows the finished mark at once, and it is finished before the card glides to another corner or is dragged.
-- Rim light: one lap in the last 10 seconds before the card closes. It hides while the pointer holds the card, never changes the card's size, stays off with reduced motion and stops when the card closes.
-- Opening side: downward unless the tallest card does not fit below and there is more space above. The header never moves, an upward card never moves or resizes its window, and its free room lets clicks through and stays inside the work area. A drop chooses the side again. The slide follows the side.
-- Ready card (`--ready-card` runs only this): `ipt-mcp is ready` and the Inventor year are shown in full.
-- A status card uses the shared slot and × dismisses it; a report row click reaches the host with its report id and leaves the card open.
-- Optical glass and appearance: the violet Report counter, counter filters, the report orb ripple, the 50-100 % glass opacity preview, the light/dark theme and the card view model bindings (no WPF binding errors).
-
-`--demo` opens the same window and manager with simulated results (no Inventor calls or model edits): ten successes play
-automatically, two counted as captures (one wide, one tall), with controls to replay, burst, add an error, show a status
-card, cycle the instance title, or reset. Hover pauses the 60-second preview idle timer.
-
-Automated results (2026-09-29): the harness passes all 18 checks; `Bimwright.Ipt.Toast.Wpf.Tests` 5 passed on each of
+Automated results (2026-09-29): `Bimwright.Ipt.Toast.Wpf.Tests` 5 passed on each of
 net48, net8.0 and net10.0; `Bimwright.Ipt.Tests` 736 passed, 0 failed with `BIMWRIGHT_INVENTOR_MASK_LONG_TOKENS`
 unset (three secret-masking tests in `ServerLoggerTests` / `ResponseSpillTests` assume it is unset).
 
