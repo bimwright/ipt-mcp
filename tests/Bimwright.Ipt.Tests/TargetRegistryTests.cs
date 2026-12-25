@@ -173,9 +173,16 @@ public sealed class TargetRegistryTests : IDisposable
         var reads = 0;
         var empties = 0;
         var errors = new ConcurrentBag<Exception>();
+        using var running = new CountdownEvent(1 + 16);
 
-        var writerTask = Task.Run(() =>
+        // Every loop holds its thread until the end, so each gets its own. On the thread pool of a 4-core CI
+        // runner only 4 or 5 of the 17 ran: the writer could miss the whole run, and most readers never read.
+        static Task OnOwnThread(Action loop)
+            => Task.Factory.StartNew(loop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        var writerTask = OnOwnThread(() =>
         {
+            running.Signal();
             try
             {
                 while (Volatile.Read(ref stop) == 0)
@@ -187,8 +194,9 @@ public sealed class TargetRegistryTests : IDisposable
             catch (Exception ex) { errors.Add(ex); }
         });
 
-        var readerTasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+        var readerTasks = Enumerable.Range(0, 16).Select(_ => OnOwnThread(() =>
         {
+            running.Signal();
             var registry = new TargetRegistry(_dir);
             try
             {
@@ -203,10 +211,12 @@ public sealed class TargetRegistryTests : IDisposable
             catch (Exception ex) { errors.Add(ex); }
         })).ToArray();
 
+        var allRan = running.Wait(TimeSpan.FromSeconds(10));
         await Task.Delay(1200);
         Volatile.Write(ref stop, 1);
         await Task.WhenAll(readerTasks.Append(writerTask));
 
+        Assert.True(allRan, "The writer and all 16 readers must run at the same time.");
         Assert.Empty(errors);
         Assert.True(writes > 5, $"Expected continuous writes, saw {writes}");
         Assert.True(reads > 50, $"Expected concurrent reads, saw {reads}");

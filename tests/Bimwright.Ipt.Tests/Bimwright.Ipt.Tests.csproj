@@ -77,7 +77,7 @@
     <Compile Include="..\..\src\shared\Logging\*.cs" Exclude="..\..\src\shared\Logging\BoundedLogFile.cs;..\..\src\shared\Logging\LogRetentionPolicy.cs" LinkBase="Shared\Logging" />
     <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Shared\Update\UpdateCheck.cs" />
     <!-- Host-free toast model: the card state machine, content builder, layout, config and status text.
-         The WPF card itself is covered by tests/Bimwright.Ipt.Toast.Tests. -->
+         The WPF card itself is rvt-mcp's and is tested there. -->
     <Compile Include="..\..\src\shared\Views\Toast\Model\*.cs" LinkBase="Shared\Views\Toast\Model" />
     <Compile Include="..\..\src\shared\Reports\*.cs" LinkBase="Shared\Reports" />
     <Compile Include="..\..\src\shared\Reports\Model\*.cs" LinkBase="Shared\Reports\Model" />
