@@ -95,35 +95,38 @@ jobs:
           if-no-files-found: ignore
 
   installer:
+    # Two suites side by side, each under both PowerShell editions. They share no state, and together they
+    # took twice as long as any other job.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: installer-${{ matrix.shell }}
+    name: installer-${{ matrix.suite }}-${{ matrix.shell }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
+        suite: [scripts, packaging]
         shell: [powershell, pwsh]
+        include:
+          - suite: scripts # install.ps1 and the uninstallers
+            tests: upgrade uninstall InstallerContract
+          - suite: packaging # what a release ships
+            tests: WindowsSetup package-setup
     steps:
       - uses: actions/checkout@v7
       - name: Test isolated upgrade, rollback, uninstall, the installer contract and packaging
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/upgrade.Tests.ps1 -ResultPath artifacts/installer-upgrade-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/uninstall.Tests.ps1 -ResultPath artifacts/installer-uninstall-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/InstallerContract.Tests.ps1 -ResultPath artifacts/installer-contract-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Inno Setup 6 is part of the windows-latest image.
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/WindowsSetup.Tests.ps1 -ResultPath artifacts/installer-windows-setup-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File ./tests/installer/package-setup.Tests.ps1 -ResultPath artifacts/installer-package-${{ matrix.shell }}.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Inno Setup 6 (WindowsSetup) is part of the windows-latest image.
+          foreach ($test in -split '${{ matrix.tests }}') {
+            & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "./tests/installer/$test.Tests.ps1" -ResultPath "artifacts/installer-$test-${{ matrix.shell }}.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: installer-${{ matrix.shell }}
+          name: installer-${{ matrix.suite }}-${{ matrix.shell }}
           path: artifacts/installer-*.json
 
   # The real Setup ZIP with every year's add-in, as a release builds it (#22), and the Windows Setup made from the
