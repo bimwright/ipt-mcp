@@ -76,6 +76,7 @@ public sealed class ToastPositionFormTests
     [Fact]
     public void Status_controls_apply_corner_drag_reset_and_show_save_failure()
     {
+        Sta.EnsureUiLoaded();   // the 10 seconds below are for the form, not for loading Windows Forms
         Exception? error = null;
         var step = "starting the thread";
         var thread = new Thread(() =>
