@@ -139,6 +139,51 @@ public sealed class ToastLightweightHostTests
             }
         });
 
+    /// <summary>
+    /// BW-TOAST-005 §5.4 (OT-01, OT-02): while Inventor's host STA thread handles zero Win32 messages (natively
+    /// blocked via WaitForSingleObject), the card still draws on its own unowned STA thread, answers WM_NULL, opens
+    /// a new card after dismiss, and closes on time at the end of its idle interval.
+    /// </summary>
+    [Fact]
+    public void OT01_OT02_Card_updates_opens_and_closes_on_time_while_host_thread_is_natively_blocked()
+        => WithFrame(frame =>
+        {
+            var frameHandle = new WindowInteropHelper(frame).Handle;
+            var hostThread = GetCurrentThreadId();
+            using var notifier = new ToastNotifier(true, "Inventor 2027", _ => { });
+            SetField(notifier, "_idleSeconds", 1);
+            notifier.UpdateSnapshot(Snapshot(frame));
+
+            BlockHostDuring(() =>
+            {
+                Assert.True(notifier.Notify(Result("extrude", true)));
+                var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+                Assert.True(Wait(() => toast.HasWindow && toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Extrude"),
+                    "The card did not open while the host STA thread was natively blocked.");
+
+                var first = toast.Do(() => new WindowInteropHelper(toast.Window!).Handle);
+                Assert.NotEqual(hostThread, GetWindowThreadProcessId(first, IntPtr.Zero));
+                Assert.NotEqual(frameHandle, GetAncestor(first, RootOwner));
+
+                Assert.True(notifier.Notify(Result("fillet", true)));
+                Assert.True(Wait(() => toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Fillet"),
+                    "The card did not update in place while the host STA thread was blocked.");
+                Assert.Equal(first, toast.Do(() => new WindowInteropHelper(toast.Window!).Handle));
+                Assert.NotEqual(IntPtr.Zero, SendMessageTimeout(first, 0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out _));
+
+                toast.Do(() => Field<McpToastManager>(Field<ToastHost>(notifier, "_host"), "_manager")!.DismissAllImmediate());
+                Assert.True(notifier.Notify(Result("chamfer", true)));
+                Assert.True(Wait(() => toast.HasWindow && toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Chamfer"),
+                    "A new card did not open after dismiss while the host STA thread was blocked.");
+                var second = toast.Do(() => new WindowInteropHelper(toast.Window!).Handle);
+                Assert.NotEqual(first, second);
+                Assert.True(IsWindowVisible(second));
+
+                Assert.True(Wait(() => !toast.HasWindow),
+                    "The card did not close on time at the end of its idle interval while the host STA thread was blocked.");
+            });
+        });
+
     [Fact]
     public void LW08_Reset_toggle_and_preview_draw_at_once_while_a_burst_waits()
         => WithFrame(frame =>
@@ -740,7 +785,33 @@ public sealed class ToastLightweightHostTests
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    private const uint RootOwner = 3;
+#if !NETFRAMEWORK
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+#endif
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint which);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint milliseconds, out IntPtr result);
+
+    private static void BlockHostDuring(Action check)
+    {
+        Exception? error = null;
+        using var done = new ManualResetEvent(false);
+        var worker = new Thread(() =>
+        {
+            try { check(); }
+            catch (Exception ex) { error = ex; }
+            finally { done.Set(); }
+        }) { IsBackground = true };
+        worker.Start();
+        Assert.Equal(0u, WaitForSingleObject(done.SafeWaitHandle.DangerousGetHandle(), 30000));
+        worker.Join();
+        if (error != null)
+            throw new Exception("While the host's UI thread is blocked: " + error.Message, error);
+    }
 
     private static InventorUiSnapshot Snapshot(Window frame) => new(true, new WindowInteropHelper(frame).Handle.ToInt64(), 0);
 
