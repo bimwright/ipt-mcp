@@ -98,17 +98,20 @@ internal static partial class Program
             if (clientInfo is not null && ServerLogger.ClientName is null)
                 ServerLogger.SetClient(clientInfo.Name, clientInfo.Version);
             using var clientScope = PluginClient.BeginClientContext(normalizedClient);
-            var journaled = ServerLogger.BeginCall();
+            using var callScope = ServerLogger.BeginCall();
             var forwarded = PluginClient.BeginActivity(ctx.Params?.Name);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             ModelContextProtocol.Protocol.CallToolResult? result = null;
+            AgentOutputGuard.GuardEvaluation? guard = null;
             IDictionary<string, System.Text.Json.JsonElement>? rejectedArguments = null;
             string? thrown = null;
             try
             {
                 (result, rejectedArguments) = await ToolArgumentGuard.InvokeAsync(ctx, next, ct);
-                result = AgentOutputGuard.Apply(ctx.Params?.Name ?? "?", result, cfg);
-                return result = CaptureImageAttachment.Attach(ctx.Params, result, cfg);
+                var evaluated = AgentOutputGuard.Evaluate(ctx.Params?.Name ?? "?", result, cfg);
+                guard = evaluated;
+                result = CaptureImageAttachment.Attach(ctx.Params, evaluated.Result, cfg);
+                return result;
             }
             catch (Exception ex)
             {
@@ -122,9 +125,7 @@ internal static partial class Program
                 var activityArguments = rejectedArguments is not null
                     ? (object)Newtonsoft.Json.Linq.JObject.Parse(System.Text.Json.JsonSerializer.Serialize(rejectedArguments))
                     : ctx.Params?.Arguments;
-                // Tools that never reach the add-in (code modules, ToolBaker DB, …) are journaled here.
-                if (!journaled.Value)
-                    ServerLogger.LogServerOnlyCall(ctx.Params?.Name ?? "?", loggedArguments, result, thrown, sw.ElapsedMilliseconds);
+                ServerLogger.CompleteCall(callScope, ctx.Params?.Name ?? "?", loggedArguments, guard, result, thrown, sw.ElapsedMilliseconds);
                 if (!forwarded.Value)
                     await ctx.Services!.GetRequiredService<PluginClient>().ReportServerActivityAsync(
                         ctx.Params?.Name ?? "?", activityArguments, result, thrown, sw.ElapsedMilliseconds);

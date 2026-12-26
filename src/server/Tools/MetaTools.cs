@@ -236,6 +236,7 @@ public sealed class MetaTools
         json["document_confirmed"] = pin is not null;
         json["confirmed_document_id"] = pin?.Id;
         json["confirmed_document_title"] = pin?.Title;
+        json["confirmed_document_path"] = pin?.Path;
         if (pin is null)
             json["next_step"] = PluginClient.SupportsDocumentTarget(t)
                 ? $"Before writes: inventor_switch_target(target=\"pid:{t.ProcessId}\", verify=true)."
@@ -249,7 +250,9 @@ public sealed class MetaTools
         ServerLogger.LogStart(requestId, tool, parameters);
         try
         {
-            var result = await run();
+            string result;
+            using (ServerLogger.BeginParentRequest(requestId))
+                result = await run();
             sw.Stop();
             JToken? payload = null;
             try { payload = JToken.Parse(result); } catch { /* non-JSON payload */ }

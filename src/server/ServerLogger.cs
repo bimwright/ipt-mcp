@@ -72,6 +72,7 @@ internal static class ServerLogger
                 timestamp = DateTime.UtcNow.ToString("o"),
                 session_id = SessionId,
                 request_id = requestId,
+                parent_request_id = ParentRequestId.Value,
                 tool = toolName,
                 phase = "start",
                 client_name = _clientName,
@@ -87,15 +88,93 @@ internal static class ServerLogger
 
     public static void LogFinish(string requestId, string toolName, bool success, long durationMs, string? errorMsg = null,
         string? errorCode = null, string? targetId = null, long? responseBytes = null, long? pluginDurationMs = null,
-        JToken? data = null)
+        JToken? data = null, bool? pluginOk = null)
     {
         try
         {
+            var parentId = ParentRequestId.Value;
+            // Inside an MCP call-tool filter, defer the top-level finish record until AgentOutputGuard
+            // produces the final client-visible outcome; nested helper calls (e.g. document_target inside
+            // inventor_switch_target) flush immediately with parent_request_id set.
+            if (parentId is null && ActiveCall.Value is { } call && call.DeferredFinish is null)
+            {
+                call.Journaled = true;
+                call.DeferredFinish = new PendingFinish(requestId, toolName, success, durationMs, errorMsg, errorCode,
+                    targetId, responseBytes, pluginDurationMs, data, pluginOk);
+                return;
+            }
             WriteEntry(BuildFinishEntry(SessionId, requestId, toolName, success, durationMs, errorMsg, errorCode,
-                targetId, responseBytes, pluginDurationMs, data));
+                targetId, responseBytes, pluginDurationMs, data, parentId, pluginOk,
+                pluginResponseBytes: pluginOk.HasValue ? responseBytes : null, guardAction: null));
         }
         catch
         {
+        }
+    }
+
+    /// <summary>
+    /// Finalizes the call-tool filter's journal entry AFTER <see cref="AgentOutputGuard"/> has produced
+    /// the final client-visible response, preserving raw add-in outcome/size separately from guard rejections.
+    /// </summary>
+    internal static void CompleteCall(CallContext call, string toolName,
+        IDictionary<string, System.Text.Json.JsonElement>? arguments,
+        AgentOutputGuard.GuardEvaluation? guard,
+        ModelContextProtocol.Protocol.CallToolResult? result,
+        string? thrown, long totalDurationMs)
+    {
+        try
+        {
+            if (call.DeferredFinish is { } pending)
+            {
+                var finalSuccess = pending.Success;
+                var finalError = pending.Error;
+                var finalErrorCode = pending.ErrorCode;
+                var finalData = pending.Data;
+                var finalBytes = guard?.FinalBytes ?? pending.ResponseBytes;
+                var pluginBytes = pending.PluginOk.HasValue ? pending.ResponseBytes : null;
+
+                if (thrown is not null)
+                {
+                    finalSuccess = false;
+                    finalError ??= thrown;
+                }
+                else if (guard is { Action: "rejected_too_large" } rejected)
+                {
+                    finalSuccess = false;
+                    finalErrorCode = rejected.ErrorCode;
+                    finalError = rejected.ErrorMessage;
+                    finalData = ParseResultText(result) ?? finalData;
+                }
+                else if (guard is { Action: "spilled" or "compacted" or "outcome_unknown" })
+                {
+                    finalData = ParseResultText(result) ?? finalData;
+                }
+
+                WriteEntry(BuildFinishEntry(
+                    SessionId,
+                    pending.RequestId,
+                    pending.Tool,
+                    finalSuccess,
+                    Math.Max(totalDurationMs, pending.DurationMs),
+                    finalError,
+                    finalErrorCode,
+                    pending.TargetId,
+                    finalBytes,
+                    pending.PluginDurationMs,
+                    finalData,
+                    parentRequestId: null,
+                    pluginOk: pending.PluginOk,
+                    pluginResponseBytes: pluginBytes,
+                    guardAction: guard?.Action));
+                return;
+            }
+
+            if (!call.Journaled)
+                LogServerOnlyCall(toolName, arguments, result, thrown, totalDurationMs, guard?.Action, guard?.FinalBytes);
+        }
+        catch
+        {
+            // Logging must never break a call.
         }
     }
 
@@ -104,7 +183,8 @@ internal static class ServerLogger
     /// content (parsed as JSON when it is JSON); success is false when the tool reported an error.
     /// </summary>
     public static void LogServerOnlyCall(string toolName, IDictionary<string, System.Text.Json.JsonElement>? arguments,
-        ModelContextProtocol.Protocol.CallToolResult? result, string? thrown, long durationMs)
+        ModelContextProtocol.Protocol.CallToolResult? result, string? thrown, long durationMs,
+        string? guardAction = null, long? finalBytes = null)
     {
         try
         {
@@ -112,26 +192,33 @@ internal static class ServerLogger
             JObject? args = arguments is null ? null : JObject.Parse(System.Text.Json.JsonSerializer.Serialize(arguments));
             LogStart(requestId, toolName, args);
 
-            JToken? data = null;
-            var text = result?.Content?.OfType<ModelContextProtocol.Protocol.TextContentBlock>().FirstOrDefault()?.Text;
-            if (text != null)
-            {
-                try { data = JToken.Parse(text); }
-                catch (JsonException) { data = new JValue(text); }
-            }
+            var data = ParseResultText(result, out var text);
             var obj = data as JObject;
             var (error, errorCode) = thrown is null ? ServerOnlyError(obj) : (thrown, null);
             var reportedFailure = obj != null
                 && ((obj["ok"] is { Type: JTokenType.Boolean } okToken && !okToken.Value<bool>())
                     || obj["error"] is { Type: not JTokenType.Null });
             var ok = thrown is null && result?.IsError != true && !reportedFailure;
+            var bytes = finalBytes ?? (text is null ? null : (long?)Encoding.UTF8.GetByteCount(text));
             WriteEntry(BuildFinishEntry(SessionId, requestId, toolName, ok, durationMs, ok ? null : error,
-                ok ? null : errorCode, null, text is null ? null : Encoding.UTF8.GetByteCount(text), null, data));
+                ok ? null : errorCode, null, bytes, null, data,
+                parentRequestId: ParentRequestId.Value, pluginOk: null, pluginResponseBytes: null, guardAction: guardAction));
         }
         catch
         {
             // Logging must never break a call.
         }
+    }
+
+    private static JToken? ParseResultText(ModelContextProtocol.Protocol.CallToolResult? result)
+        => ParseResultText(result, out _);
+
+    private static JToken? ParseResultText(ModelContextProtocol.Protocol.CallToolResult? result, out string? text)
+    {
+        text = result?.Content?.OfType<ModelContextProtocol.Protocol.TextContentBlock>().FirstOrDefault()?.Text;
+        if (text is null) return null;
+        try { return JToken.Parse(text); }
+        catch (JsonException) { return new JValue(text); }
     }
 
     /// <summary>
@@ -236,7 +323,8 @@ internal static class ServerLogger
 
     internal static JObject BuildFinishEntry(string sessionId, string requestId, string tool, bool success,
         long durationMs, string? error, string? errorCode, string? targetId, long? responseBytes,
-        long? pluginDurationMs, JToken? data)
+        long? pluginDurationMs, JToken? data, string? parentRequestId = null, bool? pluginOk = null,
+        long? pluginResponseBytes = null, string? guardAction = null)
     {
         var (dataOk, dataError, stdoutBytes) = ExtractDataOutcome(data);
         return new JObject
@@ -244,6 +332,7 @@ internal static class ServerLogger
             ["timestamp"] = DateTime.UtcNow.ToString("o"),
             ["session_id"] = sessionId,
             ["request_id"] = requestId,
+            ["parent_request_id"] = NullableString(parentRequestId),
             ["tool"] = tool,
             ["phase"] = "finish",
             ["success"] = success,
@@ -252,7 +341,10 @@ internal static class ServerLogger
             ["error_code"] = NullableString(errorCode),
             ["target_id"] = NullableString(targetId),
             ["response_bytes"] = responseBytes,
+            ["plugin_ok"] = pluginOk,
+            ["plugin_response_bytes"] = pluginResponseBytes,
             ["plugin_duration_ms"] = pluginDurationMs,
+            ["guard_action"] = NullableString(guardAction),
             ["data_ok"] = dataOk,
             ["data_error"] = NullableString(SanitizeOrNull(dataError)),
             ["stdout_bytes"] = stdoutBytes,
@@ -279,15 +371,57 @@ internal static class ServerLogger
         return new JObject { ["truncated"] = true, ["chars"] = text.Length, ["head"] = text.Substring(0, MaxResultChars) };
     }
 
-    // Set by the call-tool filter for each MCP call; journaling code marks it so the filter can
-    // journal the server-only tools (code modules, ToolBaker DB) that never reach the add-in.
-    private static readonly System.Threading.AsyncLocal<StrongBox<bool>?> CallJournaled = new();
+    internal sealed record PendingFinish(
+        string RequestId,
+        string Tool,
+        bool Success,
+        long DurationMs,
+        string? Error,
+        string? ErrorCode,
+        string? TargetId,
+        long? ResponseBytes,
+        long? PluginDurationMs,
+        JToken? Data,
+        bool? PluginOk);
 
-    internal static StrongBox<bool> BeginCall() => CallJournaled.Value = new StrongBox<bool>(false);
+    internal sealed class CallContext : IDisposable
+    {
+        private readonly CallContext? _previous;
+        internal CallContext(CallContext? previous) => _previous = previous;
+        internal bool Journaled { get; set; }
+        internal PendingFinish? DeferredFinish { get; set; }
+        public void Dispose() => ActiveCall.Value = _previous;
+    }
+
+    private sealed class ParentRequestScope : IDisposable
+    {
+        private readonly string? _previous;
+        internal ParentRequestScope(string? previous) => _previous = previous;
+        public void Dispose() => ParentRequestId.Value = _previous;
+    }
+
+    // Set by the call-tool filter for each MCP call so top-level finish entries wait for
+    // AgentOutputGuard and server-only tools that never reach the add-in are journaled once.
+    private static readonly System.Threading.AsyncLocal<CallContext?> ActiveCall = new();
+    private static readonly System.Threading.AsyncLocal<string?> ParentRequestId = new();
+
+    internal static CallContext BeginCall()
+    {
+        var scope = new CallContext(ActiveCall.Value);
+        ActiveCall.Value = scope;
+        return scope;
+    }
+
+    internal static IDisposable BeginParentRequest(string requestId)
+    {
+        var previous = ParentRequestId.Value;
+        ParentRequestId.Value = requestId;
+        return new ParentRequestScope(previous);
+    }
 
     private static void MarkJournaled()
     {
-        if (CallJournaled.Value is { } box) box.Value = true;
+        if (ActiveCall.Value is { } call) call.Journaled = true;
     }
 
     // ErrorSanitizer turns null into "" — keep null as null so the stable-key contract holds.
