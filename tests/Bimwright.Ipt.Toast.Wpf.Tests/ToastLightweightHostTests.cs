@@ -51,9 +51,92 @@ public sealed class ToastLightweightHostTests
             toast.Do(() => text.RemoveValueChanged(title, onText));
 
             Assert.InRange(repaints, 1, 2 + (int)(elapsed / 45));
-            Assert.Equal("46", toast.Do(() => Field<TextBlock>(toast.Window!, "_miniSuccessText").Text));
-            Assert.Equal("5", toast.Do(() => Field<TextBlock>(toast.Window!, "_miniFailText").Text));
+            Assert.Equal(46, toast.Do(() => Field<RollingToastNumber>(toast.Window!, "_successCount").Value));
+            Assert.Equal(5, toast.Do(() => Field<RollingToastNumber>(toast.Window!, "_failedCount").Value));
             Assert.Equal(51, toast.Do(() => Field<ToastCardViewModel>(toast.Window!, "_card").RecentEntries.Count));
+        });
+
+    [Fact]
+    public void BW_TOAST_006_Compact_300_card_shows_only_app_and_tool_at_rest_and_named_counts_without_dots_when_open()
+        => Sta.Run(() =>
+        {
+            const string identity = "Inventor 2027 \u00B7 Antigravity", tool = "Set Sheet Fabrication Thickness", closeGlyph = "\uE711";
+            const double fullSize = 11.5;
+            var snapshot = new ActivitySnapshot(1, false, 128, 12, 24, tool, "Done", true, true, reports: 13);
+            var window = new McpToastWindow(snapshot, null, null, null, null, null, motionEnabled: () => false, instanceIdentity: identity);
+            try
+            {
+                window.SetPosition(50, 50);
+                window.Show();
+                window.PlayEnterAnimation();
+                window.UpdateLayout();
+
+                var root = Field<Border>(window, "_root");
+                Assert.InRange(root.ActualWidth, 299.9, 300.1);
+                var shown = VisibleTexts(window);
+                Assert.Equal(new[] { closeGlyph, identity, tool }.OrderBy(t => t, StringComparer.Ordinal), shown);
+                AssertTextFits(Field<TextBlock>(window, "_titleText"), identity);
+                AssertTextFits(Field<TextBlock>(window, "_toolText"), tool);
+
+                Invoke(window, "BeginDetailsReveal");
+                window.UpdateLayout();
+                shown = VisibleTexts(window);
+                foreach (var word in new[] { "success", "failed", "capture", "report" }.Select(k => L.T("toast.activity." + k)))
+                    Assert.Contains(word, shown);
+                foreach (var (field, expected) in new[] { ("_successCount", 128), ("_failedCount", 12), ("_captureCount", 24), ("_reportCount", 13) })
+                {
+                    var number = Field<RollingToastNumber>(window, field);
+                    Assert.True(number.IsVisible);
+                    Assert.Equal(expected, number.Value);
+                }
+                // CP-07: activity card tool name must have no tooltip over the open counters.
+                Assert.Null(Field<TextBlock>(window, "_toolText").ToolTip);
+                var dock = Field<Border>(window, "_counterDock");
+                var size = fullSize * dock.TransformToAncestor(window).TransformBounds(new Rect(0, 0, 100, 10)).Width / 100;
+                Assert.True(size >= 10, $"Counters shrank to {size:0.0} DIP; expected >= 10.");
+                Assert.DoesNotContain(TreeChildren<Border>(dock), b => b.Width == 6 && b.Height == 6);
+            }
+            finally { window.CloseImmediate(); }
+
+            // CP-06 & CP-07: ready status card fits at 300 DIP and keeps its tooltip.
+            var ready = new McpToastWindow(
+                new ActivitySnapshot(2, true, 0, 0, 0, L.T("toast.connected.summary"), "Inventor 2027", true, false),
+                null, null, null, null, null, motionEnabled: () => false);
+            try
+            {
+                ready.SetPosition(50, 50);
+                ready.Show();
+                ready.UpdateLayout();
+                Assert.InRange(Field<Border>(ready, "_root").ActualWidth, 299.9, 300.1);
+                AssertTextFits(Field<TextBlock>(ready, "_toolText"), L.T("toast.connected.summary"));
+                AssertTextFits(Field<TextBlock>(ready, "_bodyText"), "Inventor 2027");
+                Assert.NotNull(Field<TextBlock>(ready, "_toolText").ToolTip);
+            }
+            finally { ready.CloseImmediate(); }
+
+            static IEnumerable<T> TreeChildren<T>(DependencyObject node) where T : DependencyObject
+            {
+                var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);
+                for (var i = 0; i < count; i++)
+                {
+                    var child = System.Windows.Media.VisualTreeHelper.GetChild(node, i);
+                    if (child is T typed) yield return typed;
+                    foreach (var nested in TreeChildren<T>(child)) yield return nested;
+                }
+            }
+            static string PlainText(TextBlock tb) =>
+                tb.Inlines.Count == 0 ? tb.Text : string.Concat(tb.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+            static List<string> VisibleTexts(McpToastWindow w) => TreeChildren<TextBlock>(w)
+                .Where(t => t.IsVisible && t.ActualWidth > 0)
+                .Select(PlainText).Where(t => !string.IsNullOrWhiteSpace(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+            static void AssertTextFits(TextBlock line, string text)
+            {
+                var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = text };
+                full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
+                Assert.True(full.DesiredSize.Width <= room + 0.5,
+                    $"Card cuts '{text}': needs {full.DesiredSize.Width:0.#} DIP, has {room:0.#} DIP.");
+            }
         });
 
     [Fact]
