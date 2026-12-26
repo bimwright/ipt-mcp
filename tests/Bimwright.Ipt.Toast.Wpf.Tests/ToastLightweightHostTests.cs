@@ -51,9 +51,137 @@ public sealed class ToastLightweightHostTests
             toast.Do(() => text.RemoveValueChanged(title, onText));
 
             Assert.InRange(repaints, 1, 2 + (int)(elapsed / 45));
-            Assert.Equal("46", toast.Do(() => Field<TextBlock>(toast.Window!, "_miniSuccessText").Text));
-            Assert.Equal("5", toast.Do(() => Field<TextBlock>(toast.Window!, "_miniFailText").Text));
+            Assert.Equal(46, toast.Do(() => Field<RollingToastNumber>(toast.Window!, "_successCount").Value));
+            Assert.Equal(5, toast.Do(() => Field<RollingToastNumber>(toast.Window!, "_failedCount").Value));
             Assert.Equal(51, toast.Do(() => Field<ToastCardViewModel>(toast.Window!, "_card").RecentEntries.Count));
+        });
+
+    [Fact]
+    public void BW_TOAST_006_Compact_300_card_shows_only_app_and_tool_at_rest_and_named_counts_without_dots_when_open()
+        => Sta.Run(() =>
+        {
+            const string identity = "Inventor 2027 \u00B7 Antigravity", tool = "Set Sheet Fabrication Thickness", closeGlyph = "\uE711";
+            const double fullSize = 11.5;
+            var snapshot = new ActivitySnapshot(1, false, 128, 12, 24, tool, "Done", true, true, reports: 13);
+            var window = new McpToastWindow(snapshot, null, null, null, null, null, motionEnabled: () => false, instanceIdentity: identity);
+            try
+            {
+                window.SetPosition(50, 50);
+                window.Show();
+                window.PlayEnterAnimation();
+                window.UpdateLayout();
+
+                var root = Field<Border>(window, "_root");
+                Assert.InRange(root.ActualWidth, 299.9, 300.1);
+                var shown = VisibleTexts(window);
+                Assert.Equal(new[] { closeGlyph, identity, tool }.OrderBy(t => t, StringComparer.Ordinal), shown);
+                AssertTextFits(Field<TextBlock>(window, "_titleText"), identity);
+                AssertTextFits(Field<TextBlock>(window, "_toolText"), tool);
+
+                Invoke(window, "BeginDetailsReveal");
+                window.UpdateLayout();
+                shown = VisibleTexts(window);
+                foreach (var word in new[] { "success", "failed", "capture", "report" }.Select(k => L.T("toast.activity." + k)))
+                    Assert.Contains(word, shown);
+                foreach (var (field, expected) in new[] { ("_successCount", 128), ("_failedCount", 12), ("_captureCount", 24), ("_reportCount", 13) })
+                {
+                    var number = Field<RollingToastNumber>(window, field);
+                    Assert.True(number.IsVisible);
+                    Assert.Equal(expected, number.Value);
+                }
+                // CP-07: activity card tool name must have no tooltip over the open counters.
+                Assert.Null(Field<TextBlock>(window, "_toolText").ToolTip);
+                var dock = Field<Border>(window, "_counterDock");
+                var size = fullSize * dock.TransformToAncestor(window).TransformBounds(new Rect(0, 0, 100, 10)).Width / 100;
+                Assert.True(size >= 10, $"Counters shrank to {size:0.0} DIP; expected >= 10.");
+                Assert.DoesNotContain(TreeChildren<Border>(dock), b => b.Width == 6 && b.Height == 6);
+            }
+            finally { window.CloseImmediate(); }
+
+            // CP-06 & CP-07: ready status card fits at 300 DIP and keeps its tooltip.
+            var ready = new McpToastWindow(
+                new ActivitySnapshot(2, true, 0, 0, 0, L.T("toast.connected.summary"), "Inventor 2027", true, false),
+                null, null, null, null, null, motionEnabled: () => false);
+            try
+            {
+                ready.SetPosition(50, 50);
+                ready.Show();
+                ready.UpdateLayout();
+                Assert.InRange(Field<Border>(ready, "_root").ActualWidth, 299.9, 300.1);
+                AssertTextFits(Field<TextBlock>(ready, "_toolText"), L.T("toast.connected.summary"));
+                AssertTextFits(Field<TextBlock>(ready, "_bodyText"), "Inventor 2027");
+                Assert.NotNull(Field<TextBlock>(ready, "_toolText").ToolTip);
+            }
+            finally { ready.CloseImmediate(); }
+
+            static IEnumerable<T> TreeChildren<T>(DependencyObject node) where T : DependencyObject
+            {
+                var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);
+                for (var i = 0; i < count; i++)
+                {
+                    var child = System.Windows.Media.VisualTreeHelper.GetChild(node, i);
+                    if (child is T typed) yield return typed;
+                    foreach (var nested in TreeChildren<T>(child)) yield return nested;
+                }
+            }
+            static string PlainText(TextBlock tb) =>
+                tb.Inlines.Count == 0 ? tb.Text : string.Concat(tb.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
+            static List<string> VisibleTexts(McpToastWindow w) => TreeChildren<TextBlock>(w)
+                .Where(t => t.IsVisible && t.ActualWidth > 0)
+                .Select(PlainText).Where(t => !string.IsNullOrWhiteSpace(t)).OrderBy(t => t, StringComparer.Ordinal).ToList();
+            static void AssertTextFits(TextBlock line, string text)
+            {
+                var full = new TextBlock { FontFamily = line.FontFamily, FontSize = line.FontSize, FontWeight = line.FontWeight, Text = text };
+                full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var room = ((FrameworkElement)line.Parent).ActualWidth - line.Margin.Left - line.Margin.Right;
+                Assert.True(full.DesiredSize.Width <= room + 0.5,
+                    $"Card cuts '{text}': needs {full.DesiredSize.Width:0.#} DIP, has {room:0.#} DIP.");
+            }
+        });
+
+    /// <summary>
+    /// BW-TOAST-005 §5.4 (OT-01, OT-02): while Inventor's host STA thread handles zero Win32 messages (natively
+    /// blocked via WaitForSingleObject), the card still draws on its own unowned STA thread, answers WM_NULL, opens
+    /// a new card after dismiss, and closes on time at the end of its idle interval.
+    /// </summary>
+    [Fact]
+    public void OT01_OT02_Card_updates_opens_and_closes_on_time_while_host_thread_is_natively_blocked()
+        => WithFrame(frame =>
+        {
+            var frameHandle = new WindowInteropHelper(frame).Handle;
+            var hostThread = GetCurrentThreadId();
+            using var notifier = new ToastNotifier(true, "Inventor 2027", _ => { });
+            SetField(notifier, "_idleSeconds", 1);
+            notifier.UpdateSnapshot(Snapshot(frame));
+
+            BlockHostDuring(() =>
+            {
+                Assert.True(notifier.Notify(Result("extrude", true)));
+                var toast = new Toast(Field<ToastHost>(notifier, "_host"));
+                Assert.True(Wait(() => toast.HasWindow && toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Extrude"),
+                    "The card did not open while the host STA thread was natively blocked.");
+
+                var first = toast.Do(() => new WindowInteropHelper(toast.Window!).Handle);
+                Assert.NotEqual(hostThread, GetWindowThreadProcessId(first, IntPtr.Zero));
+                Assert.NotEqual(frameHandle, GetAncestor(first, RootOwner));
+
+                Assert.True(notifier.Notify(Result("fillet", true)));
+                Assert.True(Wait(() => toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Fillet"),
+                    "The card did not update in place while the host STA thread was blocked.");
+                Assert.Equal(first, toast.Do(() => new WindowInteropHelper(toast.Window!).Handle));
+                Assert.NotEqual(IntPtr.Zero, SendMessageTimeout(first, 0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out _));
+
+                toast.Do(() => Field<McpToastManager>(Field<ToastHost>(notifier, "_host"), "_manager")!.DismissAllImmediate());
+                Assert.True(notifier.Notify(Result("chamfer", true)));
+                Assert.True(Wait(() => toast.HasWindow && toast.Do(() => Field<TextBlock>(toast.Window!, "_toolText").Text) == "Chamfer"),
+                    "A new card did not open after dismiss while the host STA thread was blocked.");
+                var second = toast.Do(() => new WindowInteropHelper(toast.Window!).Handle);
+                Assert.NotEqual(first, second);
+                Assert.True(IsWindowVisible(second));
+
+                Assert.True(Wait(() => !toast.HasWindow),
+                    "The card did not close on time at the end of its idle interval while the host STA thread was blocked.");
+            });
         });
 
     [Fact]
@@ -657,7 +785,33 @@ public sealed class ToastLightweightHostTests
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    private const uint RootOwner = 3;
+#if !NETFRAMEWORK
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+#endif
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint which);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint milliseconds, out IntPtr result);
+
+    private static void BlockHostDuring(Action check)
+    {
+        Exception? error = null;
+        using var done = new ManualResetEvent(false);
+        var worker = new Thread(() =>
+        {
+            try { check(); }
+            catch (Exception ex) { error = ex; }
+            finally { done.Set(); }
+        }) { IsBackground = true };
+        worker.Start();
+        Assert.Equal(0u, WaitForSingleObject(done.SafeWaitHandle.DangerousGetHandle(), 30000));
+        worker.Join();
+        if (error != null)
+            throw new Exception("While the host's UI thread is blocked: " + error.Message, error);
+    }
 
     private static InventorUiSnapshot Snapshot(Window frame) => new(true, new WindowInteropHelper(frame).Handle.ToInt64(), 0);
 

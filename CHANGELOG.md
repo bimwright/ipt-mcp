@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Make the resting activity toast simpler and 300 DIP wide (was 324 DIP), as in `dwg-mcp` #71, `rvt-mcp` #189 and `nwd-mcp` #58. The resting card shows only the app/agent line, the full tool name and the close button. Counts appear only in the expanded card, with their words and no dots, and the activity card's tool name no longer shows a tooltip over the open counters.
 - `install.ps1 -Years` and the Windows Setup now change only the Inventor versions you choose, as in rvt-mcp. Until now every version that already had ipt-mcp was updated as well. A version you leave out keeps its add-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Make the activity card much lighter to draw (rvt-mcp v2.6.1 parity). Settings, texts and counters are unchanged.
   - The card no longer uses WPF blur, drop-shadow or mask effects. A result now shows as a short colour ripple on the status orb instead of a wave around the card, **Toast Brand** fades in instead of wiping, and the rim no longer follows the pointer.
