@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Add Spanish to the add-in UI: ribbon, Status dialog, toasts, update card, Reports and History. Choose **Language** in **Status** (`language` in `iptmcp.config.json`: `auto`, `en` or `es`). `auto`, the default, follows the Windows display language, so the UI is in Spanish on a Spanish Windows. Ribbon buttons change the next time Inventor starts. Everything the agent receives stays in English.
 - Add `inventor_audit_model` (`assembly_query`, read-only) to inspect an open or loaded assembly or part in one call without opening, updating or saving documents: missing or outside-`root_dir` references, sick assembly constraints across root and loaded subassemblies, unconstrained top-level occurrences (DOF), sick features per unique part, unsaved or `requires_update` documents, opt-in 2D sketch constraint checks, and optional `include_mass`. Returns `errors`, `incomplete`, `warnings`, or `clean` (never `clean` when unreadable or unfinished before deadline). Catalog counts move from 154 / 148 / 40 to **155 / 149 / 41**.
 - Show **ipt-mcp is ready** as a toast in the first Inventor session of each day, on the computer's own clock. It names the Inventor year and closes after 20 seconds. It does not appear when toasts are off or paused.
 
@@ -31,6 +32,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Show the whole **Status** column in the History window at its default size; it was cut off at the right edge.
+- Close the History window when the add-in stops. It was only hidden, and stayed in memory.
 - Fix `ErrorSanitizer` and `BakeRedactor` path and Inventor file-name redaction: spaced Windows paths, UNC paths (`\\server\share\...`), forward-slash paths, Unix paths and standalone/quoted `.ipt`/`.iam`/`.idw`/`.ipn`/`.ide` file names are now redacted consistently on wire errors and in logs/History/ToolBaker drafts, while bare file-type extensions (`output_path must end in .ipt`, `(.ipt)`, `` `.idw` ``, JSON strings ending in a bare extension) are preserved instead of being overwritten with `<inventor_file>`.
 - Link internal `document_target` verification calls to their parent `inventor_switch_target` entry via `parent_request_id`, expose `confirmed_document_path` on `inventor_switch_target(verify=true)` and `inventor_get_current_target`, journal final post-`AgentOutputGuard` outcomes (`guard_action`, `plugin_ok`, `plugin_response_bytes`, and `success: false` on `RESPONSE_TOO_LARGE`) instead of logging pre-guard success, and include machine-readable `execution_state` (`not_started` vs `uncertain`) on `HOST_BUSY`, `TARGET_BUSY`, `TIMEOUT`, `HOST_CRASHED`, and dropped-connection errors.
 - Fix the text size in `inventor_draw_text`: with `font_size_mm`, text came out 10 times too large (2.5 mm became 25 mm), because Inventor reads the size in centimetres. Text drawn without `font_size_mm` was not affected. Also:

@@ -17,7 +17,7 @@ When Autodesk Inventor is visible, the in-process add-in provides non-intrusive 
 - **Dragging:** Drag the card by its title row (on by default). The drop is kept even when the mouse capture is lost after the drag started. The card can be dragged to any monitor, including mixed DPI and monitors left of or above the primary; it stays there and comes back inside the primary work area when that monitor is unplugged.
 - **Ready for the day:** The first Inventor session of each day shows `ipt-mcp is ready` with the Inventor year for 20 seconds, once per computer. It waits until the Inventor window is usable, and an agent that connects replaces it. A session that starts with toasts off or paused stays silent and leaves the card to a later one.
 - **Excluded signals:** `inventor_health` never triggers a toast. **Agent connected** is a status notification that does not increment counters or replace an active card or report.
-- **Threading and focus:** Built with code-only WPF on a dedicated STA UI thread using an unowned, no-activate window with zero Inventor COM calls on the UI thread. Toasts never steal focus, hide while Inventor is minimized or showing a modal dialog, and stay topmost over other desktop apps when Inventor is visible. Toast UI labels stay in English regardless of README language.
+- **Threading and focus:** Built with code-only WPF on a dedicated STA UI thread using an unowned, no-activate window with zero Inventor COM calls on the UI thread. Toasts never steal focus, hide while Inventor is minimized or showing a modal dialog, and stay topmost over other desktop apps when Inventor is visible. UI labels follow the language chosen in **Status** (English or Spanish).
 
 ## Agent Task Reports (`inventor_report_task_result`)
 
@@ -34,12 +34,23 @@ To report the outcome of a finished multi-step job, the agent calls `inventor_re
 From the Inventor ribbon (**Bimwright -> MCP**), laid out like `rvt-mcp`'s: small buttons with drawn icons in two stacks, **Toasts / History / Toast Brand** and **Reports / Status**:
 
 - **Toasts:** Enable or disable toasts (clicking **Toasts** while snoozed resumes toasts for today).
-- **Status:** Opens diagnostics, position, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (50-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
+- **Status:** Opens the **Language** selector (**Automatic (Windows)**, **English**, **Español**; see [Language](#language)), diagnostics, position, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (50-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
 - **Reports:** Opens the Reports window (see above).
 - **Pause for today / Resume:** Available on an expanded card or in **Status**; silences non-critical toasts and connection notifications for the current local calendar day (`toast_shown=false` when paused).
 - **Toast Brand:** Off by default (`showBranding`). When enabled, a bottom row fades in the BIMwright wordmark on real hover. Like the other card animations, the fade is off when Windows animations are off or Inventor runs in a Remote Desktop session.
 
-Preferences persist in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json` (`enableToast`, `toastSnoozedDate`, `toastIdleSeconds`, `showBranding`, `toastTheme` = `light` / `dark` (any other value, including a legacy `auto`, reads as `light`), `toastOpacity` = 50-100, position keys, `reportsWindow` for the Reports window, `reportsShareFrom` for the remembered Share sender name; dragging the card by its title row is on unless `toastDragEnabled` is `false`). `BIMWRIGHT_INVENTOR_ENABLE_TOAST` overrides `enableToast`; the retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored. Malformed config files are never overwritten.
+Preferences persist in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json` (`enableToast`, `toastSnoozedDate`, `toastIdleSeconds`, `showBranding`, `toastTheme` = `light` / `dark` (any other value, including a legacy `auto`, reads as `light`), `toastOpacity` = 50-100, position keys, `language` = `auto` / `en` / `es` (see [Language](#language)), `reportsWindow` for the Reports window, `reportsShareFrom` for the remembered Share sender name; dragging the card by its title row is on unless `toastDragEnabled` is `false`). `BIMWRIGHT_INVENTOR_ENABLE_TOAST` overrides `enableToast`; the retired `BIMWRIGHT_INVENTOR_TOAST_THEME` is ignored. Malformed config files are never overwritten.
+
+## Language
+
+The add-in UI is available in English and Spanish. Choose the language in **Status -> Language**, or set `language` in `iptmcp.config.json`:
+
+- `auto` (default, and any unknown value): the Windows display language when the add-in has it, otherwise English.
+- `en` or `es`: that language, whatever Windows uses.
+
+The choice is saved when you select it. The Status dialog, the toast and open Reports and History windows change at once; the ribbon buttons change the next time Inventor starts, because Inventor sets their captions only once. An update card that is already open keeps its language.
+
+Only on-screen text is translated. Tool names, error codes and messages, everything returned to the MCP client, logs and saved reports stay in English, with the same number format in every language.
 
 ## MCP Command History and Transport Lifecycle
 

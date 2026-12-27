@@ -80,6 +80,17 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the conceptual model. Quick reference
 5. Smoke test in at least one Inventor version before the PR (see
    [`docs/testing/manual-smoke.md`](docs/testing/manual-smoke.md)).
 
+## Adding a UI language
+
+On-screen text of the add-in lives in `src/shared/Localization/`; English (`L.cs`) is the reference and the fallback.
+
+1. Copy `L.Es.cs` to `L.<Code>.cs`, rename its nested class and translate the values. Keep the keys and the
+   `{placeholders}`.
+2. Add one line to `Catalogs` in `L.cs`: code, the language's own name, a fallback culture and the table.
+
+The Status dialog, the `language` setting and `auto` pick it up from there, and the tests check every catalog for
+missing keys, placeholders and labels that do not fit. Never use `L.T` for text that an agent reads.
+
 ## Coding style
 
 - Match the surrounding code; existing handlers are the authoritative reference.
