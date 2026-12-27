@@ -10,6 +10,7 @@ using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Handlers.Core;
 using Bimwright.Ipt.Shared.Infrastructure;
 using Bimwright.Ipt.Shared.Infrastructure.UI;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Presentation.History;
 using Bimwright.Ipt.Shared.Reports;
@@ -110,6 +111,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
+        L.SetPreference(ToastConfigStore.LoadLanguage(_configPath));   // before any UI text is built
         _toastSettings = ToastConfigStore.Load(_configPath, Environment.GetEnvironmentVariable);
         _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);
         if (_historyHost is { } reportsHost)
@@ -898,6 +900,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         }
         catch { }
         try { _toasts?.Dispose(); } catch { }            // 2. close toast windows on their thread, stop it
+        _reports?.Dispose();
         _reports = null;                                // no new Reports window once the history thread stops
         try { _historyHost?.Shutdown(); } catch { }      // 3. close history window on its thread, stop it
         try { _ribbon?.Remove(); } catch { }             // 4. ribbon (STA)

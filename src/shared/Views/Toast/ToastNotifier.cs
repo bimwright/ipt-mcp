@@ -256,8 +256,10 @@ internal sealed class ToastNotifier : IDisposable
                 if (!IsActiveGate || _disposed) return false;
                 if (!CanShowStatus()) { _pendingConnection = connectionInfo; return false; }
                 var host = EnsureHost();
-                var summary = L.T("toast.connected.summary") + " · " + connectionInfo;
-                var post = _activity.ShowStatus(L.T("toast.connected.title"), summary, ConnectionSeconds);
+                ActivityStatusText Copy() => new(L.T("toast.connected.title"),
+                    L.T("toast.connected.summary") + " · " + connectionInfo);
+                var copy = Copy();
+                var post = _activity.ShowStatus(copy.Title, copy.Body, ConnectionSeconds, Copy);
                 if (post) host.RequestRender();
                 return post;
             }
@@ -286,7 +288,8 @@ internal sealed class ToastNotifier : IDisposable
                 // An "Agent connected" card that waited for this window already says that ipt-mcp is ready.
                 if (!show || _activity.IsShowingStatus) return;
                 var toast = EnsureHost();
-                if (_activity.ShowStatus(L.T("toast.connected.summary"), host, DailyReadyNotice.Seconds)) toast.RequestRender();
+                ActivityStatusText Copy() => new(L.T("toast.connected.summary"), host);
+                if (_activity.ShowStatus(Copy().Title, host, DailyReadyNotice.Seconds, Copy)) toast.RequestRender();
             }
         }
         catch { }
@@ -302,8 +305,10 @@ internal sealed class ToastNotifier : IDisposable
                 if (_disposed || !CanCreate()) return;
                 var host = EnsureHost();
                 var key = _enabled ? "toast.status.enabled" : "toast.status.disabled";
-                var body = L.T(key + ".summary") + (persisted ? "" : " · " + L.T("toast.status.saveFailed"));
-                _activity.ShowStatus(L.T(key), body, ToggleSeconds);
+                ActivityStatusText Copy() => new(L.T(key),
+                    L.T(key + ".summary") + (persisted ? "" : " · " + L.T("toast.status.saveFailed")));
+                var copy = Copy();
+                _activity.ShowStatus(copy.Title, copy.Body, ToggleSeconds, Copy);
                 // Reset and status can share one coalesced render, but startup may not have had a host
                 // when Reset claimed it. Always post here so the status cannot get stranded.
                 host.RequestRender();

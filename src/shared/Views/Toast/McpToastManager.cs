@@ -131,6 +131,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
             };
             _burstTimer.Tick += OnBurstTimerTick;
             SubscribeDisplaySettings();
+            L.Changed += OnLanguageChanged;
         }
 
         public void SetOwnerHandle(IntPtr hwnd)
@@ -320,6 +321,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
         public void Dispose()
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            L.Changed -= OnLanguageChanged;
             if (_dispatcher.CheckAccess())
             {
                 _timer.Stop();

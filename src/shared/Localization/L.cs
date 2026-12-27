@@ -2,16 +2,22 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Bimwright.Ipt.Shared.Localization
 {
     /// <summary>
-    /// English-only string table for plugin UI strings. Keeps the same call
-    /// signature as rvt-mcp's L.T (key + named placeholders, "{name}" or
-    /// "{name:n}" for thousands-separated numbers) so a future catalog port
-    /// does not touch call sites. Missing keys return the key, never throw.
+    /// UI string catalog of the add-in. Same call signature as rvt-mcp's L.T (key + named placeholders, "{name}" or
+    /// "{name:n}" for thousands-separated numbers). English is the reference table: a key another language lacks
+    /// falls back to it, an unknown key returns the key, and nothing here throws.
+    /// The language is process-wide and safe to read and change from any thread: one immutable state object is
+    /// swapped, and <see cref="Changed"/> tells open windows to refresh.
+    /// Only on-screen text belongs here. Tool names, error codes and messages, JSON keys, logs and saved report
+    /// data are read by agents and stay as they are.
+    /// To add a language: copy L.Es.cs, translate it, and add one line to <see cref="Catalogs"/>.
     /// </summary>
-    public static class L
+    public static partial class L
     {
         private static readonly Dictionary<string, string> En = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -295,41 +301,416 @@ namespace Bimwright.Ipt.Shared.Localization
             ["security.send_code.rerunConfirmRedacted"] = "Body recovered from the send-code journal is redacted (paths/secrets → placeholders) — it may behave differently than the original. Execute anyway?",
             ["security.send_code.rerunConfirm"] = "This will execute C# code in Inventor. Continue?",
             ["script.history.freshInputs"] = "Inputs and module identity are not cached for replay. Run again through the MCP tool with fresh data and module selection.",
+            // Ribbon (built once per session, in the language active when Inventor started).
+            ["ribbon.toasts.text"] = "Toasts",
+            ["ribbon.toasts.description"] = "Show or hide Bimwright MCP activity toasts",
+            ["ribbon.toasts.tooltip"] = "One activity card counts Success, Failed, Capture and Report results. A report row opens that report.",
+            ["ribbon.brand.text"] = "Toast Brand",
+            ["ribbon.brand.description"] = "Show the toast wordmark on hover",
+            ["ribbon.brand.tooltip"] = "Off by default; the choice is remembered after Inventor restarts. Disabled while toasts are off. A real hover reveals the BIMwright wordmark; the card title (ipt-mcp, the Inventor year, and the latest agent; PID on hover) stays visible either way.",
+            ["ribbon.status.description"] = "Bimwright MCP status",
+            ["ribbon.status.tooltip"] = "Target, transport, send_code / read-only gates, toast settings and privacy notes.",
+            ["ribbon.reports.text"] = "Reports",
+            ["ribbon.reports.description"] = "Saved agent reports",
+            ["ribbon.reports.tooltip"] = "The reports agents saved with inventor_report_task_result, newest first: outcome, summary, detail and the writes recorded for each.",
+            ["ribbon.history.text"] = "History",
+            ["ribbon.history.text.count"] = "History ({count})",
+            ["ribbon.history.description"] = "MCP command history",
+            ["ribbon.history.tooltip"] = "Every MCP command run in this Inventor session — tool, parameters, result, status, duration.",
+            // Status dialog.
+            ["settings.language"] = "Language",
+            ["settings.language.auto"] = "Automatic (Windows)",
+            ["settings.language.restart"] = "The Inventor ribbon buttons change language the next time you start Inventor.",
+            ["settings.position"] = "Toast position",
+            ["settings.position.left"] = "Left",
+            ["settings.position.right"] = "Right",
+            ["settings.position.top"] = "Top",
+            ["settings.position.bottom"] = "Bottom",
+            ["settings.position.drag"] = "Allow dragging by the title row",
+            ["settings.position.reset"] = "Reset position",
+            ["settings.position.saveFailed"] = "Preference could not be saved; this session uses the new position.",
+            ["settings.duration"] = "Toast duration (seconds)",
+            ["settings.duration.help"] = "After Apply, the next result or pointer leave uses this duration.",
+            ["settings.duration.apply"] = "Apply",
+            ["settings.duration.saveFailed"] = "Toast duration could not be saved. The previous duration is still active. Try Apply again.",
+            ["settings.duration.discard"] = "Discard the unapplied toast duration change?",
+            ["status.on"] = "ON",
+            ["status.off"] = "OFF",
+            ["status.target"] = "Target: {target} (Inventor {year})",
+            ["status.transport.pipe"] = "Transport: Named Pipe {pipe}",
+            ["status.transport.tcp"] = "Transport: TCP port {port} (loopback)",
+            ["status.sendCode"] = "send_code (add-in opt-in): {state}",
+            ["status.readOnly"] = "Read-only lock: {state}",
+            ["status.toasts"] = "Toasts: {state} (startup value from {source})",
+            ["status.source.default"] = "default",
+            ["status.source.config"] = "config",
+            ["status.source.env"] = "env {name}",
+            ["status.envOverride"] = "{name} is set: it wins over the ribbon choice at the next start.",
+            ["status.configFile"] = "Config file: {path}",
+            ["status.privacy"] = "Privacy",
+            ["status.privacy.toasts"] = "Toasts show command names and short results on this screen only. Nothing is sent anywhere.",
+            ["status.privacy.journal"] = "The MCP server keeps its own call journal (BIMWRIGHT_INVENTOR_CALL_LOG, default %LOCALAPPDATA%\\Bimwright\\ipt-mcp-calls.jsonl).",
+            // Toast card copy built from a command result.
+            ["toast.category.task"] = "MCP · Task",
+            ["toast.task.completed"] = "Task completed",
+            ["toast.task.cancelled"] = "Task cancelled",
+            ["toast.task.failed"] = "Task failed",
+            ["toast.task.noSummary"] = "Agent reported a result",
+            ["toast.task.detail"] = "Agent reported · {task}",
+            ["toast.unknownCommand"] = "Unknown command",
+            ["toast.error.command"] = "Command failed",
+            ["toast.error.script"] = "Script error",
+            ["toast.error.tool"] = "The tool reported a failure",
+            ["toast.error.batch"] = "Batch rolled back after a failed step",
+            ["toast.document"] = "Document {name}",
+            ["toast.document.unsaved"] = "Unsaved changes",
+            ["toast.opened"] = "Opened {name}",
+            ["toast.created"] = "Created {name}",
+            ["toast.reused"] = "Reused {name}",
+            ["toast.updated"] = "Updated {name}",
+            ["toast.saved"] = "Saved {name}",
+            ["toast.material"] = "Material {name}",
+            ["toast.units"] = "Units {name}",
+            ["toast.unit.Millimeter"] = "Millimeter",
+            ["toast.unit.Centimeter"] = "Centimeter",
+            ["toast.unit.Meter"] = "Meter",
+            ["toast.unit.Micron"] = "Micron",
+            ["toast.unit.Inch"] = "Inch",
+            ["toast.unit.Foot"] = "Foot",
+            ["toast.drawing"] = "Drawing {name} · {count} sheets",
+            ["toast.drawing.fallback"] = "drawing",
+            ["toast.drawing.unsaved"] = "Unsaved drawing",
+            ["toast.sheet.added"] = "Added sheet {name}",
+            ["toast.sheet.reused"] = "Reused sheet {name}",
+            ["toast.titleBlock.fallback"] = "title block",
+            ["toast.view.added"] = "Added view {name}",
+            ["toast.view.reused"] = "Reused view {name}",
+            ["toast.view.updated"] = "Updated view {name}",
+            ["toast.view.scale"] = "Scale {scale}",
+            ["toast.balloons"] = "{created} created · {count} balloons",
+            ["toast.dimensions"] = "{created} created · {count} dimensions",
+            ["toast.filesExported"] = "{count} files exported",
+            ["toast.note.added"] = "Added note {name}",
+            ["toast.note.reused"] = "Reused note {name}",
+            ["toast.table.added"] = "Added table {name}",
+            ["toast.table.reused"] = "Reused table {name}",
+            ["toast.script.finished"] = "Script finished",
+            ["toast.script.detail"] = "C# script ran in Inventor",
+            ["toast.baked.finished"] = "Baked tool finished",
+            ["toast.baked.detail"] = "Baked tool ran in Inventor",
+            ["toast.batch"] = "{count} commands ran",
+            ["toast.batch.one"] = "{count} command ran",
+            ["toast.interference.none"] = "No interference",
+            ["toast.interference"] = "{count} interfering pairs",
+            ["toast.interference.one"] = "{count} interfering pair",
+            ["toast.interference.total"] = "Total {volume} mm³",
+            ["toast.mass"] = "Mass {mass}",
+            ["toast.mass.volume"] = "Volume {volume} mm³",
+            ["toast.items"] = "{count} items",
+            ["toast.items.one"] = "{count} item",
+            ["toast.captured"] = "Captured {count} images",
+            ["toast.captured.one"] = "Captured {count} image",
+            ["toast.captured.inline"] = "Captured image",
+            ["toast.captured.inline.detail"] = "Returned inline",
+            ["toast.captured.open"] = "Click to open History",
+            ["toast.result.items"] = "Result: {count} items",
+            ["toast.result.items.one"] = "Result: {count} item",
+            ["toast.result.fields"] = "Result: {count} fields",
+            ["toast.result.fields.one"] = "Result: {count} field",
+            // Result lists named by their JSON key; a key without an entry is shown as it is.
+            ["toast.noun.bodies"] = "bodies",
+            ["toast.noun.faces"] = "faces",
+            ["toast.noun.edges"] = "edges",
+            ["toast.noun.features"] = "features",
+            ["toast.noun.parameters"] = "parameters",
+            ["toast.noun.properties"] = "properties",
+            ["toast.noun.documents"] = "documents",
+            ["toast.noun.occurrences"] = "occurrences",
+            ["toast.noun.constraints"] = "constraints",
+            ["toast.noun.sketches"] = "sketches",
+            ["toast.noun.sheets"] = "sheets",
+            ["toast.noun.views"] = "views",
+            ["toast.noun.materials"] = "materials",
+            ["toast.noun.warnings"] = "warnings",
+            ["toast.noun.rules"] = "rules",
+            ["toast.noun.commands"] = "commands",
+            ["toast.noun.tools"] = "tools",
+            ["toast.noun.results"] = "results",
+            ["toast.noun.items"] = "items",
+            ["toast.noun.rows"] = "rows",
+            ["toast.noun.members"] = "members",
+            ["toast.noun.points"] = "points",
+            ["toast.noun.curves"] = "curves",
+            ["toast.noun.tables"] = "tables",
+            ["toast.noun.modules"] = "modules",
+            ["toast.noun.reports"] = "reports",
+            ["toast.noun.suggestions"] = "suggestions",
+            ["toast.noun.components"] = "components",
+            ["toast.noun.interfaces"] = "interfaces",
+            ["toast.noun.count"] = "count",
+            ["toast.noun.total"] = "total",
+            ["toast.noun.affected_count"] = "affected count",
+            ["toast.noun.created_count"] = "created count",
+            ["toast.noun.updated_count"] = "updated count",
+            ["toast.noun.deleted_count"] = "deleted count",
+            // Command History details.
+            ["history.format.dateTime"] = "MM-dd HH:mm",
+            ["history.batch.unknownCommand"] = "(unknown)",
+            ["history.input.baked"] = "Baked",
+            ["history.output.fileFormat"] = "file",
+            ["history.output.text"] = "Text",
+            ["history.run.tokensValue"] = "~{input} in / ~{output} out",
+            ["history.run.tokensSpilled"] = "~{input} in / ~{output} inline (~{full} spilled)",
+            ["history.code.baked"] = "baked tool via run_baked_tool",
+            ["history.code.commands"] = "{count} commands",
+            ["history.code.unknown"] = "unknown",
+            ["history.code.skipped"] = "skipped",
+            ["history.code.unparsed"] = "raw payload truncated / unparsed",
+            ["history.code.schema"] = "schema signature",
+            ["history.code.required"] = "required",
+            ["history.code.extra"] = "extra",
+            ["history.code.default"] = "default",
+            ["history.code.defaultValue"] = "default: {value}",
+            ["history.code.optional"] = "optional · not passed",
+            // Reports: date and time of a report older than yesterday (.NET format strings).
+            ["reports.format.date"] = "yyyy-MM-dd",
+            // Update notice.
+            ["update.title"] = "{product} update available",
+            ["update.message"] = "A new version of {product} is available ({version}). Copy the prompt below and paste it to your AI agent to update.",
+            ["update.whatsNew"] = "What's new ↗",
+            ["update.preview"] = "Preview agent update prompt",
+            ["update.skip"] = "Skip this version",
+            ["update.copy"] = "Copy prompt",
+            ["update.copied"] = "Copied ✓",
         };
 
-        /// <summary>Formatting culture for dates in the Reports window (dwg-mcp's L.Culture; English only here).</summary>
-        internal static CultureInfo Culture => CultureInfo.GetCultureInfo("en-US");
+        /// <summary>One language: its two-letter code, its own name for the selector, the culture used when Windows
+        /// has no regional format in that language, and its texts.</summary>
+        private sealed class Catalog
+        {
+            public Catalog(string code, string name, string culture, Dictionary<string, string> texts)
+            {
+                Code = code;
+                Name = name;
+                Culture = culture;
+                Texts = texts;
+            }
+            public string Code { get; }
+            public string Name { get; }
+            public string Culture { get; }
+            public Dictionary<string, string> Texts { get; }
+        }
 
+        /// <summary>Every UI language, in selector order. English comes first: it is the fallback.</summary>
+        private static readonly Catalog[] Catalogs =
+        {
+            new Catalog(English, "English", "en-US", En),
+            new Catalog("es", "Español", "es-419", EsTexts.Table),
+        };
+
+        /// <summary>Values of the "language" config key: "auto" or the code of a catalog.</summary>
+        public const string Auto = "auto";
+        public const string English = "en";
+
+        /// <summary>Codes and own names of the languages, in selector order.</summary>
+        public static IReadOnlyList<(string Code, string Name)> Languages { get; } =
+            Array.ConvertAll(Catalogs, catalog => (catalog.Code, catalog.Name));
+
+        private static Catalog Find(string code) =>
+            Array.Find(Catalogs, catalog => string.Equals(catalog.Code, code, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>One consistent language choice; replaced as a whole, never edited.</summary>
+        private sealed class LanguageState
+        {
+            public LanguageState(string preference, string language, int version)
+            {
+                Preference = preference;
+                Language = language;
+                Version = version;
+                Culture = CultureOf(language);
+            }
+            public string Preference { get; }
+            public string Language { get; }
+            public int Version { get; }
+            public CultureInfo Culture { get; }
+        }
+
+        private static readonly object Gate = new object();
+        private static volatile LanguageState _state;
+
+        private static LanguageState State
+        {
+            get
+            {
+                var state = _state;
+                if (state != null) return state;
+                lock (Gate)
+                    return _state ?? (_state = new LanguageState(Auto, Resolve(Auto), 1));
+            }
+        }
+
+        /// <summary>
+        /// The language on screen changed. Raised on the thread that called <see cref="SetPreference"/>: a
+        /// subscriber that owns a window posts to its own dispatcher.
+        /// </summary>
+        public static event EventHandler Changed;
+
+        /// <summary>"auto" or a language code, as chosen by the user.</summary>
+        public static string Preference => State.Preference;
+
+        /// <summary>Code of the language in use.</summary>
+        public static string Language => State.Language;
+
+        /// <summary>Grows by one with every change of <see cref="Language"/>.</summary>
+        public static int Version => State.Version;
+
+        /// <summary>Formatting culture for dates.</summary>
+        internal static CultureInfo Culture => State.Culture;
+
+        /// <summary>Formatting culture for numbers; English keeps the invariant format it always had.</summary>
+        internal static CultureInfo NumberCulture => NumbersOf(State.Language, State.Culture);
+
+        /// <summary>"auto" or a known language code (case-insensitive); anything else reads as "auto".</summary>
+        public static string NormalizePreference(string value) => Find((value ?? string.Empty).Trim())?.Code ?? Auto;
+
+        /// <summary>The language a preference means now: "auto" follows Windows when there is a catalog for it.</summary>
+        public static string Resolve(string preference)
+        {
+            var normalized = NormalizePreference(preference);
+            return normalized != Auto ? normalized : ResolveAuto(WindowsLanguage());
+        }
+
+        internal static string ResolveAuto(string windowsLanguage) => Find(windowsLanguage)?.Code ?? English;
+
+        /// <summary>Applies a preference now, in this process. Saving it is the caller's job.</summary>
+        public static void SetPreference(string preference)
+        {
+            var normalized = NormalizePreference(preference);
+            var language = Resolve(normalized);
+            bool changed;
+            lock (Gate)
+            {
+                var current = State;
+                changed = current.Language != language;
+                _state = new LanguageState(normalized, language, changed ? current.Version + 1 : current.Version);
+            }
+            if (!changed) return;
+            var handlers = Changed;
+            if (handlers == null) return;
+            foreach (EventHandler handler in handlers.GetInvocationList())
+            {
+                try { handler(null, EventArgs.Empty); }
+                catch { /* one closing window must not keep the others in the old language */ }
+            }
+        }
+
+        /// <summary>
+        /// Two-letter language of the Windows display language. Asked from Windows, because Inventor sets the UI
+        /// culture of its own threads to Inventor's language.
+        /// </summary>
+        private static string WindowsLanguage()
+        {
+            try { return new CultureInfo(GetUserDefaultUILanguage()).TwoLetterISOLanguageName; }
+            catch { }
+            try { return CultureInfo.InstalledUICulture.TwoLetterISOLanguageName; }
+            catch { return English; }
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern ushort GetUserDefaultUILanguage();
+
+        [DllImport("kernel32.dll")]
+        private static extern int GetUserDefaultLCID();
+
+        /// <summary>
+        /// English keeps en-US. Another language uses the Windows regional format when that is in the same language
+        /// (es-CO, es-MX...), else the culture of its catalog.
+        /// </summary>
+        private static CultureInfo CultureOf(string language)
+        {
+            var catalog = Find(language) ?? Catalogs[0];
+            if (catalog.Code != English)
+            {
+                try
+                {
+                    var regional = new CultureInfo(GetUserDefaultLCID(), true);
+                    if (!regional.IsNeutralCulture && regional.TwoLetterISOLanguageName == catalog.Code)
+                        return CultureInfo.ReadOnly(regional);
+                }
+                catch { }
+            }
+            try { return CultureInfo.GetCultureInfo(catalog.Culture); }
+            catch { return CultureInfo.InvariantCulture; }
+        }
+
+        private static CultureInfo NumbersOf(string language, CultureInfo culture) =>
+            language == English ? CultureInfo.InvariantCulture : culture;
+
+        /// <summary>Text for <paramref name="key"/> in the current language.</summary>
         public static string T(string key, params (string Name, object Value)[] args)
+        {
+            var state = State;
+            return Format(state.Language, state.Culture, key, args);
+        }
+
+        /// <summary>Text in a fixed language: the ribbon keeps the one it was built in until Inventor restarts.</summary>
+        public static string TIn(string language, string key, params (string Name, object Value)[] args)
+        {
+            var state = State;
+            return Format(language, language == state.Language ? state.Culture : CultureOf(language), key, args);
+        }
+
+        /// <summary><paramref name="key"/> with {count}; one item takes the "<paramref name="key"/>.one" text.</summary>
+        internal static string Count(string key, int count) => T(count == 1 ? key + ".one" : key, ("count", count));
+
+        /// <summary>The text for <paramref name="key"/>, or <paramref name="fallback"/> when the catalog has none.</summary>
+        internal static string TOr(string key, string fallback) =>
+            key != null && En.ContainsKey(key) ? T(key) : fallback;
+
+        private static string Format(string language, CultureInfo culture, string key, (string Name, object Value)[] args)
         {
             if (key == null)
                 return string.Empty;
-            if (!En.TryGetValue(key, out var template))
+            string template = null;
+            Find(language)?.Texts.TryGetValue(key, out template);
+            if (string.IsNullOrEmpty(template) && !En.TryGetValue(key, out template))
                 return key;
-            if (args == null || args.Length == 0)
+            if (args == null || args.Length == 0 || template.IndexOf('{') < 0)
                 return template;
 
-            var text = template;
-            foreach (var (name, value) in args)
+            // One pass, so a value that holds braces (a file name) is never read as a placeholder.
+            var text = new StringBuilder(template.Length + 32);
+            var position = 0;
+            while (position < template.Length)
             {
-                var formatted = FormatValue(value, text, name);
-                text = text.Replace("{" + name + ":n}", formatted)
-                           .Replace("{" + name + "}", formatted);
+                var open = template.IndexOf('{', position);
+                var close = open < 0 ? -1 : template.IndexOf('}', open);
+                if (close < 0) break;
+                var name = template.Substring(open + 1, close - open - 1);
+                var grouped = name.EndsWith(":n", StringComparison.Ordinal);
+                if (grouped) name = name.Substring(0, name.Length - 2);
+                var index = Array.FindIndex(args, a => a.Name == name);
+                text.Append(template, position, open - position);
+                if (index < 0) text.Append(template, open, close - open + 1);
+                else text.Append(FormatValue(args[index].Value, grouped, NumbersOf(language, culture)));
+                position = close + 1;
             }
-            return text;
+            return text.Append(template, position, template.Length - position).ToString();
         }
 
-        private static string FormatValue(object value, string template, string name)
+        private static string FormatValue(object value, bool grouped, CultureInfo numbers)
         {
             if (value == null)
                 return string.Empty;
-            if (template != null && template.Contains("{" + name + ":n}")
-                && value is IConvertible c)
+            if (grouped && value is IConvertible c)
             {
-                try { return c.ToDouble(CultureInfo.InvariantCulture).ToString("n0", CultureInfo.InvariantCulture); }
+                try { return c.ToDouble(CultureInfo.InvariantCulture).ToString("n0", numbers); }
                 catch { }
             }
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
+
+        /// <summary>For tests: the raw table of a language.</summary>
+        internal static IReadOnlyDictionary<string, string> Table(string language) => Find(language).Texts;
     }
 }

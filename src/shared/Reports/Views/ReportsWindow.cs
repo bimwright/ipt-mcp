@@ -256,6 +256,19 @@ namespace Bimwright.Ipt.Shared.Reports.Views
             SyncStatus();
         }
 
+        /// <summary>Shows the window in the current UI language, keeping the selection and reading position.</summary>
+        internal void RefreshLocalization()
+        {
+            if (_disposed) return;
+            (_view as ReportsCompactView)?.CaptureReadingPosition();
+            (_view as ReportsWideView)?.CaptureReadingPosition();
+            _vm.RefreshLocalization();
+            ApplyLocalization();
+            ShowView();
+            SyncModeChrome();
+            SyncStatus();
+        }
+
         /// <summary>Saves the state and closes for real; plain Close and Alt+F4 only hide the window.</summary>
         public void CloseForShutdown()
         {
