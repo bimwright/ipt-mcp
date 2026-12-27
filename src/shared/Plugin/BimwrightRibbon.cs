@@ -44,6 +44,7 @@ internal sealed class BimwrightRibbon
     private readonly Func<bool, bool>? _setPaused;
     private readonly Action? _onReports;
     private readonly ToastAppearanceControls? _appearance;
+    private readonly LanguageControls? _languageControls;
 
     /// <summary>
     /// Inventor sets a button's caption only when the definition is created, so the whole panel keeps the language it
@@ -67,7 +68,8 @@ internal sealed class BimwrightRibbon
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? savePosition = null,
         Func<int>? idleSeconds = null, Func<int, bool>? saveIdleSeconds = null,
         Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null,
-        Action? onReports = null, ToastAppearanceControls? appearance = null)
+        Action? onReports = null, ToastAppearanceControls? appearance = null,
+        LanguageControls? language = null)
     {
         _app = app;
         _clientId = clientId;
@@ -86,6 +88,7 @@ internal sealed class BimwrightRibbon
         _setPaused = setPaused;
         _onReports = onReports;
         _appearance = appearance;
+        _languageControls = language;
     }
 
     /// <summary>Idempotent: also used after a ribbon reset.</summary>
@@ -239,7 +242,7 @@ internal sealed class BimwrightRibbon
         try
         {
             using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
-                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance);
+                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance, _languageControls);
             dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
         }
         catch { }
