@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Shared.Security;
@@ -13,8 +12,10 @@ public static class ErrorSanitizer
     public static string Sanitize(string? message)
     {
         var msg = message?.Replace("\r", " ").Replace("\n", " ").Trim() ?? "";
-        // strip Windows file paths
-        msg = Regex.Replace(msg, @"[A-Za-z]:\\[^ ]+", "<path>");
+        if (msg.Length == 0) return msg;
+        // Strip Windows/UNC/forward-slash/Unix paths (including spaces) and Inventor filenames
+        // while keeping bare file-type extensions intact (BW-REDACT-001 FC-RED-01..04).
+        msg = BakeRedactor.RedactPathsAndInventorFiles(msg);
         return SecretMasker.Mask(msg);
     }
 
