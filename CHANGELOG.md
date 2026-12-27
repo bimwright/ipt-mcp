@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Fix `ErrorSanitizer` and `BakeRedactor` path and Inventor file-name redaction: spaced Windows paths, UNC paths (`\\server\share\...`), forward-slash paths, Unix paths and standalone/quoted `.ipt`/`.iam`/`.idw`/`.ipn`/`.ide` file names are now redacted consistently on wire errors and in logs/History/ToolBaker drafts, while bare file-type extensions (`output_path must end in .ipt`, `(.ipt)`, `` `.idw` ``, JSON strings ending in a bare extension) are preserved instead of being overwritten with `<inventor_file>`.
 - Link internal `document_target` verification calls to their parent `inventor_switch_target` entry via `parent_request_id`, expose `confirmed_document_path` on `inventor_switch_target(verify=true)` and `inventor_get_current_target`, journal final post-`AgentOutputGuard` outcomes (`guard_action`, `plugin_ok`, `plugin_response_bytes`, and `success: false` on `RESPONSE_TOO_LARGE`) instead of logging pre-guard success, and include machine-readable `execution_state` (`not_started` vs `uncertain`) on `HOST_BUSY`, `TARGET_BUSY`, `TIMEOUT`, `HOST_CRASHED`, and dropped-connection errors.
 - Fix the text size in `inventor_draw_text`: with `font_size_mm`, text came out 10 times too large (2.5 mm became 25 mm), because Inventor reads the size in centimetres. Text drawn without `font_size_mm` was not affected. Also:
   - on a computer that uses a decimal comma, the decimals of the size were dropped as well;

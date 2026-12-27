@@ -236,4 +236,69 @@ public sealed class BakeIssueDraftRedactionTests : IDisposable
         Assert.True(response.Value<bool>("ok"), response.ToString());
         Assert.Contains("- score: `4.5`", (string)response["issue"]!["body"]!);
     }
+
+    // BW-REDACT-001 FC-RED-03: real ipt-mcp handler refusals with bare extensions survive both wire and bake redaction.
+    [Theory]
+    [InlineData("output_path must end in .ipt")]
+    [InlineData("must be a full path ending in .ipt")]
+    [InlineData("NewPart needs a full path ending in .ipt.")]
+    [InlineData("only .ipt, .iam, .idw, .dwg and .ipn files have checkpoints.")]
+    [InlineData("not supported for .iam sources")]
+    [InlineData("member must be a safe, nonempty file stem, without .ipt: bad")]
+    [InlineData("Checkpoint extension must be .ipt, .iam, .idw, .dwg or .ipn.")]
+    [InlineData("a part (.ipt) or an assembly (.iam) or `.idw`")]
+    [InlineData(@"{""error"":""output_path must end in .ipt""}")]
+    public void Redaction_preserves_bare_inventor_extensions(string message)
+    {
+        Assert.Equal(message, BakeRedactor.RedactForBake(message, maskLongTokens: false));
+        Assert.Equal(message, ErrorSanitizer.Sanitize(message));
+    }
+
+    // BW-REDACT-001 FC-RED-01 / FC-RED-02 / FC-RED-04: spaced paths, UNC paths, and standalone/quoted filenames are masked on wire.
+    [Theory]
+    [InlineData(@"Cannot open C:\Users\alice\Client Acme\Valve Housing.ipt for reading.", "Client Acme", "Valve Housing", "<path>")]
+    [InlineData(@"Cannot open \\fileserver\Shared Folder\Client Acme\Skid.iam for sync.", "fileserver", "Shared Folder", "<path>")]
+    [InlineData(@"Cannot read D:/Projects/Client Acme/Valve.idw from disk.", "Client Acme", "Valve.idw", "<path>")]
+    [InlineData(@"Failed to save Tower Bracket.ipt after export.", "Tower Bracket", "Tower Bracket.ipt", "<inventor_file>")]
+    [InlineData(@"Component 'Main Skid Rev2.iam' is read-only.", "Main Skid", "Main Skid Rev2.iam", "<inventor_file>")]
+    public void ErrorSanitizer_masks_spaced_paths_unc_and_inventor_filenames(string raw, string forbidden1, string forbidden2, string expectedMarker)
+    {
+        var sanitized = ErrorSanitizer.Sanitize(raw);
+
+        Assert.DoesNotContain(forbidden1, sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(forbidden2, sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedMarker, sanitized);
+    }
+
+    [Fact]
+    public void ErrorSanitizer_keeps_bare_extension_next_to_real_inventor_filename()
+    {
+        var sanitized = ErrorSanitizer.Sanitize("No .ipt file named Tower Bracket.ipt; give an .iam path, not Main Skid.iam.");
+
+        Assert.DoesNotContain("Tower Bracket", sanitized);
+        Assert.DoesNotContain("Main Skid", sanitized);
+        Assert.StartsWith("No .ipt ", sanitized);
+        Assert.Contains("; give an .iam path", sanitized);
+        Assert.Contains("<inventor_file>", sanitized);
+    }
+
+    [Fact]
+    public void ErrorSanitizer_keeps_text_after_single_quoted_path()
+    {
+        var sanitized = ErrorSanitizer.Sanitize(@"'C:\Jobs\O'Brien\Valve.ipt' is in use.");
+        Assert.Equal("'<path>' is in use.", sanitized);
+    }
+
+    // BW-REDACT-001 FC-RED-05: linear-time redaction on long near-miss input.
+    [Fact]
+    public void RedactForBake_large_near_miss_completes_quickly()
+    {
+        var input = string.Join(" ", Enumerable.Repeat("Bracket", 25000)) + ".ipx";
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var redacted = BakeRedactor.RedactForBake(input, maskLongTokens: false);
+        sw.Stop();
+
+        Assert.Equal(input, redacted);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"Redaction took {sw.Elapsed.TotalMilliseconds:N0} ms.");
+    }
 }
