@@ -103,6 +103,7 @@ namespace Bimwright.Ipt.Shared.Views
                         {
                             // The Reports window only hides on Close; shutdown saves its state and closes it for real.
                             if (window is Bimwright.Ipt.Shared.Reports.Views.ReportsWindow reports) reports.CloseForShutdown();
+                            else if (window is HistoryWindow history) history.CloseForShutdown();   // plain Close only hides it
                             else window.Close();
                         }
                         catch { }
