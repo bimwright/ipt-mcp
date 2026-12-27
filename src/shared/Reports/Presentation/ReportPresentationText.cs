@@ -26,7 +26,7 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
             var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
             if (local.Date == now.Date) return L.T("reports.time.today", ("time", time));
             if (local.Date == now.Date.AddDays(-1)) return L.T("reports.time.yesterday", ("time", time));
-            return local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            return local.ToString(L.T("reports.format.date") + " HH:mm", CultureInfo.InvariantCulture);
         }
         /// <summary>
         /// The report is about the active document. ipt-mcp: a report that names no document (no write recorded one)

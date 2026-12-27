@@ -997,7 +997,7 @@ namespace Bimwright.Ipt.Shared.Views
             var spill = ActivityCodeFormatter.TryParseSpillReceipt(entry.ResultJson, entry.OutputSpilled, entry.SpillPath);
             if (spill != null)
             {
-                var fmt = string.IsNullOrWhiteSpace(spill.Format) ? "file" : spill.Format.ToUpperInvariant();
+                var fmt = string.IsNullOrWhiteSpace(spill.Format) ? L.T("history.output.fileFormat") : spill.Format.ToUpperInvariant();
                 _outputCardSection.Meta.Text = L.T("history.run.spilled") + " · " + fmt;
                 return;
             }
@@ -1019,7 +1019,7 @@ namespace Bimwright.Ipt.Shared.Views
             }
             catch
             {
-                _outputCardSection.Meta.Text = entry.OutputTruncated ? "Text · " + L.T("history.run.truncated") : "Text";
+                _outputCardSection.Meta.Text = L.T("history.output.text") + (entry.OutputTruncated ? " · " + L.T("history.run.truncated") : "");
             }
         }
 
@@ -1118,7 +1118,7 @@ namespace Bimwright.Ipt.Shared.Views
         {
             var parts = new List<string>();
             if (string.Equals(languageBadge, "Baked", StringComparison.Ordinal))
-                parts.Add("Baked");
+                parts.Add(L.T("history.input.baked"));
             if (model.TakesNoInput && model.Parameters.Count == 0 && !model.ParseFailed)
             {
                 parts.Add(L.T("history.input.noInputShort"));
@@ -2646,10 +2646,10 @@ namespace Bimwright.Ipt.Shared.Views
             if (value is McpCallEntry entry)
             {
                 if (entry.IsBatchChild) return "—";
-                return (entry.DurationMs / 1000d).ToString("0.0", culture ?? CultureInfo.CurrentCulture);
+                return (entry.DurationMs / 1000d).ToString("0.0", L.NumberCulture);
             }
             var ms = value is long l ? l : 0L;
-            return (ms / 1000d).ToString("0.0", culture ?? CultureInfo.CurrentCulture);
+            return (ms / 1000d).ToString("0.0", L.NumberCulture);
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

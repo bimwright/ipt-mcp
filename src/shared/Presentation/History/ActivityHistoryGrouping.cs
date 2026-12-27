@@ -151,7 +151,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
 
         internal static string FormatTimeRange(DateTime oldest, DateTime newest, bool isHistorical)
         {
-            var format = isHistorical || oldest.Date != newest.Date ? "MM-dd HH:mm" : "HH:mm";
+            var format = isHistorical || oldest.Date != newest.Date ? L.T("history.format.dateTime") : "HH:mm";
             var start = oldest.ToString(format, CultureInfo.InvariantCulture);
             var end = newest.ToString(format, CultureInfo.InvariantCulture);
             return string.Equals(start, end, StringComparison.Ordinal) ? start : start + " – " + end;

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using Bimwright.Ipt.Shared.Localization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -58,10 +59,10 @@ public static class ToastContentBuilder
         if (e.Ok && command == "report_task_result" && Str(data, "task_id") is { } taskId)
         {
             var outcome = Str(data, "outcome") ?? "failed";
-            var title = outcome == "completed" ? "Task completed" : outcome == "cancelled" ? "Task cancelled" : "Task failed";
-            return new ToastModel(command, title, "MCP · Task",
-                Truncate(FirstLine(Str(data, "summary")) ?? "Agent reported a result", SummaryMax),
-                Truncate("Agent reported · " + taskId, DetailMax), null,
+            var title = L.T(outcome == "completed" ? "toast.task.completed" : outcome == "cancelled" ? "toast.task.cancelled" : "toast.task.failed");
+            return new ToastModel(command, title, L.T("toast.category.task"),
+                Truncate(FirstLine(Str(data, "summary")) ?? L.T("toast.task.noSummary"), SummaryMax),
+                Truncate(L.T("toast.task.detail", ("task", taskId)), DetailMax), null,
                 ToolActivityKind.Read, outcome != "failed", 0) { TaskId = taskId, Outcome = outcome, ReportId = SavedReportId(data) };
         }
         var softError = SoftError(command, data);
@@ -76,8 +77,8 @@ public static class ToastContentBuilder
         }
         else
         {
-            summary = FirstLine(softError ?? e.ErrorMessage) ?? "Command failed";
-            detail = Str(data?["error"] as JObject, "code") ?? Str(data, "error_code") ?? e.ErrorCode ?? (softError != null ? "Script error" : "ERROR");
+            summary = FirstLine(softError ?? e.ErrorMessage) ?? L.T("toast.error.command");
+            detail = Str(data?["error"] as JObject, "code") ?? Str(data, "error_code") ?? e.ErrorCode ?? (softError != null ? L.T("toast.error.script") : "ERROR");
         }
 
         return new ToastModel(
@@ -103,9 +104,9 @@ public static class ToastContentBuilder
     {
         if (data == null) return null;
         if (data["ok"] is JValue { Type: JTokenType.Boolean } ok && !(bool)ok)
-            return Str(data["error"] as JObject, "message") ?? Str(data, "message") ?? Preview(data["error"]) ?? "The tool reported a failure";
+            return Str(data["error"] as JObject, "message") ?? Str(data, "message") ?? Preview(data["error"]) ?? L.T("toast.error.tool");
         if (command == "batch_execute" && data["rolled_back"] is JValue { Type: JTokenType.Boolean } rb && (bool)rb)
-            return "Batch rolled back after a failed step";
+            return L.T("toast.error.batch");
         return null;
     }
 
@@ -117,82 +118,82 @@ public static class ToastContentBuilder
             {
                 var title = Str(data, "title") ?? Str(data, "path");
                 if (title != null)
-                    return ("Document " + FileName(title),
-                        data?["dirty"] is JValue { Type: JTokenType.Boolean } dirty && (bool)dirty ? "Unsaved changes" : "", null);
+                    return (L.T("toast.document", ("name", FileName(title))),
+                        data?["dirty"] is JValue { Type: JTokenType.Boolean } dirty && (bool)dirty ? L.T("toast.document.unsaved") : "", null);
                 break;
             }
             case "new_part": case "new_assembly": case "open_document":
                 if (Str(data, "title") is { } documentTitle)
-                    return ((command == "open_document" ? "Opened " : "Created ") + documentTitle, "", null);
+                    return (L.T(command == "open_document" ? "toast.opened" : "toast.created", ("name", documentTitle)), "", null);
                 break;
             case "set_material":
                 if (Str(data, "material_name") is { } material)
-                    return ("Material " + material, "", null);
+                    return (L.T("toast.material", ("name", material)), "", null);
                 break;
             case "set_units":
                 if (Str(data, "length_unit") is { } unit)
                 {
                     if (unit.StartsWith("k", StringComparison.Ordinal) && unit.EndsWith("LengthUnits", StringComparison.Ordinal))
                         unit = unit.Substring(1, unit.Length - 12);
-                    return ("Units " + unit, "", null);
+                    return (L.T("toast.units", ("name", L.TOr("toast.unit." + unit, unit))), "", null);
                 }
                 break;
             case "capture_view":
             case "capture_sheet":
                 return Capture(data);
             case "get_drawing_info":
-                return ("Drawing " + (Str(data,"document") ?? "") + " · " + (Int(data?["sheets"] as JObject,"total") ?? 0) + " sheets", "", null);
+                return (L.T("toast.drawing", ("name", Str(data,"document") ?? ""), ("count", Int(data?["sheets"] as JObject,"total") ?? 0)), "", null);
             case "new_drawing":
-                return ((Bool(data, "created") == false ? "Reused " : "Created ") + (Str(data,"document") ?? "drawing"), "Unsaved drawing", null);
+                return (L.T(Bool(data, "created") == false ? "toast.reused" : "toast.created", ("name", Str(data,"document") ?? L.T("toast.drawing.fallback"))), L.T("toast.drawing.unsaved"), null);
             case "add_sheet":
-                return ((Bool(data, "created") == false ? "Reused sheet " : "Added sheet ") + (Str(data,"name") ?? ""), Str(data,"code") ?? "", null);
+                return (L.T(Bool(data, "created") == false ? "toast.sheet.reused" : "toast.sheet.added", ("name", Str(data,"name") ?? "")), Str(data,"code") ?? "", null);
             case "set_title_block":
-                return ("Updated " + (Str(data,"title_block") ?? "title block"), Str(data,"sheet") ?? "", null);
+                return (L.T("toast.updated", ("name", Str(data,"title_block") ?? L.T("toast.titleBlock.fallback"))), Str(data,"sheet") ?? "", null);
             case "add_drawing_view": case "add_section_view": case "edit_drawing_view":
-                return ((command == "edit_drawing_view" ? "Updated view " : Bool(data, "created") == false ? "Reused view " : "Added view ") + (Str(data,"name") ?? ""), "Scale " + Num(Dbl(data,"scale"),"0.###"), null);
+                return (L.T(command == "edit_drawing_view" ? "toast.view.updated" : Bool(data, "created") == false ? "toast.view.reused" : "toast.view.added", ("name", Str(data,"name") ?? "")), L.T("toast.view.scale", ("scale", Num(Dbl(data,"scale"),"0.###"))), null);
             case "add_drawing_dimension": case "add_balloon":
-                return ((Int(data,"created_count") ?? 0) + " created · " + (Int(data,"count") ?? 0) + (command == "add_balloon" ? " balloons" : " dimensions"), "", null);
+                return (L.T(command == "add_balloon" ? "toast.balloons" : "toast.dimensions", ("created", Int(data,"created_count") ?? 0), ("count", Int(data,"count") ?? 0)), "", null);
             case "export_drawing":
-                return ((Int(data,"completed_count") ?? 0) + " files exported", Str(data,"format") ?? "", null);
+                return (L.T("toast.filesExported", ("count", Int(data,"completed_count") ?? 0)), Str(data,"format") ?? "", null);
             case "add_drawing_note": case "add_drawing_table":
-                return ((Bool(data, "created") == false ? "Reused " : "Added ") + (command == "add_drawing_note" ? "note " : "table ") + (Str(data,"name") ?? ""), command == "add_drawing_note" ? Str(data,"kind") ?? "" : Str(data,"title") ?? "", null);
+                return (L.T((command == "add_drawing_note" ? "toast.note." : "toast.table.") + (Bool(data, "created") == false ? "reused" : "added"), ("name", Str(data,"name") ?? "")), command == "add_drawing_note" ? Str(data,"kind") ?? "" : Str(data,"title") ?? "", null);
             case "send_code":
-                return (Preview(data?["result"]) ?? Preview(data?["stdout"]) ?? "Script finished", "C# script ran in Inventor", null);
+                return (Preview(data?["result"]) ?? Preview(data?["stdout"]) ?? L.T("toast.script.finished"), L.T("toast.script.detail"), null);
             case "run_baked_tool":
-                return (Preview(data?["result"]) ?? Preview(data?["stdout"]) ?? "Baked tool finished", "Baked tool ran in Inventor", null);
+                return (Preview(data?["result"]) ?? Preview(data?["stdout"]) ?? L.T("toast.baked.finished"), L.T("toast.baked.detail"), null);
             case "batch_execute":
             {
                 var n = Int(data, "executed") ?? 0;
-                return ($"{n} command{Plural(n)} ran", "", null);
+                return (L.Count("toast.batch", n), "", null);
             }
             case "check_interference":
             {
                 var pairs = Int(data, "count") ?? 0;
                 return pairs == 0
-                    ? ("No interference", "", null)
-                    : ($"{pairs} interfering pair{Plural(pairs)}", "Total " + Num(Dbl(data, "total_volume_mm3"), "0.##") + " mm³", null);
+                    ? (L.T("toast.interference.none"), "", null)
+                    : (L.Count("toast.interference", pairs), L.T("toast.interference.total", ("volume", Num(Dbl(data, "total_volume_mm3"), "0.##"))), null);
             }
             case "get_mass_properties":
             {
                 var g = Dbl(data, "mass_g");
                 var mass = g >= 1000 ? Num(g / 1000, "0.###") + " kg" : Num(g, "0.###") + " g";
-                return ("Mass " + mass, "Volume " + Num(Dbl(data, "volume_mm3"), "0.##") + " mm³", null);
+                return (L.T("toast.mass", ("mass", mass)), L.T("toast.mass.volume", ("volume", Num(Dbl(data, "volume_mm3"), "0.##"))), null);
             }
         }
 
         var file = Str(data, "output_path") ?? Str(data, "path");
-        if (file != null) return ("Saved " + FileName(file), "", null);
+        if (file != null) return (L.T("toast.saved", ("name", FileName(file))), "", null);
         var count = Int(data, "count") ?? Int(data, "total");
-        if (count != null) return ($"{count.Value} item{Plural(count.Value)}", "", null);
+        if (count != null) return (L.Count("toast.items", count.Value), "", null);
         var name = Str(data, "name") ?? Str(data, "feature_name");
         if (name != null) return (name, "", null);
         if (data != null)
         {
             foreach (var property in data.Properties())
                 if (property.Value is JArray items)
-                    return ($"{items.Count} {property.Name.Replace('_', ' ')}", "", null);
+                    return ($"{items.Count} {Noun(property.Name)}", "", null);
             foreach (var key in new[] { "count", "total", "affected_count", "created_count", "updated_count", "deleted_count" })
-                if (Int(data, key) is { } fieldCount) return ($"{fieldCount} {key.Replace('_', ' ')}", "", null);
+                if (Int(data, key) is { } fieldCount) return ($"{fieldCount} {Noun(key)}", "", null);
         }
         return (Str(data, "message") ?? ToolNameFormatter.Format(command), "", null);
     }
@@ -213,17 +214,17 @@ public static class ToastContentBuilder
                 var shot = captures[i] as JObject;
                 latest = ToastThumbnail.PathIfImage(Str(shot, "path") ?? Str(shot, "output_path"));
             }
-            return ($"Captured {captures.Count} image{Plural(captures.Count)}",
-                latest != null ? "Click to open History" : "", latest);
+            return (L.Count("toast.captured", captures.Count),
+                latest != null ? L.T("toast.captured.open") : "", latest);
         }
         var w = Int(data, "width");
         var h = Int(data, "height");
         var size = w != null && h != null ? $" · {w.Value}×{h.Value}" : "";
-        if (data?["base64"] != null) return ("Captured image" + size, "Returned inline", null);
+        if (data?["base64"] != null) return (L.T("toast.captured.inline") + size, L.T("toast.captured.inline.detail"), null);
 
         var path = Str(data, "path") ?? Str(data, "output_path");
         var thumb = ToastThumbnail.PathIfImage(path);
-        return ("Saved " + FileName(path) + size, thumb != null ? "Click to open History" : "", thumb);
+        return (L.T("toast.saved", ("name", FileName(path))) + size, thumb != null ? L.T("toast.captured.open") : "", thumb);
     }
 
     /// <summary>One short line from a result token, without serializing large arrays/objects.</summary>
@@ -238,11 +239,11 @@ public static class ToastContentBuilder
             case JValue { Type: JTokenType.String } s:
                 return FirstLine(Head((string?)s));
             case JValue v:
-                return Convert.ToString(v.Value, Inv);
+                return Convert.ToString(v.Value, L.NumberCulture);
             case JArray a:
-                return $"Result: {a.Count} item{Plural(a.Count)}";
+                return L.Count("toast.result.items", a.Count);
             case JObject o:
-                return $"Result: {o.Count} field{Plural(o.Count)}";
+                return L.Count("toast.result.fields", o.Count);
             default:
                 return FirstLine(Head(t.ToString(Formatting.None)));
         }
@@ -261,20 +262,22 @@ public static class ToastContentBuilder
     }
     private static double Dbl(JObject? o, string key)
         => o?[key] is JValue { Type: JTokenType.Float or JTokenType.Integer } v ? (double)v : 0;
-    private static string Num(double d, string format) => d.ToString(format, Inv);
-    private static string Plural(int n) => n == 1 ? "" : "s";
+    private static string Num(double d, string format) => d.ToString(format, L.NumberCulture);
+
+    /// <summary>A result field named on the card: its catalog name, or the JSON key in words.</summary>
+    private static string Noun(string key) => L.TOr("toast.noun." + key, key.Replace('_', ' '));
 
     private static string FileName(string? path)
     {
-        if (path == null) return "file";
+        if (path == null) return L.T("toast.generic.fileFallback");
         try
         {
             var name = Path.GetFileName(path);
-            return string.IsNullOrEmpty(name) ? "file" : name;
+            return string.IsNullOrEmpty(name) ? L.T("toast.generic.fileFallback") : name;
         }
         catch
         {
-            return "file";
+            return L.T("toast.generic.fileFallback");
         }
     }
 

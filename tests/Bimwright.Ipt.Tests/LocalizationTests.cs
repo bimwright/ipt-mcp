@@ -181,6 +181,75 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("not json", File.ReadAllText(Config));
     }
 
+    private static ToastModel Toast(string command, JObject data, bool ok = true, bool readOnly = true) =>
+        ToastContentBuilder.Build(new ToastEvent(command, ok, data, ok ? null : "API_ERROR", ok ? null : "Sketch1 was not found.", 5, readOnly));
+
+    [Fact]
+    public void Toast_copy_is_Spanish_but_tool_names_codes_and_agent_text_stay()
+    {
+        L.SetPreference("es");
+        Assert.Equal("3 cuerpos", Toast("list_bodies", new JObject { ["bodies"] = new JArray(1, 2, 3) }).Summary);
+        Assert.Equal("Se abrió Brida.ipt", Toast("open_document", new JObject { ["title"] = "Brida.ipt" }).Summary);
+        var failed = Toast("extrude", new JObject(), ok: false, readOnly: false);
+        Assert.Equal("MCP · Fallo", failed.Category);
+        Assert.Equal("Extrude", failed.Title);
+        Assert.Equal("Sketch1 was not found.", failed.Summary);
+        Assert.Equal("API_ERROR", failed.Detail);
+        var task = Toast("report_task_result", new JObject { ["task_id"] = "t1", ["outcome"] = "completed", ["summary"] = "Done by agent" });
+        Assert.Equal("Tarea completada", task.Title);
+        Assert.Equal("completed", task.Outcome);                 // the stored value is not translated
+        Assert.Equal("Done by agent", task.Summary);
+    }
+
+    [Fact]
+    public void Status_text_is_Spanish()
+    {
+        L.SetPreference("es");
+        var text = StatusText.Build(new StatusInfo("inventor-2023-1", 2023, "tcp", null, 50123, true, false,
+            new ToastSettings(true, "env " + ToastConfigStore.EnableEnv), true, @"C:\x\iptmcp.config.json"));
+        Assert.Contains("Destino: inventor-2023-1 (Inventor 2023)", text);
+        Assert.Contains("Bloqueo de solo lectura: NO", text);
+        Assert.Contains("variable de entorno BIMWRIGHT_INVENTOR_ENABLE_TOAST", text);
+        Assert.Contains(@"%LOCALAPPDATA%\Bimwright\ipt-mcp-calls.jsonl", text);
+    }
+
+    [Fact]
+    public void Dates_and_numbers_follow_the_language()
+    {
+        var now = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Local);
+        string Utc(DateTime local) => local.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+        var old = new DateTime(2026, 3, 9, 8, 5, 0, DateTimeKind.Local);
+        var historical = new McpCallEntry { IsHistorical = true, Timestamp = old };
+
+        Assert.Equal("2026-03-09 08:05", ReportPresentationText.Time(Utc(old), now));
+        Assert.Equal("03-09 08:05", historical.TimeLabel);
+        Assert.Equal("1.5 KB", ActivityRunSummary.FormatBytes(1536));
+
+        L.SetPreference("es");
+        Assert.Equal("09/03/2026 08:05", ReportPresentationText.Time(Utc(old), now));
+        Assert.Equal("Ayer 08:05", ReportPresentationText.Time(Utc(now.Date.AddDays(-1).AddHours(8).AddMinutes(5)), now));
+        Assert.Equal("09/03 08:05", historical.TimeLabel);
+        Assert.Equal((1.5).ToString("0.0", L.Culture) + " KB", ActivityRunSummary.FormatBytes(1536));
+        Assert.Equal("es", L.Culture.TwoLetterISOLanguageName);
+    }
+
+    [Fact]
+    public void Ribbon_captions_come_from_the_catalog_in_the_start_language()
+    {
+        var ribbon = File.ReadAllText(Path.Combine(RepoRoot(), "src", "shared", "Plugin", "BimwrightRibbon.cs"));
+        Assert.Contains("private readonly string _language = L.Language;", ribbon);
+        Assert.DoesNotContain("L.T(", ribbon);                   // a live read would mix two languages in one panel
+        foreach (var button in new[] { "toasts", "brand", "status", "reports", "history" })
+        {
+            Assert.Contains($"Text(\"ribbon.{button}.description\")", ribbon);
+            Assert.Contains($"Text(\"ribbon.{button}.tooltip\")", ribbon);
+        }
+        var addIn = File.ReadAllText(Path.Combine(RepoRoot(), "src", "shared", "Plugin", "InventorAddInServerBase.cs"));
+        var load = addIn.IndexOf("L.SetPreference(ToastConfigStore.LoadLanguage(_configPath))", StringComparison.Ordinal);
+        Assert.True(load > 0 && load < addIn.IndexOf("_toasts = new ToastNotifier(", StringComparison.Ordinal)
+            && load < addIn.IndexOf("StartToastUi();", StringComparison.Ordinal));
+    }
+
     private static string RepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
