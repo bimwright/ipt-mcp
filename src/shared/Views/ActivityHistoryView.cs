@@ -172,6 +172,8 @@ namespace Bimwright.Ipt.Shared.Views
             var centerCell = new Style(typeof(TextBlock));
             centerCell.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
 
+            // At the default window width the list is about 390 DIP wide: the minimum widths must add up to less than
+            // that, or the last column (Status) is cut off.
             _grid.Columns.Add(new DataGridTextColumn
             {
                 Header = "#",
@@ -181,7 +183,7 @@ namespace Bimwright.Ipt.Shared.Views
                 },
                 CanUserSort = false,
                 Width = new DataGridLength(0.5, DataGridLengthUnitType.Star),
-                MinWidth = 40,
+                MinWidth = 32,
                 ElementStyle = centerCell
             });
             _colTime = new DataGridTextColumn
@@ -189,7 +191,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding("TimeLabel"),
                 SortMemberPath = nameof(McpCallEntry.Timestamp),
                 Width = new DataGridLength(1.3, DataGridLengthUnitType.Star),
-                MinWidth = 96,
+                MinWidth = 80,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colTime);
@@ -197,7 +199,7 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 SortMemberPath = nameof(McpCallEntry.ToolName),
                 Width = new DataGridLength(2.4, DataGridLengthUnitType.Star),
-                MinWidth = 120,
+                MinWidth = 104,
                 CellTemplate = CreateToolCellTemplate()
             };
             _grid.Columns.Add(_colTool);
@@ -205,7 +207,7 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 Binding = new Binding(".") { Converter = new ActivityKindConverter(_vm) },
                 Width = new DataGridLength(0.8, DataGridLengthUnitType.Star),
-                MinWidth = 64,
+                MinWidth = 60,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colKind);
@@ -214,7 +216,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding(".") { Converter = new DurationSecondsConverter() },
                 SortMemberPath = nameof(McpCallEntry.DurationMs),
                 Width = new DataGridLength(0.7, DataGridLengthUnitType.Star),
-                MinWidth = 48,
+                MinWidth = 42,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colSeconds);
@@ -238,7 +240,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding(".") { Converter = new BoolToStatusConverter() },
                 SortMemberPath = nameof(McpCallEntry.Success),
                 Width = new DataGridLength(0.7, DataGridLengthUnitType.Star),
-                MinWidth = 56,
+                MinWidth = 52,
                 ElementStyle = statusCell
             };
             _grid.Columns.Add(_colStatus);

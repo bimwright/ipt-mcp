@@ -268,6 +268,29 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests
             finally { window.CloseForShutdown(); }
         });
 
+        [Theory]
+        [MemberData(nameof(All))]
+        public void Every_column_of_the_History_list_is_visible_at_the_default_size(string code) => Sta.Run(() =>
+        {
+            L.SetPreference(code);
+            var log = new McpSessionLog(null);
+            log.Add(new McpCallEntry { ToolName = "extrude", Success = true, ParamsJson = "{}", ResultJson = "{}", Timestamp = DateTime.Now });
+            var window = new HistoryWindow(new HistoryRuntime(log, new CommandDispatcher(new Dictionary<string, IInventorCommand>(), 100000),
+                (_, _) => Task.FromResult<Bimwright.Ipt.Shared.Contracts.InventorCommandResult>(null!)));
+            try
+            {
+                window.Show();
+                Sta.Pump(100);
+                var grid = Visuals<DataGrid>(window).First();
+                var viewer = Visuals<ScrollViewer>(grid).First();
+                Assert.True(viewer.ExtentWidth <= viewer.ViewportWidth + .5, $"the list needs {viewer.ExtentWidth:0} DIP and has {viewer.ViewportWidth:0}");
+                foreach (var header in Visuals<System.Windows.Controls.Primitives.DataGridColumnHeader>(grid).Where(h => h.Content is string))
+                    foreach (var text in Visuals<TextBlock>(header))
+                        AssertFits(text);
+            }
+            finally { window.CloseForShutdown(); }
+        });
+
         /// <summary>The 300 DIP card: every line that comes from the catalog fits, resting, open and paused.</summary>
         [Theory]
         [MemberData(nameof(All))]
