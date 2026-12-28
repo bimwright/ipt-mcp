@@ -193,6 +193,57 @@ public sealed class HealthToolsTests : IDisposable
         Assert.NotNull(health["mcp"]?["server_build_id"]);
     }
 
+    [Fact]
+    public async Task Disabled_update_check_skips_http_even_when_check_updates_is_true()
+    {
+        var tools = new QueryTools(new PluginClient(new InventorMcpConfig
+        {
+            LocalAppDataRoot = _root, DescriptorDirectory = _root, TimeoutMs = 1000, DisableUpdateCheck = true,
+        }), new ReleaseUpdateCheck(_httpClient));
+
+        var result = JObject.Parse(await tools.Health(check_updates: true));
+        Assert.Equal(0, _http.Calls);
+        Assert.Equal("not_checked", (string?)result["update"]?["status"]);
+        Assert.Equal("disabled_by_config", (string?)result["update"]?["reason"]);
+        Assert.Null(result["update"]?["update_available"]?.Value<bool?>());
+        Assert.Equal("disabled_by_config", (string?)result["update"]?["components"]?["server"]?["comparison_reason"]);
+        Assert.Equal("disabled_by_config", (string?)result["update"]?["components"]?["plugin"]?["comparison_reason"]);
+        Assert.Equal("disabled", (string?)result["update_guidance"]?["mode"]);
+        Assert.False(result["update_guidance"]!.Value<bool>("requires_user_authorization"));
+    }
+
+    [Fact]
+    public void DisableUpdateCheck_follows_shared_config_then_json_then_env_then_cli_precedence()
+    {
+        var prevEnv = Environment.GetEnvironmentVariable("BIMWRIGHT_DISABLE_UPDATE_CHECK");
+        var sharedDir = Path.Combine(_root, "Bimwright", "ipt-mcp");
+        Directory.CreateDirectory(sharedDir);
+        var sharedConfig = Path.Combine(sharedDir, "iptmcp.config.json");
+        var explicitConfig = Path.Combine(_root, "explicit.json");
+        File.WriteAllText(explicitConfig, """{"disableUpdateCheck": false}""");
+        try
+        {
+            Environment.SetEnvironmentVariable("BIMWRIGHT_DISABLE_UPDATE_CHECK", null);
+            Assert.False(InventorMcpConfig.Load(new[] { "--local-app-data", _root }).DisableUpdateCheck);
+
+            File.WriteAllText(sharedConfig, """{"disableUpdateCheck": true}""");
+            Assert.True(InventorMcpConfig.Load(new[] { "--local-app-data", _root }).DisableUpdateCheck);
+            Assert.False(InventorMcpConfig.Load(new[] { "--local-app-data", _root, "--config", explicitConfig }).DisableUpdateCheck);
+
+            Environment.SetEnvironmentVariable("BIMWRIGHT_DISABLE_UPDATE_CHECK", "1");
+            Assert.True(InventorMcpConfig.Load(new[] { "--local-app-data", _root, "--config", explicitConfig }).DisableUpdateCheck);
+            Assert.False(InventorMcpConfig.Load(new[] { "--local-app-data", _root, "--config", explicitConfig, "--enable-update-check" }).DisableUpdateCheck);
+
+            Environment.SetEnvironmentVariable("BIMWRIGHT_DISABLE_UPDATE_CHECK", "0");
+            Assert.False(InventorMcpConfig.Load(new[] { "--local-app-data", _root }).DisableUpdateCheck);
+            Assert.True(InventorMcpConfig.Load(new[] { "--local-app-data", _root, "--disable-update-check" }).DisableUpdateCheck);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BIMWRIGHT_DISABLE_UPDATE_CHECK", prevEnv);
+        }
+    }
+
     private static JObject Identity(string version) => new()
     {
         ["assembly_informational_version"] = version, ["module_version_id"] = Guid.NewGuid().ToString("D"),
