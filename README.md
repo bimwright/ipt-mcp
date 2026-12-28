@@ -181,6 +181,7 @@ Complete 155-tool catalog: [docs/tools.md](docs/tools.md). Benchmarks: [docs/ben
 | [docs/tools.md](docs/tools.md) | Full catalog of all 155 MCP tools, document targeting, selectors, dialogs |
 | [docs/configuration.md](docs/configuration.md) | CLI flags, environment variables, response budgets, spill files, call logging |
 | [docs/safety.md](docs/safety.md) | Target pinning, verified 41-tool read-only allowlist, permissions, C#/iLogic policy, health |
+| [PRIVACY.md](PRIVACY.md) | Zero-telemetry architecture, GitHub update-check opt-out, local data inventory, AI client boundary |
 | [docs/host-ui.md](docs/host-ui.md) | Smart WPF activity toasts, task reports, ribbon toggles, command history |
 | [docs/workflows.md](docs/workflows.md) | Parametric parts, Excel tables, iParts, assemblies, drawings, sheet fabrication, smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker self-evolution lifecycle, dispatch policy, and code modules |

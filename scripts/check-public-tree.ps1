@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 $publicDocs = @(
     'AGENTS.md', 'ARCHITECTURE.md', 'CHANGELOG.md', 'CLAUDE.md',
-    'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'SECURITY.md',
+    'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'PRIVACY.md', 'SECURITY.md',
     'README.md', 'README.vi.md', 'README.ja.md', 'README.zh-CN.md',
     'docs/releasing.md', 'docs/toolbaker.md', 'docs/readme-contract.json',
     'docs/install.md', 'docs/mcp-client-wiring.md', 'docs/tools.md',
