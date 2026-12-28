@@ -309,7 +309,7 @@ namespace Bimwright.Ipt.Shared.Localization
                 ["ribbon.history.description"] = "Historial de comandos MCP",
                 ["ribbon.history.tooltip"] = "Todos los comandos MCP ejecutados en esta sesión de Inventor: herramienta, parámetros, resultado, estado y duración.",
                 ["settings.language"] = "Idioma / Language",
-                ["settings.language.auto"] = "Automático (Windows)",
+                ["settings.language.auto"] = "Automático (Inventor)",
                 ["settings.language.restart"] = "Los botones de la cinta de Inventor cambian de idioma la próxima vez que inicies Inventor.",
                 ["settings.position"] = "Posición del aviso",
                 ["settings.position.left"] = "Izquierda",

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- Add Spanish to the add-in UI: ribbon, Status dialog, toasts, update card, Reports and History. Choose **Language** in **Status** (`language` in `iptmcp.config.json`: `auto`, `en` or `es`). `auto`, the default, follows the Windows display language, so the UI is in Spanish on a Spanish Windows. Ribbon buttons change the next time Inventor starts. Everything the agent receives stays in English.
+- Add Spanish to the add-in UI: ribbon, Status dialog, toasts, update card, Reports and History. Choose **Language** in **Status** (`uiLanguage` in `iptmcp.config.json`: `auto`, `en` or `es`). `auto`, the default, follows Inventor's own language, so the UI is in Spanish in a Spanish Inventor. Ribbon buttons change the next time Inventor starts. Everything the agent receives stays in English.
 - Add `inventor_audit_model` (`assembly_query`, read-only) to inspect an open or loaded assembly or part in one call without opening, updating or saving documents: missing or outside-`root_dir` references, sick assembly constraints across root and loaded subassemblies, unconstrained top-level occurrences (DOF), sick features per unique part, unsaved or `requires_update` documents, opt-in 2D sketch constraint checks, and optional `include_mass`. Returns `errors`, `incomplete`, `warnings`, or `clean` (never `clean` when unreadable or unfinished before deadline). Catalog counts move from 154 / 148 / 40 to **155 / 149 / 41**.
 - Show **ipt-mcp is ready** as a toast in the first Inventor session of each day, on the computer's own clock. It names the Inventor year and closes after 20 seconds. It does not appear when toasts are off or paused.
 

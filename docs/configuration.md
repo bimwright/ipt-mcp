@@ -51,7 +51,7 @@ Configuration precedence is: **CLI flags** override **environment variables**, w
 
 ## Add-in UI Language
 
-`language` in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json`: `auto` (default, follows the Windows display language), `en` or `es`. The ribbon **Status** dialog writes it. It changes on-screen text only, never what the agent receives. See [docs/host-ui.md](host-ui.md#language).
+`uiLanguage` in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json`: `auto` (default, follows Inventor's own language), `en` or `es`. The ribbon **Status** dialog writes it. It changes on-screen text only, never what the agent receives. See [docs/host-ui.md](host-ui.md#language).
 
 ## Response Guard and Spill Files
 

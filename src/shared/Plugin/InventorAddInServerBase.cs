@@ -111,6 +111,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
+        try { L.SetHostLanguage(_app.LanguageCode); } catch { }   // "auto" follows Inventor; unknown means English
         L.SetPreference(ToastConfigStore.LoadLanguage(_configPath));   // before any UI text is built
         _toastSettings = ToastConfigStore.Load(_configPath, Environment.GetEnvironmentVariable);
         _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);

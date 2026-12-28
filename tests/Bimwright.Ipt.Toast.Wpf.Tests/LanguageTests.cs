@@ -67,7 +67,7 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests
             var panel = (Forms.FlowLayoutPanel)form.Controls[0];
             Assert.Equal("Language", panel.Controls[0].Text);
             var language = Assert.IsType<Forms.ComboBox>(panel.Controls[1]);
-            Assert.Equal(new object[] { "Automatic (Windows)", "English", "Español" }, language.Items.Cast<object>());
+            Assert.Equal(new object[] { "Automatic (Inventor)", "English", "Español" }, language.Items.Cast<object>());
             Assert.Equal(1, language.SelectedIndex);
 
             var horizontal = panel.Controls.OfType<Forms.ComboBox>().ElementAt(1);
@@ -76,7 +76,7 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests
 
             language.SelectedIndex = 2;
             Assert.Equal("Idioma / Language", panel.Controls[0].Text);
-            Assert.Equal("Automático (Windows)", language.Items[0]);
+            Assert.Equal("Automático (Inventor)", language.Items[0]);
             Assert.Equal(2, language.SelectedIndex);
             Assert.Equal("es", ToastConfigStore.LoadLanguage(Config));
             Assert.Equal("es", L.Language);

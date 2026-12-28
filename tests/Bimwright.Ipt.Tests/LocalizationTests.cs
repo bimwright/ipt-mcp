@@ -37,6 +37,7 @@ public sealed class LocalizationTests : IDisposable
 
     public void Dispose()
     {
+        L.SetHostLanguage(null);
         L.RegionalFormat = L.WindowsRegionalFormat;
         L.SetPreference(L.English);
         try { Directory.Delete(_dir, true); } catch { }
@@ -88,19 +89,27 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal(expected, L.NormalizePreference(value));
 
     [Theory]
+    [InlineData("es-ES", "es")]
     [InlineData("es", "es")]
-    [InlineData("en", "en")]
-    [InlineData("de", "en")]
+    [InlineData("en-US", "en")]
+    [InlineData("de-DE", "en")]
+    [InlineData("", "en")]
     [InlineData(null, "en")]
-    public void Auto_follows_Windows_when_there_is_a_catalog_for_it(string? windows, string expected) =>
-        Assert.Equal(expected, L.ResolveAuto(windows));
+    public void Auto_follows_Inventor_when_there_is_a_catalog_for_it(string? inventor, string expected)
+    {
+        L.SetHostLanguage(inventor);
+        L.SetPreference("auto");
+        Assert.Equal(expected, L.Language);
+        Assert.Equal("auto", L.Preference);
+    }
 
     [Fact]
-    public void An_explicit_choice_wins_over_Windows()
+    public void An_explicit_choice_wins_over_Inventor()
     {
+        L.SetHostLanguage("es-ES");
         Assert.Equal("en", L.Resolve("en"));
+        L.SetHostLanguage("en-US");
         Assert.Equal("es", L.Resolve("es"));
-        Assert.Contains(L.Resolve("auto"), new[] { "en", "es" });
     }
 
     [Fact]
@@ -164,7 +173,7 @@ public sealed class LocalizationTests : IDisposable
     public void Language_round_trips_in_the_config_and_keeps_other_keys()
     {
         Assert.Equal("auto", ToastConfigStore.LoadLanguage(Config));
-        File.WriteAllText(Config, "{ \"enableToast\": false, \"custom\": { \"a\": 1 }, \"language\": \"klingon\" }");
+        File.WriteAllText(Config, "{ \"enableToast\": false, \"custom\": { \"a\": 1 }, \"uiLanguage\": \"klingon\" }");
         Assert.Equal("auto", ToastConfigStore.LoadLanguage(Config));
         foreach (var choice in new[] { "es", "en", "auto" })
         {
@@ -174,8 +183,8 @@ public sealed class LocalizationTests : IDisposable
         var json = JObject.Parse(File.ReadAllText(Config));
         Assert.False((bool)json["enableToast"]!);
         Assert.Equal(1, (int)json["custom"]!["a"]!);
-        Assert.Equal("auto", (string?)json["language"]);
-        File.WriteAllText(Config, "{ \"language\": 5 }");
+        Assert.Equal("auto", (string?)json["uiLanguage"]);
+        File.WriteAllText(Config, "{ \"uiLanguage\": 5 }");
         Assert.Equal("auto", ToastConfigStore.LoadLanguage(Config));
         File.WriteAllText(Config, "not json");
         Assert.False(ToastConfigStore.SaveLanguage(Config, "es"));

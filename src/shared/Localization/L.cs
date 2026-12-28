@@ -319,7 +319,7 @@ namespace Bimwright.Ipt.Shared.Localization
             ["ribbon.history.tooltip"] = "Every MCP command run in this Inventor session — tool, parameters, result, status, duration.",
             // Status dialog.
             ["settings.language"] = "Language",
-            ["settings.language.auto"] = "Automatic (Windows)",
+            ["settings.language.auto"] = "Automatic (Inventor)",
             ["settings.language.restart"] = "The Inventor ribbon buttons change language the next time you start Inventor.",
             ["settings.position"] = "Toast position",
             ["settings.position.left"] = "Left",
@@ -505,7 +505,7 @@ namespace Bimwright.Ipt.Shared.Localization
             new Catalog("es", "Español", "es-419", EsTexts.Table),
         };
 
-        /// <summary>Values of the "language" config key: "auto" or the code of a catalog.</summary>
+        /// <summary>Values of the "uiLanguage" config key: "auto" or the code of a catalog.</summary>
         public const string Auto = "auto";
         public const string English = "en";
 
@@ -534,6 +534,7 @@ namespace Bimwright.Ipt.Shared.Localization
 
         private static readonly object Gate = new object();
         private static volatile LanguageState _state;
+        private static volatile string _hostLanguage;
 
         private static LanguageState State
         {
@@ -570,14 +571,21 @@ namespace Bimwright.Ipt.Shared.Localization
         /// <summary>"auto" or a known language code (case-insensitive); anything else reads as "auto".</summary>
         public static string NormalizePreference(string value) => Find((value ?? string.Empty).Trim())?.Code ?? Auto;
 
-        /// <summary>The language a preference means now: "auto" follows Windows when there is a catalog for it.</summary>
+        /// <summary>
+        /// Inventor's own UI language as an IETF code ("es-ES"), which "auto" follows. Call it before
+        /// <see cref="SetPreference"/>; until then "auto" means English.
+        /// </summary>
+        public static void SetHostLanguage(string languageCode) => _hostLanguage = languageCode;
+
+        /// <summary>The language a preference means now: "auto" follows Inventor when there is a catalog for it.</summary>
         public static string Resolve(string preference)
         {
             var normalized = NormalizePreference(preference);
-            return normalized != Auto ? normalized : ResolveAuto(WindowsLanguage());
+            return normalized != Auto ? normalized : ResolveAuto(_hostLanguage);
         }
 
-        internal static string ResolveAuto(string windowsLanguage) => Find(windowsLanguage)?.Code ?? English;
+        internal static string ResolveAuto(string hostLanguage) =>
+            Find((hostLanguage ?? string.Empty).Split('-')[0].Trim())?.Code ?? English;
 
         /// <summary>Applies a preference now, in this process. Saving it is the caller's job.</summary>
         public static void SetPreference(string preference)
@@ -600,21 +608,6 @@ namespace Bimwright.Ipt.Shared.Localization
                 catch { /* one closing window must not keep the others in the old language */ }
             }
         }
-
-        /// <summary>
-        /// Two-letter language of the Windows display language. Asked from Windows, because Inventor sets the UI
-        /// culture of its own threads to Inventor's language.
-        /// </summary>
-        private static string WindowsLanguage()
-        {
-            try { return new CultureInfo(GetUserDefaultUILanguage()).TwoLetterISOLanguageName; }
-            catch { }
-            try { return CultureInfo.InstalledUICulture.TwoLetterISOLanguageName; }
-            catch { return English; }
-        }
-
-        [DllImport("kernel32.dll")]
-        private static extern ushort GetUserDefaultUILanguage();
 
         [DllImport("kernel32.dll")]
         private static extern int GetUserDefaultLCID();
