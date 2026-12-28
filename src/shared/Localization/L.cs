@@ -454,7 +454,6 @@ namespace Bimwright.Ipt.Shared.Localization
             ["toast.noun.updated_count"] = "updated count",
             ["toast.noun.deleted_count"] = "deleted count",
             // Command History details.
-            ["history.format.dateTime"] = "MM-dd HH:mm",
             ["history.batch.unknownCommand"] = "(unknown)",
             ["history.input.baked"] = "Baked",
             ["history.output.fileFormat"] = "file",
@@ -472,8 +471,6 @@ namespace Bimwright.Ipt.Shared.Localization
             ["history.code.default"] = "default",
             ["history.code.defaultValue"] = "default: {value}",
             ["history.code.optional"] = "optional · not passed",
-            // Reports: date and time of a report older than yesterday (.NET format strings).
-            ["reports.format.date"] = "yyyy-MM-dd",
             // Update notice.
             ["update.title"] = "{product} update available",
             ["update.message"] = "A new version of {product} is available ({version}). Copy the prompt below and paste it to your AI agent to update.",
@@ -622,6 +619,10 @@ namespace Bimwright.Ipt.Shared.Localization
         [DllImport("kernel32.dll")]
         private static extern int GetUserDefaultLCID();
 
+        /// <summary>The Windows regional format. Tests replace it.</summary>
+        internal static Func<CultureInfo> RegionalFormat = WindowsRegionalFormat;
+        internal static CultureInfo WindowsRegionalFormat() => new CultureInfo(GetUserDefaultLCID(), true);
+
         /// <summary>
         /// English keeps en-US. Another language uses the Windows regional format when that is in the same language
         /// (es-CO, es-MX...), else the culture of its catalog.
@@ -633,7 +634,7 @@ namespace Bimwright.Ipt.Shared.Localization
             {
                 try
                 {
-                    var regional = new CultureInfo(GetUserDefaultLCID(), true);
+                    var regional = RegionalFormat();
                     if (!regional.IsNeutralCulture && regional.TwoLetterISOLanguageName == catalog.Code)
                         return CultureInfo.ReadOnly(regional);
                 }
@@ -645,6 +646,24 @@ namespace Bimwright.Ipt.Shared.Localization
 
         private static CultureInfo NumbersOf(string language, CultureInfo culture) =>
             language == English ? CultureInfo.InvariantCulture : culture;
+
+        /// <summary>Short date: ISO in English, else in the order of <see cref="Culture"/>, like the Reports day headings.</summary>
+        internal static string Date(DateTime value)
+        {
+            var state = State;
+            return state.Language == English
+                ? value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : value.ToString("d", state.Culture);
+        }
+
+        /// <summary>Day and month without the year, in the same order as <see cref="Date"/>.</summary>
+        internal static string MonthDay(DateTime value)
+        {
+            var state = State;
+            if (state.Language == English) return value.ToString("MM-dd", CultureInfo.InvariantCulture);
+            var order = state.Culture.DateTimeFormat.ShortDatePattern;
+            return value.ToString(order.IndexOf('d') < order.IndexOf('M') ? "dd/MM" : "MM/dd", state.Culture);
+        }
 
         /// <summary>Text for <paramref name="key"/> in the current language.</summary>
         public static string T(string key, params (string Name, object Value)[] args)

@@ -151,9 +151,10 @@ namespace Bimwright.Ipt.Shared.Presentation.History
 
         internal static string FormatTimeRange(DateTime oldest, DateTime newest, bool isHistorical)
         {
-            var format = isHistorical || oldest.Date != newest.Date ? L.T("history.format.dateTime") : "HH:mm";
-            var start = oldest.ToString(format, CultureInfo.InvariantCulture);
-            var end = newest.ToString(format, CultureInfo.InvariantCulture);
+            var withDate = isHistorical || oldest.Date != newest.Date;
+            string Label(DateTime value) => (withDate ? L.MonthDay(value) + " " : "") + value.ToString("HH:mm", CultureInfo.InvariantCulture);
+            var start = Label(oldest);
+            var end = Label(newest);
             return string.Equals(start, end, StringComparison.Ordinal) ? start : start + " – " + end;
         }
     }

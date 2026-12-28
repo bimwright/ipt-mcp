@@ -72,7 +72,7 @@ namespace Bimwright.Ipt.Shared.Logging
         public string TimeLabel => IsBatchChild
             ? "↳"
             : IsHistorical
-                ? Timestamp.ToString(L.T("history.format.dateTime"), CultureInfo.InvariantCulture)
+                ? L.MonthDay(Timestamp) + Timestamp.ToString(" HH:mm", CultureInfo.InvariantCulture)
                 : Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
     }
 

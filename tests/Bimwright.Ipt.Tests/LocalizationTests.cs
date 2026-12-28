@@ -37,6 +37,7 @@ public sealed class LocalizationTests : IDisposable
 
     public void Dispose()
     {
+        L.RegionalFormat = L.WindowsRegionalFormat;
         L.SetPreference(L.English);
         try { Directory.Delete(_dir, true); } catch { }
     }
@@ -225,12 +226,34 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("03-09 08:05", historical.TimeLabel);
         Assert.Equal("1.5 KB", ActivityRunSummary.FormatBytes(1536));
 
+        L.RegionalFormat = () => CultureInfo.GetCultureInfo("es-MX");
         L.SetPreference("es");
         Assert.Equal("09/03/2026 08:05", ReportPresentationText.Time(Utc(old), now));
         Assert.Equal("Ayer 08:05", ReportPresentationText.Time(Utc(now.Date.AddDays(-1).AddHours(8).AddMinutes(5)), now));
         Assert.Equal("09/03 08:05", historical.TimeLabel);
         Assert.Equal((1.5).ToString("0.0", L.Culture) + " KB", ActivityRunSummary.FormatBytes(1536));
         Assert.Equal("es", L.Culture.TwoLetterISOLanguageName);
+    }
+
+    [Theory]
+    [InlineData("es-PA", "03/09")]   // month first
+    [InlineData("es-PR", "03/09")]
+    [InlineData("es-MX", "09/03")]
+    [InlineData("es-ES", "09/03")]
+    [InlineData("en-US", "09/03")]   // not a Spanish format: the catalog's own culture
+    public void One_date_reads_the_same_everywhere_in_Spanish(string region, string monthDay)
+    {
+        L.RegionalFormat = () => new CultureInfo(region, false);
+        L.SetPreference("es");
+        var now = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Local);
+        var old = new DateTime(2026, 3, 9, 8, 5, 0, DateTimeKind.Local);
+        var row = ReportPresentationText.Time(old.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture), now);
+        var date = row.Substring(0, row.Length - " 08:05".Length);
+        Assert.StartsWith(date + " ", ReportCalendar.Header(old.Date, 2, now));
+        Assert.Equal(old.Date, DateTime.Parse(date, L.Culture));
+
+        Assert.Equal(monthDay + " 08:05", new McpCallEntry { IsHistorical = true, Timestamp = old }.TimeLabel);
+        Assert.StartsWith(monthDay + " 08:05 ", ActivityHistoryGrouping.FormatTimeRange(old, old.AddMinutes(1), true));
     }
 
     [Fact]
