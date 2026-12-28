@@ -181,6 +181,7 @@ Danh mục đầy đủ 155 công cụ: [docs/tools.md](docs/tools.md). Benchmar
 | [docs/tools.md](docs/tools.md) | Danh mục đầy đủ 155 công cụ MCP, nhắm mục tiêu tài liệu, bộ chọn, hộp thoại |
 | [docs/configuration.md](docs/configuration.md) | Cờ CLI, biến môi trường, giới hạn đầu ra, tệp spill, nhật ký gọi lệnh |
 | [docs/safety.md](docs/safety.md) | Ghim phiên, danh sách 41 công cụ chỉ đọc, quyền, chính sách C#/iLogic, health |
+| [PRIVACY.md](PRIVACY.md) | Không telemetry, cách tắt kiểm tra cập nhật GitHub, dữ liệu lưu cục bộ, ranh giới AI client |
 | [docs/host-ui.md](docs/host-ui.md) | Thẻ toast WPF thông minh, báo cáo tác vụ, nút ribbon, lịch sử lệnh |
 | [docs/workflows.md](docs/workflows.md) | Quy trình part, bảng Excel, iPart, assembly, drawing, kim loại tấm, smoke checklist |
 | [docs/toolbaker.md](docs/toolbaker.md) | Vòng đời ToolBaker, chính sách điều phối và code module |

@@ -53,8 +53,9 @@ public sealed class UpdateInfo
 }
 
 /// <summary>
-/// Background check against GitHub's latest release, at most one request per 24 h (counted even when it fails);
-/// every failure is silent. Only stable vX.Y.Z tags count, so a prerelease or draft never prompts.
+/// Background check against GitHub's latest release, at most one request per 24 h (counted even when it fails),
+/// or 4 h when triggered interactively from History; every failure is silent.
+/// Only stable vX.Y.Z tags count, so a prerelease or draft never prompts.
 /// </summary>
 public static class UpdateChecker
 {
@@ -62,13 +63,65 @@ public static class UpdateChecker
     public const string ReleasesLatestUrl = "https://github.com/bimwright/ipt-mcp/releases/latest";
     public const string DisableEnvVar = "BIMWRIGHT_DISABLE_UPDATE_CHECK";
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
-    public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan InteractiveCheckInterval = TimeSpan.FromHours(4);
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
     public static bool IsDisabled(Func<string, string?> env)
     {
-        var v = env(DisableEnvVar);
-        return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+        return TryParseBool(env(DisableEnvVar), out var disabled) && disabled;
+    }
+
+    /// <summary>
+    /// True when update checks are disabled via <see cref="DisableEnvVar"/> or
+    /// <c>disableUpdateCheck</c> in <paramref name="configPath"/> (env overrides JSON;
+    /// corrupt JSON or non-boolean value fails closed to disabled).
+    /// </summary>
+    public static bool IsDisabled(string? configPath, Func<string, string?>? env = null)
+    {
+        var lookup = env ?? Environment.GetEnvironmentVariable;
+        if (TryParseBool(lookup(DisableEnvVar), out var envDisabled))
+            return envDisabled;
+        return ReadDisableUpdateCheckFromConfig(configPath) ?? false;
+    }
+
+    internal static bool? ReadDisableUpdateCheckFromConfig(string? configPath)
+    {
+        if (string.IsNullOrWhiteSpace(configPath) || !File.Exists(configPath))
+            return null;
+        try
+        {
+            var text = File.ReadAllText(configPath);
+            if (string.IsNullOrWhiteSpace(text))
+                return null;
+            var root = JToken.Parse(text) as JObject;
+            if (root == null)
+                return true;
+            var value = root["disableUpdateCheck"];
+            if (value == null || value.Type == JTokenType.Null)
+                return null;
+            if (value.Type == JTokenType.Boolean)
+                return value.Value<bool>();
+            return true;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool TryParseBool(string? value, out bool result)
+    {
+        result = false;
+        switch (value?.Trim().ToLowerInvariant())
+        {
+            case "1": case "true": case "yes": case "on":
+                result = true;
+                return true;
+            case "0": case "false": case "no": case "off":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Stable X.Y.Z (optional leading v); prereleases and build suffixes other than +meta are rejected.</summary>

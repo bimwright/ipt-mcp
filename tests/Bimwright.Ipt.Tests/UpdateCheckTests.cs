@@ -82,11 +82,23 @@ public sealed class UpdateCheckTests : IDisposable
     }
 
     [Fact]
-    public void The_environment_switch_disables_the_check()
+    public void The_environment_switch_and_config_file_disable_the_check()
     {
         Assert.True(UpdateChecker.IsDisabled(n => n == UpdateChecker.DisableEnvVar ? "1" : null));
         Assert.True(UpdateChecker.IsDisabled(n => n == UpdateChecker.DisableEnvVar ? "TRUE" : null));
+        Assert.True(UpdateChecker.IsDisabled(n => n == UpdateChecker.DisableEnvVar ? "yes" : null));
         Assert.False(UpdateChecker.IsDisabled(_ => null));
+
+        Directory.CreateDirectory(_dir);
+        var configPath = Path.Combine(_dir, "iptmcp.config.json");
+        Assert.False(UpdateChecker.IsDisabled(configPath, _ => null));
+
+        File.WriteAllText(configPath, "{\"disableUpdateCheck\": true}");
+        Assert.True(UpdateChecker.IsDisabled(configPath, _ => null));
+        Assert.False(UpdateChecker.IsDisabled(configPath, n => n == UpdateChecker.DisableEnvVar ? "0" : null));
+
+        File.WriteAllText(configPath, "{broken");
+        Assert.True(UpdateChecker.IsDisabled(configPath, _ => null));
     }
 
     // UP-09
@@ -119,14 +131,15 @@ public sealed class UpdateCheckTests : IDisposable
         Task<string?> Fetch(CancellationToken _) { calls++; return Task.FromResult<string?>(Release(latest)); }
         var now = new DateTime(2026, 11, 26, 8, 0, 0, DateTimeKind.Utc);
 
+        Assert.Equal(TimeSpan.FromHours(4), UpdateChecker.InteractiveCheckInterval);
         Assert.Null(await UpdateChecker.CheckAsync("2.5.1", State, Fetch, now));
         Assert.Equal(1, calls);
 
         latest = "v2.5.2";
-        Assert.Null(await UpdateChecker.CheckAsync("2.5.1", State, Fetch, now.AddMinutes(10), UpdateChecker.InteractiveCheckInterval));
+        Assert.Null(await UpdateChecker.CheckAsync("2.5.1", State, Fetch, now.AddHours(3), UpdateChecker.InteractiveCheckInterval));
         Assert.Equal(1, calls);
 
-        var info = await UpdateChecker.CheckAsync("2.5.1", State, Fetch, now.AddMinutes(31), UpdateChecker.InteractiveCheckInterval);
+        var info = await UpdateChecker.CheckAsync("2.5.1", State, Fetch, now.AddHours(4).AddMinutes(1), UpdateChecker.InteractiveCheckInterval);
         Assert.Equal(2, calls);
         Assert.NotNull(info);
         Assert.Equal("v2.5.2", info!.LatestVersion);

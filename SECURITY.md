@@ -62,9 +62,8 @@ authenticated localhost transport — **TCP on `127.0.0.1` for Inventor 2022–2
   `RESPONSE_TOO_LARGE`.
 
 ### Secret masking
-- `SecretMasker` redacts API keys, Bearer tokens, passwords, and auth tokens in log output.
-- `ErrorSanitizer` strips Windows/UNC absolute paths from errors returned to the model; only
-  document/output paths the user explicitly requested are surfaced.
+- `SecretMasker` and `BakeRedactor` redact API keys (`sk-*`, `AKIA*`/`ASIA*`, `gh[pousr]_*`/`github_pat_*`), Bearer tokens, full multiline/JSON-escaped/truncated PEM private key blocks, passwords (quoted, escaped JSON, and unquoted key-value pairs), and auth tokens in log and diagnostic output.
+- `ErrorSanitizer` and `McpFeatureLogging` strip Windows/UNC/Unix absolute paths and Inventor filenames from errors and diagnostic logs (`ipt-mcp.log`); only document/output paths the user explicitly requested are surfaced. See [PRIVACY.md](PRIVACY.md) for local storage and outbound update-check controls.
 
 ### Network binding
 - TCP listener (2022–2024): `127.0.0.1` only, never `0.0.0.0`. Unlike Named Pipes on Inventor

@@ -289,7 +289,7 @@ internal static class McpFeatureLogging
         {
             // All fields are pre-sanitized by FormatToken, FormatTaskId, or WorkflowCatalog allowlists;
             // avoid SecretMasker.LongSecret here because its [A-Za-z0-9+/=]{24,} rule swallows `task=<32-hex>`.
-            var safe = CredentialTokenPattern.Replace(message ?? "", "***").Replace("\r", "\\r").Replace("\n", "\\n");
+            var safe = SanitizeFeatureMessage(message);
             if (safe.Length > 2048)
                 safe = safe.Substring(0, 2048) + " [truncated]";
             var line = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)
@@ -300,6 +300,21 @@ internal static class McpFeatureLogging
         catch
         {
             // Passive feature logging must never break an MCP request or fail in a sandboxed AppContainer.
+        }
+    }
+
+    private static string SanitizeFeatureMessage(string? message)
+    {
+        try
+        {
+            var text = Bimwright.Ipt.Shared.Security.SecretMasker.MaskStructured(message ?? "");
+            text = Bimwright.Ipt.Shared.Security.BakeRedactor.RedactPathsAndInventorFiles(text);
+            text = CredentialTokenPattern.Replace(text, "***");
+            return text.Replace("\r", "\\r").Replace("\n", "\\n");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "[REDACTED: diagnostic message timed out during redaction]";
         }
     }
 

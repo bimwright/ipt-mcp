@@ -179,9 +179,10 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     private int _updateCheckInFlight;
 
     /// <summary>
-    /// rvt-mcp parity: at most one GitHub request a day at startup (BIMWRIGHT_DISABLE_UPDATE_CHECK=1 turns it off),
-    /// plus a shorter 30-minute cooldown when the user opens History. Shows at most one modeless card per Inventor
-    /// session on the History UI thread. Never touches the STA and never blocks the MCP path.
+    /// rvt-mcp parity: at most one GitHub request a day at startup (BIMWRIGHT_DISABLE_UPDATE_CHECK=1 or
+    /// disableUpdateCheck in iptmcp.config.json turns it off), plus a shorter 4-hour cooldown when the user
+    /// opens History. Shows at most one modeless card per Inventor session on the History UI thread.
+    /// Never touches the STA and never blocks the MCP path.
     /// </summary>
     private void StartUpdateNotice(string dataRoot, CancellationToken lifetime)
     {
@@ -198,7 +199,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     private void RunUpdateNoticeCheck(TimeSpan interval, TimeSpan delayBeforeShow)
     {
         if (_historyHost is not { } host || string.IsNullOrEmpty(_updateDataRoot)) return;
-        if (Bimwright.Ipt.Shared.Update.UpdateChecker.IsDisabled(Environment.GetEnvironmentVariable)) return;
+        var configPath = Bimwright.Ipt.Shared.Views.Toast.ToastConfigStore.DefaultPath(_updateDataRoot!);
+        if (Bimwright.Ipt.Shared.Update.UpdateChecker.IsDisabled(configPath, Environment.GetEnvironmentVariable)) return;
         if (Volatile.Read(ref _updateNoticeShown) != 0) return;
         if (Interlocked.CompareExchange(ref _updateCheckInFlight, 1, 0) != 0) return;
 

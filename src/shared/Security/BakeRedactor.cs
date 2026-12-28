@@ -37,7 +37,7 @@ public static class BakeRedactor
         RegexOptions.Compiled);
 
     private static readonly Regex SkSecret = new Regex(
-        @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----)",
+        @"(?:\bsk-[A-Za-z0-9_\-]{10,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex KeyValueDoubleQuotedSecret = new Regex(
@@ -133,7 +133,8 @@ public static class BakeRedactor
             return source;
         }
 
-        var result = AssignmentSecret.Replace(source, match =>
+        var result = SecretMasker.MaskPem(source, "<secret>");
+        result = AssignmentSecret.Replace(result, match =>
         {
             var key = match.Groups[1].Value;
             return key + " = \"<secret>\"";
@@ -144,7 +145,8 @@ public static class BakeRedactor
 
     private static string RedactCredentialsWithoutLongTokens(string source)
     {
-        var result = SkSecret.Replace(source, "<secret>");
+        var result = SecretMasker.MaskPem(source, "<secret>");
+        result = SkSecret.Replace(result, "<secret>");
         result = KeyValueDoubleQuotedSecret.Replace(result, "${prefix}***${suffix}");
         result = KeyValueSingleQuotedSecret.Replace(result, "${prefix}***${suffix}");
         result = KeyValueEscapedQuotedSecret.Replace(result, "${prefix}***${suffix}");

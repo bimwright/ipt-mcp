@@ -48,9 +48,11 @@ public sealed class QueryTools
         var plugin = connected ? data["setup_plugin"] as JObject : null;
         HealthRuntimeInfo.Enrich(data, gateway, connected);
         if (_client.SandboxJson() is { } sandbox) data["sandbox"] = sandbox; // FC-TGT-07: only when detected
-        data["update"] = check_updates
-            ? await _updates.CheckAsync(gateway, plugin, ct)
-            : ReleaseUpdateCheck.NotChecked(gateway, plugin);
+        data["update"] = _client.Config.DisableUpdateCheck
+            ? ReleaseUpdateCheck.Disabled(gateway, plugin)
+            : check_updates
+                ? await _updates.CheckAsync(gateway, plugin, ct)
+                : ReleaseUpdateCheck.NotChecked(gateway, plugin);
         data["update_guidance"] = HealthRuntimeInfo.UpdateGuidance((JObject)data["update"]!);
         return ToolResponse.Serialize(data);
     }

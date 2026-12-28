@@ -17,6 +17,8 @@ public sealed class InventorMcpConfig
     internal string? ReportDirectory { get; set; }
     public bool EnableToolBaker { get; set; } = true;
     public bool EnableAdaptiveBake { get; set; }
+    public bool DisableUpdateCheck { get; set; }
+    private bool? _explicitDisableUpdateCheck;
     public int TimeoutMs { get; set; } = 30000;
     public int MaxResponseBytes { get; set; } = 5_000_000;
     public int SpillRetentionHours {get;set;}=36;
@@ -72,9 +74,40 @@ public sealed class InventorMcpConfig
             config.DescriptorDirectory = config.DataDirectory;
             config.BakeDirectory = Path.Combine(config.DataDirectory, "baked");
         }
+        if (!config._explicitDisableUpdateCheck.HasValue)
+        {
+            var sharedOptOut = ReadSharedDisableUpdateCheck(
+                Path.Combine(config.DataDirectory, "iptmcp.config.json"));
+            if (sharedOptOut.HasValue) config.DisableUpdateCheck = sharedOptOut.Value;
+        }
         if (config.OutputWarningBytes < 512 || config.OutputStrongWarningBytes < config.OutputWarningBytes || config.OutputBudgetBytes < Math.Max(4096, config.OutputStrongWarningBytes) || config.MaxResponseBytes < 4096)
             throw new ArgumentException("Output thresholds must be ordered (warning >= 512); outputBudgetBytes and maxResponseBytes must be >= 4096.");
         return config;
+    }
+
+    private static bool? ReadSharedDisableUpdateCheck(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
+        try
+        {
+            var text = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(text))
+                return null;
+            var root = JToken.Parse(text) as JObject;
+            if (root == null)
+                return true;
+            var value = root["disableUpdateCheck"];
+            if (value == null || value.Type == JTokenType.Null)
+                return null;
+            if (value.Type == JTokenType.Boolean)
+                return value.Value<bool>();
+            return true;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     // --- precedence layer 1: JSON file (via --config <path>) ---
@@ -96,6 +129,13 @@ public sealed class InventorMcpConfig
         if (o["localAppDataRoot"] is { } root) c.LocalAppDataRoot = root.Value<string>();
         if (o["enableToolBaker"] is { } tb) c.EnableToolBaker = tb.Value<bool>();
         if (o["enableAdaptiveBake"] is { } ab) c.EnableAdaptiveBake = ab.Value<bool>();
+        if (o["disableUpdateCheck"] is { } du)
+        {
+            if (du.Type != JTokenType.Boolean)
+                throw new ArgumentException("disableUpdateCheck must be a JSON boolean.");
+            c.DisableUpdateCheck = du.Value<bool>();
+            c._explicitDisableUpdateCheck = c.DisableUpdateCheck;
+        }
         if (o["timeoutMs"] is { } tm) c.TimeoutMs = tm.Value<int>();
         if (o["maxResponseBytes"] is { } mb) c.MaxResponseBytes = mb.Value<int>();
         if (o["spillRetentionHours"] is { } sr) c.SpillRetentionHours = int.TryParse(sr.ToString(), out var retention) ? retention : 36;
@@ -116,6 +156,11 @@ public sealed class InventorMcpConfig
         if (Environment.GetEnvironmentVariable("BIMWRIGHT_INVENTOR_LOCAL_APP_DATA") is { Length: > 0 } root) c.LocalAppDataRoot = root;
         if (Bool("BIMWRIGHT_INVENTOR_ENABLE_TOOLBAKER") is { } tb) c.EnableToolBaker = tb;
         if (Bool("BIMWRIGHT_INVENTOR_ENABLE_ADAPTIVE_BAKE") is { } ab) c.EnableAdaptiveBake = ab;
+        if (Bool("BIMWRIGHT_DISABLE_UPDATE_CHECK") is { } du)
+        {
+            c.DisableUpdateCheck = du;
+            c._explicitDisableUpdateCheck = du;
+        }
         if (Int("BIMWRIGHT_INVENTOR_TIMEOUT_MS") is { } tm) c.TimeoutMs = tm;
         if (Int("BIMWRIGHT_INVENTOR_MAX_RESPONSE_BYTES") is { } mb) c.MaxResponseBytes = mb;
         if (Environment.GetEnvironmentVariable("BIMWRIGHT_INVENTOR_SPILL_RETENTION_HOURS") is { } sr)
@@ -145,6 +190,8 @@ public sealed class InventorMcpConfig
                 case "--local-app-data":       c.LocalAppDataRoot = Next(args, ref i); break;
                 case "--disable-toolbaker":    c.EnableToolBaker = false; break;
                 case "--enable-adaptive-bake": c.EnableAdaptiveBake = true; break;
+                case "--disable-update-check": c.DisableUpdateCheck = true; c._explicitDisableUpdateCheck = true; break;
+                case "--enable-update-check":  c.DisableUpdateCheck = false; c._explicitDisableUpdateCheck = false; break;
                 case "--toolsets":             c.Toolsets = SplitCsv(Next(args, ref i)); break;
                 case "--target":               c.TargetId = Next(args, ref i); break;
                 case "--timeout-ms":           if (int.TryParse(Next(args, ref i), out var t)) c.TimeoutMs = t; break;

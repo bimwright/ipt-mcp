@@ -181,6 +181,7 @@ Autodesk Inventor .NET API (2022-2027)
 | [docs/tools.md](docs/tools.md) | 全 155 MCP ツールカタログ、ドキュメント指定、セレクタ、ダイアログ動作 |
 | [docs/configuration.md](docs/configuration.md) | CLI フラグ、環境変数、出力予算、スピルファイル、呼び出しログ |
 | [docs/safety.md](docs/safety.md) | ターゲット固定、41 ツール読み取り専用許可リスト、権限、C#/iLogic ポリシー、ヘルス |
+| [PRIVACY.md](PRIVACY.md) | テレメトリなし、GitHub 更新確認の無効化、ローカル保存データ一覧、AI クライアント境界 |
 | [docs/host-ui.md](docs/host-ui.md) | スマート WPF アクティビティ通知、タスクレポート、リボントグル、コマンド履歴 |
 | [docs/workflows.md](docs/workflows.md) | パーツ、Excel 表、iPart、アセンブリ、図面、板金ワークフローとスモークチェック |
 | [docs/toolbaker.md](docs/toolbaker.md) | ToolBaker ライフサイクル、ディスパッチ制限、コードモジュール |
