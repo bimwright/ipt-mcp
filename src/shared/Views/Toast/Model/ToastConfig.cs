@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Reports;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -15,6 +16,7 @@ public sealed record ToastSettings(bool EnableToast, string EnableSource, bool S
 /// <c>toastIdleSeconds</c> accepts 10, 20, 30 or 60 seconds and defaults to 20. <c>toastOpacity</c> is the glass
 /// opacity (50-100 %, step 2, default 80) and <c>toastTheme</c> is <c>light</c> (default) or <c>dark</c>, shared by
 /// the toast and the Reports window (a legacy <c>auto</c> reads as <c>light</c>); both use the rvt-mcp keys.
+/// <c>uiLanguage</c> is the UI language: <c>auto</c> (default, follows Inventor) or a language code such as <c>en</c> or <c>es</c>.
 /// <c>reportsWindow</c> keeps the Reports window's mode, bounds and text size (dwg-mcp key and shape). Never throws: anything unreadable means defaults. Other keys are kept.
 /// </summary>
 public static class ToastConfigStore
@@ -103,6 +105,16 @@ public static class ToastConfigStore
 
     public static bool SaveTheme(string path, string theme)
         => Update(path, root => root["toastTheme"] = PreferenceValues.ToastTheme(theme));
+
+    /// <summary>UI language preference: "auto" (default) or a language code; anything else reads as "auto".</summary>
+    public static string LoadLanguage(string path)
+    {
+        var value = TryRead(path, out _)?["uiLanguage"];
+        return L.NormalizePreference(value?.Type == JTokenType.String ? (string?)value : null);
+    }
+
+    public static bool SaveLanguage(string path, string preference)
+        => Update(path, root => root["uiLanguage"] = L.NormalizePreference(preference));
 
     public static ToastPositionOptions LoadPosition(string path)
     {

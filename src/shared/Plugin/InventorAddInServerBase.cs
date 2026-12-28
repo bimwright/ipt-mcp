@@ -10,6 +10,7 @@ using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Handlers.Core;
 using Bimwright.Ipt.Shared.Infrastructure;
 using Bimwright.Ipt.Shared.Infrastructure.UI;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Presentation.History;
 using Bimwright.Ipt.Shared.Reports;
@@ -110,6 +111,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
 
         // Toasts (Phase 1b): settings before the transport starts, so the first command already sees them.
         _configPath = ToastConfigStore.DefaultPath(runtimeLayout.DataRoot);
+        try { L.SetHostLanguage(_app.LanguageCode); } catch { }   // "auto" follows Inventor; unknown means English
+        L.SetPreference(ToastConfigStore.LoadLanguage(_configPath));   // before any UI text is built
         _toastSettings = ToastConfigStore.Load(_configPath, Environment.GetEnvironmentVariable);
         _reportsDir = ReportFiles.DirectoryFor(runtimeLayout.DataRoot);
         if (_historyHost is { } reportsHost)
@@ -257,7 +260,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                     SetToastTheme,
                     () => _toasts?.GlassOpacity ?? PreferenceValues.DefaultToastOpacityPercent,
                     percent => _toasts?.SetGlassOpacity(percent, showPreview: true),
-                    percent => ToastConfigStore.SaveOpacity(_configPath, percent)));
+                    percent => ToastConfigStore.SaveOpacity(_configPath, percent)),
+                new LanguageControls(() => L.Preference, SetLanguage, BuildStatusText));
             _ribbon.Build();
         }
         catch
@@ -300,6 +304,16 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         var persisted = ToastConfigStore.SaveEnableToast(_configPath, on);
         if (on && !ToastSnooze.ResumeIfPaused(_configPath)) persisted = false;
         _toasts?.NotifyToggle(persisted);
+    }
+
+    /// <summary>
+    /// Status dialog (STA): the language applies now to the toast, the Reports and History windows and the dialog
+    /// itself, and persists. The ribbon captions follow at the next Inventor start (see <see cref="BimwrightRibbon"/>).
+    /// </summary>
+    private bool SetLanguage(string preference)
+    {
+        L.SetPreference(preference);
+        return ToastConfigStore.SaveLanguage(_configPath, preference);
     }
 
     /// <summary>
@@ -900,6 +914,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         }
         catch { }
         try { _toasts?.Dispose(); } catch { }            // 2. close toast windows on their thread, stop it
+        _reports?.Dispose();
         _reports = null;                                // no new Reports window once the history thread stops
         try { _historyHost?.Shutdown(); } catch { }      // 3. close history window on its thread, stop it
         try { _ribbon?.Remove(); } catch { }             // 4. ribbon (STA)

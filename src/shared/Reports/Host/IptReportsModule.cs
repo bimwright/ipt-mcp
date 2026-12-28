@@ -3,6 +3,7 @@
 using System;
 using System.Windows;
 using System.Windows.Threading;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Reports.Model;
 using Bimwright.Ipt.Shared.Reports.Presentation;
 using Bimwright.Ipt.Shared.Reports.Views;
@@ -17,7 +18,7 @@ namespace Bimwright.Ipt.Shared.Reports.Host
     /// thread only pushes the active document title and the theme, and never waits on the window. The window takes
     /// the toast's Light/Dark preference (Q11-Toast: one toastTheme for both).
     /// </summary>
-    internal sealed class IptReportsModule
+    internal sealed class IptReportsModule : IDisposable
     {
         private const string WindowKey = "reports";
         private readonly HistoryHost _host;
@@ -40,6 +41,16 @@ namespace Bimwright.Ipt.Shared.Reports.Host
             _inventorWindow = inventorWindow;
             _hostStatus = hostStatus ?? throw new ArgumentNullException(nameof(hostStatus));
             _theme = configPath == null ? PreferenceValues.DefaultToastTheme : ToastConfigStore.LoadTheme(configPath);
+            L.Changed += OnLanguageChanged;
+        }
+
+        /// <summary>Stops following the UI language; the window itself closes with the history thread.</summary>
+        public void Dispose() => L.Changed -= OnLanguageChanged;
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            if (_runtime == null) return;
+            _host.Post(() => _window?.RefreshLocalization());
         }
 
         /// <summary>True once the window exists (shown or hidden); Inventor then keeps its document current.</summary>

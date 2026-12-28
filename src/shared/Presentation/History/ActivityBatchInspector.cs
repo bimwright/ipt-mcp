@@ -127,7 +127,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                 var cmdObj = commands[i] as JObject;
                 var cmdName = ReadString(cmdObj, "command");
                 if (string.IsNullOrWhiteSpace(cmdName))
-                    cmdName = ReadString(cmdObj, "tool") ?? "(unknown)";
+                    cmdName = ReadString(cmdObj, "tool") ?? L.T("history.batch.unknownCommand");
 
                 var subParamsToken = cmdObj?["params"];
                 var subParamsJson = subParamsToken == null || subParamsToken.Type == JTokenType.Null

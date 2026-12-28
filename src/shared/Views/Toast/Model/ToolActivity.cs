@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Bimwright.Ipt.Shared.Localization;
 
 namespace Bimwright.Ipt.Shared.Views.Toast;
 
@@ -19,11 +20,11 @@ public static class ToolActivityClassifier
 
     public static string Category(string? command, ToolActivityKind kind, bool success)
     {
-        if (!success) return "MCP · Failed";
-        if (command != null && Scripts.Contains(command)) return "MCP · Script";
-        if (command == "capture_view" || command == "capture_sheet") return "MCP · Snapshot";
-        if (command != null && command.StartsWith("export_", StringComparison.Ordinal)) return "MCP · Export";
-        return kind == ToolActivityKind.Write ? "MCP · Modified" : "MCP · Query";
+        if (!success) return L.T("toast.category.failed");
+        if (command != null && Scripts.Contains(command)) return L.T("toast.category.script");
+        if (command == "capture_view" || command == "capture_sheet") return L.T("toast.category.snapshot");
+        if (command != null && command.StartsWith("export_", StringComparison.Ordinal)) return L.T("toast.category.export");
+        return kind == ToolActivityKind.Write ? L.T("toast.category.modified") : L.T("toast.category.query");
     }
 }
 
@@ -38,7 +39,7 @@ public static class ToolNameFormatter
     /// <summary><c>export_step</c> → <c>Export STEP</c>; <c>get_iproperty</c> → <c>Get iProperty</c>.</summary>
     public static string Format(string? command)
     {
-        if (command == null || command.Trim().Length == 0) return "Unknown command";
+        if (command == null || command.Trim().Length == 0) return L.T("toast.unknownCommand");
         var parts = command.Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return command;
         for (var i = 0; i < parts.Length; i++)

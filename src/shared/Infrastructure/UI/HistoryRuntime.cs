@@ -5,8 +5,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Bimwright.Ipt.Shared.Contracts;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Presentation.History;
 using Bimwright.Ipt.Shared.Security;
@@ -21,6 +23,7 @@ namespace Bimwright.Ipt.Shared.Infrastructure.UI
         private readonly McpSessionLog _log;
         private readonly CommandDispatcher _commands;
         private readonly Func<string, string?, Task<InventorCommandResult>> _rerunAsync;
+        private readonly SynchronizationContext? _ui = SynchronizationContext.Current;   // built on the History thread
         private bool _active, _disposed;
 
         public HistoryRuntime(
@@ -31,11 +34,20 @@ namespace Bimwright.Ipt.Shared.Infrastructure.UI
             _log = log ?? throw new ArgumentNullException(nameof(log));
             _commands = commands ?? throw new ArgumentNullException(nameof(commands));
             _rerunAsync = rerunAsync ?? throw new ArgumentNullException(nameof(rerunAsync));
+            L.Changed += OnLanguageChanged;
         }
 
         public ObservableCollection<McpCallEntry> Entries => _log.Entries;
-        public event EventHandler? LanguageChanged { add { } remove { } }
-        public int LanguageVersion => 1;
+        public event EventHandler? LanguageChanged;
+        public int LanguageVersion => L.Version;
+
+        /// <summary>The Status dialog changes the language on Inventor's thread; the window refreshes on its own.</summary>
+        private void OnLanguageChanged(object? sender, EventArgs e)
+        {
+            void Raise() { if (!_disposed) LanguageChanged?.Invoke(this, EventArgs.Empty); }
+            if (_ui == null || _ui == SynchronizationContext.Current) Raise();
+            else _ui.Post(_ => Raise(), null);
+        }
 
         public void Activate()
         {
@@ -195,6 +207,7 @@ namespace Bimwright.Ipt.Shared.Infrastructure.UI
         public void Dispose()
         {
             if (_disposed) return;
+            L.Changed -= OnLanguageChanged;
             Deactivate();
             _disposed = true;
         }

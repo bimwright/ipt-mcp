@@ -30,6 +30,7 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
         private readonly List<ReportListItemViewModel> _all = new List<ReportListItemViewModel>();
         private readonly HashSet<TaskCompletionSource<bool>> _pendingPosts = new HashSet<TaskCompletionSource<bool>>();
         private bool _loading, _pending, _rebuildingVisible;
+        private bool _relocalize;   // guarded by _gate: the next reload replaces every item, whose body holds catalog text
         private volatile bool _windowVisible = true;
         private bool _activeDirty;
         private volatile bool _disposed;
@@ -183,6 +184,7 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
                             var previous = new Dictionary<string, ReportListItemViewModel>(StringComparer.Ordinal);
                             foreach (var item in _all)
                                 if (item.ReportId != null && !previous.ContainsKey(item.ReportId)) previous.Add(item.ReportId, item);
+                            if (_relocalize) { previous.Clear(); _relocalize = false; }
                             _all.Clear();
                             foreach (var report in loaded ?? new AgentReport[0])
                             {
@@ -289,6 +291,20 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
             var zone = _runtime.LocalTimeZone;
             if (_calendarDate == _runtime.Now.Date && Equals(_calendarZone, zone)) return;
             RebuildVisible();
+        }
+
+        /// <summary>
+        /// The UI language changed: date headings now, the bodies (their "Recorded writes" section is catalog text)
+        /// with a reload. The status line goes back to its hint, because it holds text in the old language.
+        /// </summary>
+        public void RefreshLocalization()
+        {
+            if (_disposed) return;
+            lock (_gate) _relocalize = true;
+            if (!_navigationPending) SetStatus("", ReportStatusTone.Neutral);
+            RebuildVisible();
+            OnPropertyChanged(nameof(DeleteLabel));
+            if (_windowVisible) _ = RefreshAsync();
         }
 
         private void RebuildVisible(bool fromRefresh = false)

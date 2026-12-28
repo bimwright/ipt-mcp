@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Update;
 
 namespace Bimwright.Ipt.Shared.Views
@@ -26,7 +27,7 @@ namespace Bimwright.Ipt.Shared.Views
             _statePath = statePath;
             _prompt = UpdateNoticeText.BuildAgentPrompt(info);
 
-            Title = BrandAssets.ProductName + " update available";
+            Title = L.T("update.title", ("product", BrandAssets.ProductName));
             SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.ToolWindow;
@@ -78,7 +79,7 @@ namespace Bimwright.Ipt.Shared.Views
             Grid.SetColumn(versionPill, 0);
             header.Children.Add(versionPill);
 
-            var openLink = CreateLinkButton("What's new ↗", primary, FontWeights.SemiBold);
+            var openLink = CreateLinkButton(L.T("update.whatsNew"), primary, FontWeights.SemiBold);
             openLink.Click += (_, __) => OpenUrl(_info.ReleaseUrl);
             Grid.SetColumn(openLink, 1);
             header.Children.Add(openLink);
@@ -86,7 +87,7 @@ namespace Bimwright.Ipt.Shared.Views
 
             root.Children.Add(new TextBlock
             {
-                Text = "A new version of " + BrandAssets.ProductName + " is available (" + info.LatestVersion + "). Copy the prompt below and paste it to your AI agent to update.",
+                Text = L.T("update.message", ("product", BrandAssets.ProductName), ("version", info.LatestVersion)),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8),
             });
@@ -113,13 +114,13 @@ namespace Bimwright.Ipt.Shared.Views
                     Padding = new Thickness(8, 6, 8, 6),
                 },
             };
-            var promptToggle = CreateLinkButton("▸ Preview agent update prompt", secondary, FontWeights.Normal);
+            var promptToggle = CreateLinkButton("▸ " + L.T("update.preview"), secondary, FontWeights.Normal);
             promptToggle.HorizontalAlignment = HorizontalAlignment.Left;
             promptToggle.Margin = new Thickness(0, 0, 0, 8);
             promptToggle.Click += (_, __) =>
             {
                 promptExpanded = !promptExpanded;
-                promptToggle.Content = (promptExpanded ? "▾ " : "▸ ") + "Preview agent update prompt";
+                promptToggle.Content = (promptExpanded ? "▾ " : "▸ ") + L.T("update.preview");
                 promptToggle.Margin = new Thickness(0, 0, 0, promptExpanded ? 0 : 8);
                 promptBox.Visibility = promptExpanded ? Visibility.Visible : Visibility.Collapsed;
             };
@@ -137,7 +138,7 @@ namespace Bimwright.Ipt.Shared.Views
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var skip = CreateLinkButton("Skip this version", secondary, FontWeights.Normal);
+            var skip = CreateLinkButton(L.T("update.skip"), secondary, FontWeights.Normal);
             skip.HorizontalAlignment = HorizontalAlignment.Left;
             skip.Margin = new Thickness(0, 0, 14, 0);
             skip.Click += (_, __) => { UpdateChecker.SkipVersion(_info.LatestVersion, _statePath); Close(); };
@@ -151,7 +152,7 @@ namespace Bimwright.Ipt.Shared.Views
             };
             _copy = new Button
             {
-                Content = "Copy prompt",
+                Content = L.T("update.copy"),
                 Style = (Style)FindResource(BimwrightStyles.PrimaryButtonKey),
                 Margin = new Thickness(0, 0, 8, 0),
                 MinWidth = 92,
@@ -159,7 +160,7 @@ namespace Bimwright.Ipt.Shared.Views
             _copy.Click += (_, __) => CopyPrompt();
             var close = new Button
             {
-                Content = "Close",
+                Content = L.T("update.close"),
                 Style = (Style)FindResource(BimwrightStyles.ToolbarButtonKey),
                 IsCancel = true,
                 MinWidth = 64,
@@ -212,7 +213,7 @@ namespace Bimwright.Ipt.Shared.Views
             try
             {
                 Clipboard.SetText(_prompt);
-                _copy.Content = "Copied ✓";
+                _copy.Content = L.T("update.copied");
             }
             catch { }
         }

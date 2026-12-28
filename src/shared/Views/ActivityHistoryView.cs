@@ -172,6 +172,8 @@ namespace Bimwright.Ipt.Shared.Views
             var centerCell = new Style(typeof(TextBlock));
             centerCell.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
 
+            // At the default window width the list is about 390 DIP wide: the minimum widths must add up to less than
+            // that, or the last column (Status) is cut off.
             _grid.Columns.Add(new DataGridTextColumn
             {
                 Header = "#",
@@ -181,7 +183,7 @@ namespace Bimwright.Ipt.Shared.Views
                 },
                 CanUserSort = false,
                 Width = new DataGridLength(0.5, DataGridLengthUnitType.Star),
-                MinWidth = 40,
+                MinWidth = 32,
                 ElementStyle = centerCell
             });
             _colTime = new DataGridTextColumn
@@ -189,7 +191,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding("TimeLabel"),
                 SortMemberPath = nameof(McpCallEntry.Timestamp),
                 Width = new DataGridLength(1.3, DataGridLengthUnitType.Star),
-                MinWidth = 96,
+                MinWidth = 80,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colTime);
@@ -197,7 +199,7 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 SortMemberPath = nameof(McpCallEntry.ToolName),
                 Width = new DataGridLength(2.4, DataGridLengthUnitType.Star),
-                MinWidth = 120,
+                MinWidth = 104,
                 CellTemplate = CreateToolCellTemplate()
             };
             _grid.Columns.Add(_colTool);
@@ -205,7 +207,7 @@ namespace Bimwright.Ipt.Shared.Views
             {
                 Binding = new Binding(".") { Converter = new ActivityKindConverter(_vm) },
                 Width = new DataGridLength(0.8, DataGridLengthUnitType.Star),
-                MinWidth = 64,
+                MinWidth = 60,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colKind);
@@ -214,7 +216,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding(".") { Converter = new DurationSecondsConverter() },
                 SortMemberPath = nameof(McpCallEntry.DurationMs),
                 Width = new DataGridLength(0.7, DataGridLengthUnitType.Star),
-                MinWidth = 48,
+                MinWidth = 42,
                 ElementStyle = centerCell
             };
             _grid.Columns.Add(_colSeconds);
@@ -238,7 +240,7 @@ namespace Bimwright.Ipt.Shared.Views
                 Binding = new Binding(".") { Converter = new BoolToStatusConverter() },
                 SortMemberPath = nameof(McpCallEntry.Success),
                 Width = new DataGridLength(0.7, DataGridLengthUnitType.Star),
-                MinWidth = 56,
+                MinWidth = 52,
                 ElementStyle = statusCell
             };
             _grid.Columns.Add(_colStatus);
@@ -997,7 +999,7 @@ namespace Bimwright.Ipt.Shared.Views
             var spill = ActivityCodeFormatter.TryParseSpillReceipt(entry.ResultJson, entry.OutputSpilled, entry.SpillPath);
             if (spill != null)
             {
-                var fmt = string.IsNullOrWhiteSpace(spill.Format) ? "file" : spill.Format.ToUpperInvariant();
+                var fmt = string.IsNullOrWhiteSpace(spill.Format) ? L.T("history.output.fileFormat") : spill.Format.ToUpperInvariant();
                 _outputCardSection.Meta.Text = L.T("history.run.spilled") + " · " + fmt;
                 return;
             }
@@ -1019,7 +1021,7 @@ namespace Bimwright.Ipt.Shared.Views
             }
             catch
             {
-                _outputCardSection.Meta.Text = entry.OutputTruncated ? "Text · " + L.T("history.run.truncated") : "Text";
+                _outputCardSection.Meta.Text = L.T("history.output.text") + (entry.OutputTruncated ? " · " + L.T("history.run.truncated") : "");
             }
         }
 
@@ -1118,7 +1120,7 @@ namespace Bimwright.Ipt.Shared.Views
         {
             var parts = new List<string>();
             if (string.Equals(languageBadge, "Baked", StringComparison.Ordinal))
-                parts.Add("Baked");
+                parts.Add(L.T("history.input.baked"));
             if (model.TakesNoInput && model.Parameters.Count == 0 && !model.ParseFailed)
             {
                 parts.Add(L.T("history.input.noInputShort"));
@@ -2646,10 +2648,10 @@ namespace Bimwright.Ipt.Shared.Views
             if (value is McpCallEntry entry)
             {
                 if (entry.IsBatchChild) return "—";
-                return (entry.DurationMs / 1000d).ToString("0.0", culture ?? CultureInfo.CurrentCulture);
+                return (entry.DurationMs / 1000d).ToString("0.0", L.NumberCulture);
             }
             var ms = value is long l ? l : 0L;
-            return (ms / 1000d).ToString("0.0", culture ?? CultureInfo.CurrentCulture);
+            return (ms / 1000d).ToString("0.0", L.NumberCulture);
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

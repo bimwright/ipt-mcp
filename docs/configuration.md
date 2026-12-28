@@ -51,6 +51,10 @@ Configuration precedence is: **CLI flags** override **environment variables**, w
 | `BIMWRIGHT_PERSIST_SEND_CODE_BODIES_TTL` | Add-in | Retention TTL for persisted `send_code` bodies (e.g. `4h`, `2d`; default `4h`). |
 | `BIMWRIGHT_KEEP_ALL_LOGS` | Server + Add-in | Env-only (`1` / `true` / `yes` / `on`). Disables automatic log, journal, report, and capture pruning (see below). |
 
+## Add-in UI Language
+
+`uiLanguage` in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json`: `auto` (default, follows Inventor's own language), `en` or `es`. The ribbon **Status** dialog writes it. It changes on-screen text only, never what the agent receives. See [docs/host-ui.md](host-ui.md#language).
+
 ## Response Guard and Spill Files
 
 - The final MCP output guard warns at 64 KiB / 256 KiB and enforces a 1 MiB UTF-8 result budget by default.

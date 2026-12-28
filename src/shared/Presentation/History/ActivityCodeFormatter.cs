@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -283,11 +284,11 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                             ? bakedToolSchema
                             : ExtractBakedSchemaFromToolRecord(toolRecordParam?.ValueDisplay);
 
-                        lines.Add(new CodeLine(new[] { new CodeSpan("// baked tool via run_baked_tool", CodeTokenKind.Comment) }));
+                        lines.Add(new CodeLine(new[] { new CodeSpan("// " + L.T("history.code.baked"), CodeTokenKind.Comment) }));
 
                         var innerParamsJson = bakedParamsParam != null ? ExtractInnerParamsJson(bakedParamsParam.ValueDisplay) : "{}";
                         var innerModel = ActivityInputInspector.Inspect(effectiveSchema, innerParamsJson);
-                        var innerNoInput = innerModel.TakesNoInput ? noInputComment : "(no parameters)";
+                        var innerNoInput = innerModel.TakesNoInput ? noInputComment : L.T("history.input.noParams");
                         AppendFunctionCallLines(lines, bakedName, innerModel, innerNoInput, defaultsDividerComment);
                         return new FormattedCodeDocument("Baked", showLineNumbers: false, lines, allowWrap: innerModel.ParseFailed, effectiveModel: innerModel);
                     }
@@ -338,10 +339,10 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             {
                 new CodeSpan("batch_execute", CodeTokenKind.FunctionName, bold: true),
                 new CodeSpan("(", CodeTokenKind.Punctuation),
-                new CodeSpan("  // " + batch.TotalCommands + " commands", CodeTokenKind.Comment)
+                new CodeSpan("  // " + L.T("history.code.commands", ("count", batch.TotalCommands)), CodeTokenKind.Comment)
             };
             if (batch.RolledBack)
-                header.Add(new CodeSpan(" · rolled back", CodeTokenKind.RequiredMark));
+                header.Add(new CodeSpan(" · " + L.T("history.batch.rolledBack"), CodeTokenKind.RequiredMark));
             lines.Add(new CodeLine(header));
 
             lines.Add(new CodeLine(new[]
@@ -368,7 +369,8 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             {
                 var child = batch.Children[i];
                 var compactArgs = FormatCompactCallArgs(child.ParamsJson);
-                var statusMark = child.BatchOutcomeUnknown ? "? unknown" : child.BatchSkipped ? "skipped" : child.Success ? "✓ OK" : "✗ FAIL";
+                var statusMark = child.BatchOutcomeUnknown ? "? " + L.T("history.code.unknown") : child.BatchSkipped ? L.T("history.code.skipped")
+                    : child.Success ? "✓ " + L.T("history.footer.ok") : "✗ " + L.T("history.footer.fail");
                 var statusKind = child.BatchOutcomeUnknown ? CodeTokenKind.ExtraMark : child.BatchSkipped ? CodeTokenKind.Muted : child.Success ? CodeTokenKind.Comment : CodeTokenKind.RequiredMark;
 
                 var spans = new List<CodeSpan>
@@ -732,14 +734,14 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                 {
                     new CodeSpan(funcName, CodeTokenKind.FunctionName, bold: true),
                     new CodeSpan("(", CodeTokenKind.Punctuation),
-                    new CodeSpan("  // raw payload truncated / unparsed", CodeTokenKind.RequiredMark)
+                    new CodeSpan("  // " + L.T("history.code.unparsed"), CodeTokenKind.RequiredMark)
                 }));
                 var raw = (model.RawParamsFallback ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n");
                 foreach (var rawLine in raw.Split('\n'))
                     lines.Add(new CodeLine(new[] { new CodeSpan("    " + rawLine, CodeTokenKind.Plain) }));
                 if (model.Parameters.Count > 0)
                 {
-                    lines.Add(new CodeLine(new[] { new CodeSpan("    // schema signature", CodeTokenKind.Comment) }));
+                    lines.Add(new CodeLine(new[] { new CodeSpan("    // " + L.T("history.code.schema"), CodeTokenKind.Comment) }));
                     for (var i = 0; i < model.Parameters.Count; i++)
                         AppendParameterLines(lines, model.Parameters[i], namePad: 0, typePad: 0, isLast: i == model.Parameters.Count - 1);
                 }
@@ -806,12 +808,12 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             };
 
             var commentParts = new List<string>();
-            if (param.IsRequired) commentParts.Add("required");
-            if (param.IsExtra) commentParts.Add("extra");
+            if (param.IsRequired) commentParts.Add(L.T("history.code.required"));
+            if (param.IsExtra) commentParts.Add(L.T("history.code.extra"));
 
             if (isPassed)
             {
-                if (param.HasDefault) commentParts.Add("default: " + param.DefaultDisplay);
+                if (param.HasDefault) commentParts.Add(L.T("history.code.defaultValue", ("value", param.DefaultDisplay)));
                 if (enumCommentDetail != null) commentParts.Add(enumCommentDetail);
 
                 spans.Add(new CodeSpan(typeGap + " = ", CodeTokenKind.Punctuation));
@@ -872,7 +874,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             }
             else if (param.State == ActivityInputValueState.Default)
             {
-                commentParts.Add("default");
+                commentParts.Add(L.T("history.code.default"));
                 if (enumCommentDetail != null) commentParts.Add(enumCommentDetail);
 
                 spans.Add(new CodeSpan(typeGap + " = ", CodeTokenKind.Muted));
@@ -887,7 +889,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
                 if (param.HasDefault)
                 {
                     spans.Add(new CodeSpan(" = " + param.DefaultDisplay, CodeTokenKind.Muted));
-                    commentParts.Add("default");
+                    commentParts.Add(L.T("history.code.default"));
                 }
                 if (enumCommentDetail != null) commentParts.Add(enumCommentDetail);
                 if (!string.IsNullOrEmpty(comma))
@@ -898,7 +900,7 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             }
             else
             {
-                commentParts.Add("optional · not passed");
+                commentParts.Add(L.T("history.code.optional"));
                 if (enumCommentDetail != null) commentParts.Add(enumCommentDetail);
                 if (!string.IsNullOrEmpty(comma))
                     spans.Add(new CodeSpan(comma, CodeTokenKind.Muted));

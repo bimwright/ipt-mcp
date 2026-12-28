@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Update;
 using Bimwright.Ipt.Shared.Views;
 
@@ -17,7 +18,11 @@ public sealed class UpdateNoticeWindowTests : IDisposable
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ipt-update-card-" + Guid.NewGuid().ToString("N"));
     private string State => Path.Combine(_dir, "update-check.json");
-    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose()
+    {
+        L.SetPreference(L.English);
+        try { Directory.Delete(_dir, true); } catch { }
+    }
 
     // UP-01, UP-03, UP-04
     [Fact]
@@ -62,11 +67,18 @@ public sealed class UpdateNoticeWindowTests : IDisposable
             Near(bottom, window.Top + window.ActualHeight, "bottom edge of the folded card");
         });
 
-    // UP-04; ipt-mcp ships English only, so that is the one language to check
-    [Fact]
-    public void Buttons_show_their_text_in_full_and_do_not_overlap()
-        => WithCard(window =>
+    public static IEnumerable<object[]> Languages => L.Languages.Select(language => new object[] { language.Code });
+
+    // UP-04
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void Buttons_show_their_text_in_full_and_do_not_overlap(string language)
+    {
+        L.SetPreference(language);
+        WithCard(window =>
         {
+            Assert.True(window.ActualWidth <= 400 && window.ActualHeight <= 240,
+                $"the folded card is {window.ActualWidth:0} x {window.ActualHeight:0} DIP");
             var root = (FrameworkElement)window.Content;
             var area = SystemParameters.WorkArea;
             Assert.True(window.Left >= area.Left && window.Left + window.ActualWidth <= area.Right, "the card stays on the screen");
@@ -83,6 +95,7 @@ public sealed class UpdateNoticeWindowTests : IDisposable
                 }
             }
         });
+    }
 
     // UP-06
     [Fact]

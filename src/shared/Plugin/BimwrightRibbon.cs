@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Bimwright.Ipt.Shared.Localization;
 using InvApi = global::Inventor;
 
 namespace Bimwright.Ipt.Shared.Plugin;
@@ -43,6 +44,14 @@ internal sealed class BimwrightRibbon
     private readonly Func<bool, bool>? _setPaused;
     private readonly Action? _onReports;
     private readonly ToastAppearanceControls? _appearance;
+    private readonly LanguageControls? _languageControls;
+
+    /// <summary>
+    /// Inventor sets a button's caption only when the definition is created, so the whole panel keeps the language it
+    /// was built in until Inventor restarts. The History button is recreated on every count change; reading the live
+    /// language there would leave one button in another language than the rest.
+    /// </summary>
+    private readonly string _language = L.Language;
     private InvApi.ButtonDefinition? _brand;
     private InvApi.ButtonDefinition? _reports;
     private InvApi.ButtonDefinition? _toggle;
@@ -59,7 +68,8 @@ internal sealed class BimwrightRibbon
         Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? savePosition = null,
         Func<int>? idleSeconds = null, Func<int, bool>? saveIdleSeconds = null,
         Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null,
-        Action? onReports = null, ToastAppearanceControls? appearance = null)
+        Action? onReports = null, ToastAppearanceControls? appearance = null,
+        LanguageControls? language = null)
     {
         _app = app;
         _clientId = clientId;
@@ -78,6 +88,7 @@ internal sealed class BimwrightRibbon
         _setPaused = setPaused;
         _onReports = onReports;
         _appearance = appearance;
+        _languageControls = language;
     }
 
     /// <summary>Idempotent: also used after a ribbon reset.</summary>
@@ -87,9 +98,9 @@ internal sealed class BimwrightRibbon
         if (_toggle == null)
         {
             _toggle = Existing(defs, ToggleId) ?? defs.AddButtonDefinition(
-                "Toasts", ToggleId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
-                "Show or hide Bimwright MCP activity toasts",
-                "One activity card counts Success, Failed, Capture and Report results. A report row opens that report.",
+                Text("ribbon.toasts.text"), ToggleId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                Text("ribbon.toasts.description"),
+                Text("ribbon.toasts.tooltip"),
                 RibbonIcons.Picture(RibbonIconArt.Toasts, 16), RibbonIcons.Picture(RibbonIconArt.Toasts, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _toggle.OnExecute += OnToggle;
@@ -97,9 +108,9 @@ internal sealed class BimwrightRibbon
         if (_brand == null)
         {
             _brand = Existing(defs, BrandId) ?? defs.AddButtonDefinition(
-                "Toast Brand", BrandId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
-                "Show the toast wordmark on hover",
-                "Off by default; the choice is remembered after Inventor restarts. Disabled while toasts are off. A real hover reveals the BIMwright wordmark; the card title (ipt-mcp, the Inventor year, and the latest agent; PID on hover) stays visible either way.",
+                Text("ribbon.brand.text"), BrandId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                Text("ribbon.brand.description"),
+                Text("ribbon.brand.tooltip"),
                 RibbonIcons.Picture(RibbonIconArt.Brand, 16), RibbonIcons.Picture(RibbonIconArt.Brand, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _brand.OnExecute += OnBrand;
@@ -109,9 +120,9 @@ internal sealed class BimwrightRibbon
         if (_status == null)
         {
             _status = Existing(defs, StatusId) ?? defs.AddButtonDefinition(
-                "Status", StatusId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
-                "Bimwright MCP status",
-                "Target, transport, send_code / read-only gates, toast settings and privacy notes.",
+                Text("ribbon.settings.text"), StatusId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                Text("ribbon.status.description"),
+                Text("ribbon.status.tooltip"),
                 RibbonIcons.Picture(RibbonIconArt.Status, 16), RibbonIcons.Picture(RibbonIconArt.Status, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _status.OnExecute += OnStatus;
@@ -119,9 +130,9 @@ internal sealed class BimwrightRibbon
         if (_reports == null && _onReports != null)
         {
             _reports = Existing(defs, ReportsId) ?? defs.AddButtonDefinition(
-                "Reports", ReportsId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
-                "Saved agent reports",
-                "The reports agents saved with inventor_report_task_result, newest first: outcome, summary, detail and the writes recorded for each.",
+                Text("ribbon.reports.text"), ReportsId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
+                Text("ribbon.reports.description"),
+                Text("ribbon.reports.tooltip"),
                 RibbonIcons.Picture(RibbonIconArt.Reports, 16), RibbonIcons.Picture(RibbonIconArt.Reports, 32),
                 InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
             _reports.OnExecute += OnReports;
@@ -231,7 +242,7 @@ internal sealed class BimwrightRibbon
         try
         {
             using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
-                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance);
+                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance, _languageControls);
             dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
         }
         catch { }
@@ -272,7 +283,11 @@ internal sealed class BimwrightRibbon
         catch { return panel.CommandControls.AddButton(_history, false, true, "", false); }
     }
 
-    private static string HistoryCaption(int count) => count > 0 ? $"History ({count})" : "History";
+    private string HistoryCaption(int count) => count > 0
+        ? L.TIn(_language, "ribbon.history.text.count", ("count", count))
+        : Text("ribbon.history.text");
+
+    private string Text(string key) => L.TIn(_language, key);
 
     private void RebuildHistoryDefinition(string caption)
     {
@@ -285,8 +300,8 @@ internal sealed class BimwrightRibbon
         }
         _history = defs.AddButtonDefinition(
             caption, HistoryId, InvApi.CommandTypesEnum.kQueryOnlyCmdType, _clientId,
-            "MCP command history",
-            "Every MCP command run in this Inventor session — tool, parameters, result, status, duration.",
+            Text("ribbon.history.description"),
+            Text("ribbon.history.tooltip"),
             RibbonIcons.Picture(RibbonIconArt.History, 16), RibbonIcons.Picture(RibbonIconArt.History, 32),
             InvApi.ButtonDisplayEnum.kAlwaysDisplayText);
         _history.OnExecute += OnHistory;

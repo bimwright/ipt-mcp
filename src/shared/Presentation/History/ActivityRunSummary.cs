@@ -95,8 +95,8 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             var fullOutputTokens = EstimateTokens(outputBytes);
 
             var tokensValue = entry.OutputSpilled
-                ? $"~{FormatTokens(inTokens)} in / ~{FormatTokens(outTokens)} inline (~{FormatTokens(fullOutputTokens)} spilled)"
-                : $"~{FormatTokens(inTokens)} in / ~{FormatTokens(outTokens)} out";
+                ? L.T("history.run.tokensSpilled", ("input", FormatTokens(inTokens)), ("output", FormatTokens(outTokens)), ("full", FormatTokens(fullOutputTokens)))
+                : L.T("history.run.tokensValue", ("input", FormatTokens(inTokens)), ("output", FormatTokens(outTokens)));
             var tokensCompact = $"~{FormatTokens(inTokens + outTokens)} tok";
             fields.Add(new ActivityRunField(
                 L.T("history.run.tokens"),
@@ -170,9 +170,9 @@ namespace Bimwright.Ipt.Shared.Presentation.History
         {
             if (tokens < 0) tokens = 0;
             if (tokens < 1000) return tokens.ToString(CultureInfo.InvariantCulture);
-            if (tokens < 10000) return (tokens / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + "K";
-            if (tokens < 1000000) return Math.Round(tokens / 1000d).ToString("0", CultureInfo.InvariantCulture) + "K";
-            return (tokens / 1000000d).ToString("0.0", CultureInfo.InvariantCulture) + "M";
+            if (tokens < 10000) return (tokens / 1000d).ToString("0.0", L.NumberCulture) + "K";
+            if (tokens < 1000000) return Math.Round(tokens / 1000d).ToString("0", L.NumberCulture) + "K";
+            return (tokens / 1000000d).ToString("0.0", L.NumberCulture) + "M";
         }
 
         public static int ResolveInputBytes(McpCallEntry entry)
@@ -201,8 +201,8 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             if (durationMs < 1000)
                 return durationMs.ToString(CultureInfo.InvariantCulture) + " ms";
             var seconds = durationMs / 1000d;
-            return seconds.ToString("0.00", CultureInfo.InvariantCulture) + " s ("
-                + durationMs.ToString("N0", CultureInfo.InvariantCulture) + " ms)";
+            return seconds.ToString("0.00", L.NumberCulture) + " s ("
+                + durationMs.ToString("N0", L.NumberCulture) + " ms)";
         }
 
         public static string FormatBytes(int bytes)
@@ -210,8 +210,8 @@ namespace Bimwright.Ipt.Shared.Presentation.History
             if (bytes <= 0) return "0 B";
             if (bytes < 1024) return bytes.ToString(CultureInfo.InvariantCulture) + " B";
             if (bytes < 1024 * 1024)
-                return (bytes / 1024d).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
-            return (bytes / (1024d * 1024d)).ToString("0.00", CultureInfo.InvariantCulture) + " MB";
+                return (bytes / 1024d).ToString("0.0", L.NumberCulture) + " KB";
+            return (bytes / (1024d * 1024d)).ToString("0.00", L.NumberCulture) + " MB";
         }
     }
 }

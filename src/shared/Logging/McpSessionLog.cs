@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -71,7 +72,7 @@ namespace Bimwright.Ipt.Shared.Logging
         public string TimeLabel => IsBatchChild
             ? "↳"
             : IsHistorical
-                ? Timestamp.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
+                ? L.MonthDay(Timestamp) + Timestamp.ToString(" HH:mm", CultureInfo.InvariantCulture)
                 : Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
     }
 

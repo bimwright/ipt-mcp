@@ -35,7 +35,7 @@ namespace Bimwright.Ipt.Shared.Reports.Presentation
                 : local.Value.ToString("F", Culture) + " UTC" + local.Value.ToString("zzz", CultureInfo.InvariantCulture) + " · " + zone.Id;
         }
 
-        // The plugin UI is English-only; dates follow the Windows regional format.
+        // English dates are en-US; another UI language follows the Windows regional format when that is in the same language.
         public static CultureInfo Culture => L.Culture;
     }
 }
