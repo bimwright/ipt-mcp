@@ -6,14 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-28
+
+Adds `inventor_audit_model`, Spanish add-in UI (`uiLanguage`), `PRIVACY.md` and unified update-check opt-out, lightweight 300 DIP activity toasts with compact update cards, selective `-Years` installs, and redaction, locale, and call-trace fixes. Catalog counts: **155** tools by default (`--toolsets all`), **149** with `--disable-send-code`, **41** with `--read-only` (v2.6.1: 154 / 148 / 40).
+
 ### Added
 
 - Add Spanish to the add-in UI: ribbon, Status dialog, toasts, update card, Reports and History. Choose **Language** in **Status** (`uiLanguage` in `iptmcp.config.json`: `auto`, `en` or `es`). `auto`, the default, follows Inventor's own language, so the UI is in Spanish in a Spanish Inventor. Ribbon buttons change the next time Inventor starts. Everything the agent receives stays in English.
 - Add `inventor_audit_model` (`assembly_query`, read-only) to inspect an open or loaded assembly or part in one call without opening, updating or saving documents: missing or outside-`root_dir` references, sick assembly constraints across root and loaded subassemblies, unconstrained top-level occurrences (DOF), sick features per unique part, unsaved or `requires_update` documents, opt-in 2D sketch constraint checks, and optional `include_mass`. Returns `errors`, `incomplete`, `warnings`, or `clean` (never `clean` when unreadable or unfinished before deadline). Catalog counts move from 154 / 148 / 40 to **155 / 149 / 41**.
+- Add `PRIVACY.md` (linked from `README*.md`, `SECURITY.md`, `docs/safety.md`, and the Windows Setup wizard) documenting zero telemetry, GitHub release-check opt-out controls, the `%LOCALAPPDATA%\Bimwright\ipt-mcp\` local storage inventory, and purge steps.
 - Show **ipt-mcp is ready** as a toast in the first Inventor session of each day, on the computer's own clock. It names the Inventor year and closes after 20 seconds. It does not appear when toasts are off or paused.
 
 ### Changed
 
+- Unify GitHub release update-check opt-out across server and add-in (`--disable-update-check` / `--enable-update-check`, `disableUpdateCheck` in `iptmcp.config.json` / `--config`, and `BIMWRIGHT_DISABLE_UPDATE_CHECK=1`, failing closed on invalid config so `inventor_health(check_updates=true)` and the add-in make zero outbound requests), and raise the interactive update-check interval when opening History from 30 minutes to 4 hours.
 - Make the resting activity toast simpler and 300 DIP wide (was 324 DIP), as in `dwg-mcp` #71, `rvt-mcp` #189 and `nwd-mcp` #58. The resting card shows only the app/agent line, the full tool name and the close button. Counts appear only in the expanded card, with their words and no dots, and the activity card's tool name no longer shows a tooltip over the open counters.
 - `install.ps1 -Years` and the Windows Setup now change only the Inventor versions you choose, as in rvt-mcp. Until now every version that already had ipt-mcp was updated as well. A version you leave out keeps its add-in and is reported as `unchanged`, with the warning `MANAGED_YEAR_KEPT` when it does not match the new server. Without `-Years`, all of them are updated as before.
 - Make the activity card much lighter to draw (rvt-mcp v2.6.1 parity). Settings, texts and counters are unchanged.
@@ -32,6 +38,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Harden secret and diagnostic log redaction: `SecretMasker` and `BakeRedactor` now redact full multiline, JSON-escaped, and truncated PEM private key blocks, escaped JSON secret fields, and unquoted `password=` / `password:` pairs, and `ipt-mcp.log` (`McpFeatureLogging`) applies structured secret masking and path/Inventor-filename redaction.
+- Use a consistent date order across day headings and report rows in Reports and History (preventing mixed day/month order in Spanish regional formats such as `es-PA` and `es-PR`).
 - Show the whole **Status** column in the History window at its default size; it was cut off at the right edge.
 - Close the History window when the add-in stops. It was only hidden, and stayed in memory.
 - Fix `ErrorSanitizer` and `BakeRedactor` path and Inventor file-name redaction: spaced Windows paths, UNC paths (`\\server\share\...`), forward-slash paths, Unix paths and standalone/quoted `.ipt`/`.iam`/`.idw`/`.ipn`/`.ide` file names are now redacted consistently on wire errors and in logs/History/ToolBaker drafts, while bare file-type extensions (`output_path must end in .ipt`, `(.ipt)`, `` `.idw` ``, JSON strings ending in a bare extension) are preserved instead of being overwritten with `<inventor_file>`.
