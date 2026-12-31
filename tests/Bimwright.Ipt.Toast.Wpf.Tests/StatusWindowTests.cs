@@ -57,6 +57,10 @@ public sealed class StatusWindowTests
             Assert.Equal("Transport: Named Pipe   |   Pipe: BimwrightInventor-4242", Text(window, "_transport"));
             Assert.Equal(("On", "Off"), (Text(window, "_sendCode"), Text(window, "_readOnly")));
             Assert.Equal(runtime.State.ConfigPath, Text(window, "_configPath"));
+
+            runtime.State = runtime.State with { ReadOnly = true };   // the lock refuses send_code as well
+            window.Refresh();
+            Assert.Equal(("Off", "On"), (Text(window, "_sendCode"), Text(window, "_readOnly")));
         });
     }
 
@@ -192,6 +196,13 @@ public sealed class StatusWindowTests
             Click(reset);
             Assert.False(runtime.State.Position.HasOffset);
             Assert.StartsWith("Preference could not be saved", Error(window, "_resetPosition"));
+            Field<ComboBox>(window, "_horizontal").SelectedIndex = 0;
+            Assert.StartsWith("Preference could not be saved", Error(window, "_horizontal"));
+
+            // The four rows save one value, so a later success on any of them settles every error.
+            runtime.CanSave = true;
+            Field<ComboBox>(window, "_vertical").SelectedIndex = 0;
+            foreach (var row in new[] { "_horizontal", "_vertical", "_drag", "_resetPosition" }) Assert.Equal("", Error(window, row));
         });
     }
 

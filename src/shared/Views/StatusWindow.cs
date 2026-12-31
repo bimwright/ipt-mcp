@@ -179,7 +179,7 @@ internal sealed class StatusWindow : Window
             Facts(_target, (L.T("status.target"), _state.TargetId));
             Facts(_transport, (L.T("status.transport"), StatusText.TransportKind(_state)),
                 (StatusText.EndpointLabel(_state), StatusText.Endpoint(_state)));
-            _sendCode.Text = StatusText.OnOff(_state.SendCodeEnabled);
+            _sendCode.Text = StatusText.OnOff(_state.SendCodeEnabled && !_state.ReadOnly);   // the read-only lock refuses it too
             _readOnly.Text = StatusText.OnOff(_state.ReadOnly);
             _configPath.Text = _state.ConfigPath;
             _language.SelectedIndex = Math.Max(0, _languageCodes.IndexOf(L.NormalizePreference(_state.Language)));
@@ -208,14 +208,14 @@ internal sealed class StatusWindow : Window
         OnSwitch(_toastsOn, SaveFailed, _runtime.SetToastsOn);
         OnSwitch(_paused, NotSaved, _runtime.SetPaused);
         OnSwitch(_branding, SaveFailed, _runtime.SetBranding);
-        OnSwitch(_drag, SaveFailed, on => _runtime.SetPosition(Position().WithDrag(on)));
+        OnSwitch(_drag, SaveFailed, on => SavePosition(Position().WithDrag(on)));
         OnChoice(_language, SaveFailed, () => _runtime.SetLanguage(_languageCodes[_language.SelectedIndex]));
         OnChoice(_theme, SaveFailed, () => _runtime.SetTheme(
             _theme.SelectedIndex == 1 ? PreferenceValues.ToastThemeDark : PreferenceValues.ToastThemeLight));
         OnChoice(_horizontal, SaveFailed, SaveCorner);
         OnChoice(_vertical, SaveFailed, SaveCorner);
         OnChoice(_duration, NotSaved, () => _runtime.SetIdleSeconds((int)_duration.SelectedItem));
-        _resetPosition.Click += (_, _) => Apply(_resetPosition, SaveFailed, () => _runtime.SetPosition(Position().WithOffset(null, null)));
+        _resetPosition.Click += (_, _) => Apply(_resetPosition, SaveFailed, () => SavePosition(Position().WithOffset(null, null)));
 
         _opacity.ValueChanged += (_, _) =>
         {
@@ -234,7 +234,15 @@ internal sealed class StatusWindow : Window
     private ToastPositionOptions Position() => _runtime.Read().Position;
 
     private bool SaveCorner() =>
-        _runtime.SetPosition(Position().WithCorner(_horizontal.SelectedIndex == 1, _vertical.SelectedIndex == 1));
+        SavePosition(Position().WithCorner(_horizontal.SelectedIndex == 1, _vertical.SelectedIndex == 1));
+
+    /// <summary>The position is saved as a whole, so one success also settles an earlier failure on another row.</summary>
+    private bool SavePosition(ToastPositionOptions position)
+    {
+        if (!_runtime.SetPosition(position)) return false;
+        foreach (var control in new FrameworkElement[] { _horizontal, _vertical, _drag, _resetPosition }) ShowError((TextBlock)control.Tag, null);
+        return true;
+    }
 
     private void CommitOpacity()
     {
