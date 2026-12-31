@@ -1,4 +1,10 @@
+using System.Text;
+using Bimwright.Ipt.Server;
+using Bimwright.Ipt.Shared.Handlers.Assembly;
 using Bimwright.Ipt.Shared.Infrastructure;
+using Bimwright.Ipt.Shared.Security;
+using ModelContextProtocol.Protocol;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Tests;
@@ -257,5 +263,280 @@ public sealed class ResponseSpillTests : IDisposable
         {
             try { if (Directory.Exists(junctionDir)) Directory.Delete(junctionDir, recursive: false); } catch { }
         }
+    }
+
+    private static int CompactWireDelta(string value)
+    {
+        static int MeasureString(string s)
+        {
+            var json = new JObject { ["v"] = s }.ToString(Formatting.None);
+            return AgentOutputGuard.Measure(new CallToolResult
+            {
+                Content = new[] { new TextContentBlock { Text = json } }
+            });
+        }
+
+        return MeasureString(value) - MeasureString(string.Empty);
+    }
+
+    [Fact]
+    public void McpWireBytes_Matches_AgentOutputGuard_Measure_Across_Ascii_Unicode_And_Emoji()
+    {
+        Assert.Equal(0, ResponseSpillWriter.McpWireBytes(null));
+        Assert.Equal(0, ResponseSpillWriter.McpWireBytes(string.Empty));
+
+        // Every ASCII code point 0x00..0x7F must match real Newtonsoft -> System.Text.Json serialization.
+        for (var i = 0; i <= 0x7F; i++)
+        {
+            var s = ((char)i).ToString();
+            Assert.Equal(CompactWireDelta(s), ResponseSpillWriter.McpWireBytes(s));
+        }
+
+        // Non-ASCII characters escaped by Newtonsoft Layer 1 (\u0085, \u2028, \u2029 -> 7 wire bytes).
+        foreach (var ch in new[] { '\u0085', '\u2028', '\u2029' })
+        {
+            var s = ch.ToString();
+            Assert.Equal(CompactWireDelta(s), ResponseSpillWriter.McpWireBytes(s));
+        }
+
+        var samples = new[]
+        {
+            "שלום עולם מכלול בורג",                                            // Hebrew
+            "Bản vẽ lắp ráp ống nước thải tiếng Việt có dấu ố ệ ữ",          // Vietnamese
+            "組立体フレーム鉄骨柱梁座標系",                                     // CJK
+            "3/4\" x 1-1/2\" NPT 12'6\" flange",                              // Imperial quotes
+            new string('"', 500),                                             // pure quotes (8x)
+            string.Concat(Enumerable.Repeat("\\\"", 500)),                    // escaped quotes (12x)
+            "🔧📐🔩😀🚀",                                                      // 4-byte UTF-8 emoji (surrogate pairs)
+            "<tag attr='a+b&c'>`code`\t\r\n\0\u001F\u007F\u0085\u2028\u2029", // HTML + backtick + controls
+        };
+
+        foreach (var sample in samples)
+            Assert.Equal(CompactWireDelta(sample), ResponseSpillWriter.McpWireBytes(sample));
+    }
+
+    [Fact]
+    public void TakePreview_Bounds_Both_Raw_And_Wire_Bytes_Without_Replacement_Chars()
+    {
+        Assert.Equal(string.Empty, ResponseSpillWriter.TakePreview(null, 128, 256, out var nullTrunc));
+        Assert.False(nullTrunc);
+        Assert.Equal(string.Empty, ResponseSpillWriter.TakePreview(string.Empty, 128, 256, out var emptyTrunc));
+        Assert.False(emptyTrunc);
+        Assert.Equal("abc", ResponseSpillWriter.TakePreview("abc", 128, 256, out var shortTrunc));
+        Assert.False(shortTrunc);
+        Assert.Equal(string.Empty, ResponseSpillWriter.TakePreview("abc", 0, 256, out var zeroRawTrunc));
+        Assert.True(zeroRawTrunc);
+        Assert.Equal(string.Empty, ResponseSpillWriter.TakePreview("abc", 128, 0, out var zeroWireTrunc));
+        Assert.True(zeroWireTrunc);
+
+        var adversarial = new[]
+        {
+            new string('"', 10_000),
+            string.Concat(Enumerable.Repeat("שלום ", 4_000)),
+            string.Concat(Enumerable.Repeat("Bản vẽ ống ố ", 2_000)),
+            string.Concat(Enumerable.Repeat("組立体座標系", 3_000)),
+            string.Concat(Enumerable.Repeat("🔧😀", 3_000)),
+        };
+
+        foreach (var text in adversarial)
+        {
+            var preview = ResponseSpillWriter.TakePreview(text, ResponseSpillWriter.InlineKeepBytes, ResponseSpillWriter.PreviewMaxWireBytes, out var truncated);
+            Assert.True(truncated);
+            Assert.True(Encoding.UTF8.GetByteCount(preview) <= ResponseSpillWriter.InlineKeepBytes);
+            Assert.True(ResponseSpillWriter.McpWireBytes(preview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+            Assert.DoesNotContain("\uFFFD", preview);
+            Assert.StartsWith(preview, text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Spill_Previews_And_Dual_Spilled_SendCode_Stay_Under_Wire_Cap_With_No_False_Warnings()
+    {
+        var writer = new ResponseSpillWriter(_dir);
+        var defaultConfig = new InventorMcpConfig();
+
+        // Quote-heavy + Hebrew + Vietnamese + CJK + 4-byte emoji payload (> 64 KiB raw UTF-8).
+        var unit = "\"3/4\\\" שלום ố 組立体 🔧\" ";
+        var bigText = string.Concat(Enumerable.Repeat(unit, 2_500));
+        Assert.True(ResponseSpillWriter.ShouldSpill(bigText));
+
+        // 1) AttachStdout
+        var stdoutData = new JObject { ["ok"] = true };
+        ResponseSpillWriter.AttachStdout("send_code", stdoutData, bigText, writer);
+        var stdoutPreview = (string)stdoutData["stdout"]!;
+        Assert.True(ResponseSpillWriter.McpWireBytes(stdoutPreview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.DoesNotContain("\uFFFD", stdoutPreview);
+        var stdoutGuard = AgentOutputGuard.Evaluate("inventor_send_code", AgentOutputGuardTests.Result(stdoutData), defaultConfig);
+        Assert.Equal("pass", stdoutGuard.Action);
+        Assert.True(stdoutGuard.FinalBytes < defaultConfig.OutputWarningBytes);
+
+        // 2) AttachResults
+        var bigRows = new JArray(Enumerable.Range(0, 1_500).Select(i => new JObject
+        {
+            ["i"] = i,
+            ["label"] = "\"3/4\\\" שלום ố 組立体 🔧\"",
+        }));
+        var resultsData = new JObject { ["ok"] = true };
+        ResponseSpillWriter.AttachResults("batch_execute", resultsData, bigRows, writer);
+        var resultsPreview = (string)resultsData["results_preview"]!;
+        Assert.True(ResponseSpillWriter.McpWireBytes(resultsPreview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.DoesNotContain("\uFFFD", resultsPreview);
+        var resultsGuard = AgentOutputGuard.Evaluate("inventor_batch_execute", AgentOutputGuardTests.Result(resultsData), defaultConfig);
+        Assert.Equal("pass", resultsGuard.Action);
+        Assert.True(resultsGuard.FinalBytes < defaultConfig.OutputWarningBytes);
+
+        // 3) AttachResult
+        var resultData = new JObject { ["ok"] = true };
+        ResponseSpillWriter.AttachResult("send_code", resultData, bigRows, writer);
+        var resultPreview = (string)resultData["result_preview"]!;
+        Assert.True(ResponseSpillWriter.McpWireBytes(resultPreview) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.DoesNotContain("\uFFFD", resultPreview);
+        var resultGuard = AgentOutputGuard.Evaluate("inventor_send_code", AgentOutputGuardTests.Result(resultData), defaultConfig);
+        Assert.Equal("pass", resultGuard.Action);
+        Assert.True(resultGuard.FinalBytes < defaultConfig.OutputWarningBytes);
+
+        // 4) Dual-spilled send_code carrying BOTH stdout + result_preview simultaneously
+        var dual = new JObject
+        {
+            ["ok"] = true,
+            ["error"] = null,
+            ["result"] = null,
+            ["warnings"] = new JArray(),
+            ["transaction_scope"] = "active_document",
+            ["mutation_applied"] = JValue.CreateNull(),
+        };
+        ResponseSpillWriter.AttachStdout("send_code", dual, new string('"', ResponseSpillWriter.SpillThresholdBytes + 2_000), writer);
+        ResponseSpillWriter.AttachResult("send_code", dual, bigRows, writer);
+
+        Assert.True((bool)dual["stdout_truncated"]!);
+        Assert.True((bool)dual["result_truncated"]!);
+        Assert.True(ResponseSpillWriter.McpWireBytes((string)dual["stdout"]!) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.True(ResponseSpillWriter.McpWireBytes((string)dual["result_preview"]!) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.DoesNotContain("\uFFFD", (string)dual["stdout"]!);
+        Assert.DoesNotContain("\uFFFD", (string)dual["result_preview"]!);
+
+        var dualGuard = AgentOutputGuard.Evaluate("inventor_send_code", AgentOutputGuardTests.Result(dual), defaultConfig);
+        Assert.Equal("pass", dualGuard.Action);
+        Assert.True(dualGuard.FinalBytes < defaultConfig.OutputWarningBytes);
+    }
+
+    [Fact]
+    public void ListOccurrences_AttachFileOutput_Respects_Writer_Sanitizes_Errors_And_Secrets_And_Bounds_Preview()
+    {
+        var writer = new ResponseSpillWriter(_dir, retentionHours: 48);
+        var secretPath = @"C:\Users\Alice\SecretProject\Pump Body.ipt";
+        var bearer = "tok_secret_9876543210";
+        var apiKey = "sk-abcdefghijklmnop1234";
+
+        var rows = new JArray
+        {
+            new JObject
+            {
+                ["name"] = "Bracket:1 password=hunter2",
+                ["file"] = @"C:\Jobs\Pump\Bracket.ipt",
+                ["mass_g"] = null,
+                ["mass_g_error"] = $"Failed reading {secretPath} Bearer {bearer}",
+                ["bbox_mm_error"] = "Cannot load Top Frame.iam auth_token=\"secret999\"",
+            },
+            new JObject
+            {
+                ["name"] = "Valve:1",
+                ["material"] = $"Steel {apiKey}",
+                ["error"] = "Bad reference Main Skid.iam",
+            },
+        };
+
+        var data = new JObject { ["assembly"] = "Top.iam", ["count"] = rows.Count };
+        ListOccurrencesHandler.AttachFileOutput("list_occurrences", data, rows, writer);
+
+        var file = (string)data["file"]!;
+        Assert.StartsWith(Path.GetFullPath(_dir), file);
+        Assert.True(File.Exists(file));
+        Assert.Null(data["preview_truncated"]);
+
+        var spilledText = File.ReadAllText(file);
+        var preview = Assert.IsType<JArray>(data["preview"]);
+        Assert.Equal(2, preview.Count);
+        var previewText = preview.ToString(Formatting.None);
+
+        foreach (var content in new[] { spilledText, previewText })
+        {
+            Assert.DoesNotContain(secretPath, content);
+            Assert.DoesNotContain("Pump Body.ipt", content);
+            Assert.DoesNotContain("Top Frame.iam", content);
+            Assert.DoesNotContain("Main Skid.iam", content);
+            Assert.DoesNotContain(bearer, content);
+            Assert.DoesNotContain("hunter2", content);
+            Assert.DoesNotContain("secret999", content);
+            Assert.DoesNotContain(apiKey, content);
+            Assert.Contains("<path>", content);
+            Assert.Contains("<inventor_file>", content);
+        }
+
+        // Legitimate occurrence file column is preserved while *_error paths are redacted.
+        Assert.Equal(@"C:\Jobs\Pump\Bracket.ipt", (string?)preview[0]!["file"]);
+    }
+
+    [Fact]
+    public void ListOccurrences_AttachFileOutput_Bounds_Preview_By_Row_Count_And_Wire_Bytes()
+    {
+        var writer = new ResponseSpillWriter(_dir);
+
+        // 15 compact rows -> capped at 10 rows with preview_truncated=true.
+        var manyRows = new JArray(Enumerable.Range(0, 15).Select(i => new JObject { ["name"] = $"Part:{i}" }));
+        var manyData = new JObject { ["assembly"] = "Top.iam", ["count"] = manyRows.Count };
+        ListOccurrencesHandler.AttachFileOutput("list_occurrences", manyData, manyRows, writer);
+        var manyPreview = Assert.IsType<JArray>(manyData["preview"]);
+        Assert.Equal(ListOccurrencesHandler.MaxFilePreviewRows, manyPreview.Count);
+        Assert.True((bool)manyData["preview_truncated"]!);
+        Assert.Equal(15, JArray.Parse(File.ReadAllText((string)manyData["file"]!)).Count);
+
+        // 10 quote-heavy + Unicode/emoji rows -> bounded under PreviewMaxWireBytes with preview_truncated=true.
+        var heavyUnit = string.Concat(Enumerable.Repeat("\"3/4\\\" שלום ố 組立体 🔧\" ", 40));
+        var heavyRows = new JArray(Enumerable.Range(0, 10).Select(i => new JObject
+        {
+            ["name"] = $"Heavy:{i}",
+            ["path"] = heavyUnit,
+        }));
+        var heavyData = new JObject { ["assembly"] = "Top.iam", ["count"] = heavyRows.Count };
+        ListOccurrencesHandler.AttachFileOutput("list_occurrences", heavyData, heavyRows, writer);
+        var heavyPreview = Assert.IsType<JArray>(heavyData["preview"]);
+        Assert.InRange(heavyPreview.Count, 1, 9);
+        Assert.True(ResponseSpillWriter.McpWireBytes(heavyPreview.ToString(Formatting.None)) <= ResponseSpillWriter.PreviewMaxWireBytes);
+        Assert.True((bool)heavyData["preview_truncated"]!);
+        Assert.Equal(10, JArray.Parse(File.ReadAllText((string)heavyData["file"]!)).Count);
+
+        var guard = AgentOutputGuard.Evaluate("inventor_list_occurrences", AgentOutputGuardTests.Result(heavyData), new InventorMcpConfig());
+        Assert.Equal("pass", guard.Action);
+        Assert.True(guard.FinalBytes < new InventorMcpConfig().OutputWarningBytes);
+
+        // Even a single row exceeding PreviewMaxWireBytes yields an empty preview with preview_truncated=true.
+        var hugeRows = new JArray(
+            new JObject { ["name"] = "Huge:1", ["path"] = new string('"', 3_000) },
+            new JObject { ["name"] = "Tiny:2" });
+        var hugeData = new JObject { ["assembly"] = "Top.iam", ["count"] = hugeRows.Count };
+        ListOccurrencesHandler.AttachFileOutput("list_occurrences", hugeData, hugeRows, writer);
+        Assert.Empty(Assert.IsType<JArray>(hugeData["preview"]));
+        Assert.True((bool)hugeData["preview_truncated"]!);
+    }
+
+    [Fact]
+    public void ErrorSanitizer_SanitizeErrorFields_Sanitizes_Suffixed_Error_Properties()
+    {
+        var obj = new JObject
+        {
+            ["file"] = @"C:\Jobs\Pump\Bracket.ipt",
+            ["mass_g_error"] = @"COM failed for C:\Users\Alice\Private\Cover.ipt password=secret",
+            ["bbox_mm_error"] = "Cannot evaluate Main Skid.iam",
+        };
+
+        ErrorSanitizer.SanitizeErrorFields(obj);
+
+        Assert.Equal(@"C:\Jobs\Pump\Bracket.ipt", (string?)obj["file"]);
+        Assert.DoesNotContain("Alice", (string?)obj["mass_g_error"]);
+        Assert.DoesNotContain("secret", (string?)obj["mass_g_error"]);
+        Assert.Contains("<path>", (string?)obj["mass_g_error"]);
+        Assert.DoesNotContain("Main Skid.iam", (string?)obj["bbox_mm_error"]);
+        Assert.Contains("<inventor_file>", (string?)obj["bbox_mm_error"]);
     }
 }

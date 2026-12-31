@@ -44,7 +44,8 @@ public static class ErrorSanitizer
 
             if (property.Value.Type == JTokenType.String &&
                 (string.Equals(property.Name, "error", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(property.Name, "message", StringComparison.OrdinalIgnoreCase)))
+                 string.Equals(property.Name, "message", StringComparison.OrdinalIgnoreCase) ||
+                 property.Name.EndsWith("_error", StringComparison.OrdinalIgnoreCase)))
             {
                 property.Value = Sanitize((string?)property.Value);
             }
