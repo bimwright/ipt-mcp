@@ -226,7 +226,7 @@ public sealed class ReportsWindowTests : IDisposable
             }
         });
 
-    // Q11-Toast: the module opens the window in the saved theme and applies a later change from the Status dialog live;
+    // Q11-Toast: the module opens the window in the saved theme and applies a later change from the Status window live;
     // a legacy "auto" reads as Light.
     [Fact]
     public void The_module_opens_in_the_saved_theme_and_rethemes_an_open_window_live()

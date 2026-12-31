@@ -69,6 +69,10 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests
                 Assert.Equal(new object[] { "Automatic (Inventor)", "English", "Español" },
                     language.Items.Cast<ComboBoxItem>().Select(item => item.Content));
                 Assert.Equal(1, language.SelectedIndex);
+                // The two notes the old dialog had wrong, and the privacy promise.
+                Assert.Contains("Lets the agent run C# in this Inventor. On by default.", Shown(window));
+                Assert.Contains("Off by default. An MCP client turns them on with --enable-call-log", Shown(window));
+                Assert.Contains("Nothing is sent anywhere.", Shown(window));
 
                 runtime.CanSave = false;
                 horizontal.SelectedIndex = 1;                   // this one is not saved: an error line shows

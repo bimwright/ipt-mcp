@@ -35,6 +35,13 @@ public sealed class StatusTextTests
         Assert.Equal("Listener stopped", StatusText.State(Snapshot(running: false)));
     }
 
+    [Theory]
+    [InlineData("2.6.2+4b95fdcb66b3e3bced165fb780d806928479a0c1", "2.6.2 (4b95fdc)")]
+    [InlineData("2.6.2+abc", "2.6.2 (abc)")]
+    [InlineData("2.6.2", "2.6.2")]
+    public void Version_shows_the_release_and_the_short_commit(string informational, string shown) =>
+        Assert.Equal(shown, StatusText.Version(informational));
+
     [Fact]
     public void The_last_call_shows_its_time_and_the_date_only_when_it_was_another_day()
     {

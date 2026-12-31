@@ -219,7 +219,12 @@ public sealed class StatusWindowTests
             Assert.True(ToastSnooze.IsActive(path));
             Assert.Equal("", Error(window, "_paused"));
 
-            // The toast card resumes on its own thread.
+            pause.IsChecked = false;
+            Assert.False(ToastSnooze.IsActive(path));
+            pause.IsChecked = true;
+
+            // The toast card resumes on its own thread; the window follows at once, not with its next refresh.
+            Field<System.Windows.Threading.DispatcherTimer>(window, "_refresh").Stop();
             var resume = new Thread(() => ToastSnooze.Resume(path));
             resume.Start();
             Assert.True(resume.Join(5000));
@@ -261,7 +266,9 @@ public sealed class StatusWindowTests
 
             slider.Value = 86;
             slider.Value = 92;
-            window.Refresh();                                 // the timer must not end a drag
+            runtime.State = runtime.State with { Opacity = 70 };
+            window.Refresh();                                 // the timer must not move the slider during a drag
+            Assert.Equal(92, slider.Value);
             Assert.Equal(new[] { 86, 92 }, runtime.Previews);
             Assert.Empty(runtime.SavedOpacity);
             Assert.Equal("92%", Text(window, "_opacityValue"));
@@ -271,15 +278,45 @@ public sealed class StatusWindowTests
     }
 
     [Fact]
-    public void Opening_and_refreshing_the_window_saves_nothing()
+    public void A_change_made_elsewhere_is_shown_and_never_written_back()
     {
         var runtime = new FakeStatusRuntime();
-        runtime.State = runtime.State with { Opacity = 64, Position = new ToastPositionOptions(true, true, false, 3, 4), IdleSeconds = 10, Theme = "dark" };
-        var before = runtime.State;
-        Test(runtime, window => window.Refresh());
-        Assert.Equal(before, runtime.State);
-        Assert.Empty(runtime.Previews);
-        Assert.Empty(runtime.SavedOpacity);
+        Test(runtime, window =>
+        {
+            runtime.State = runtime.State with
+            {
+                Language = "es", ToastsOn = false, Paused = true, ShowBranding = true, Theme = "dark", Opacity = 60, IdleSeconds = 60,
+                Position = new ToastPositionOptions(true, true, false, 3, 4),
+            };
+            window.Refresh();
+            Assert.Equal((2, 1, 1, 1), (Field<ComboBox>(window, "_language").SelectedIndex, Field<ComboBox>(window, "_theme").SelectedIndex,
+                Field<ComboBox>(window, "_horizontal").SelectedIndex, Field<ComboBox>(window, "_vertical").SelectedIndex));
+            Assert.Equal(60, Field<Slider>(window, "_opacity").Value);
+        });
+        Assert.Empty(runtime.Calls);
+    }
+
+    [Fact]
+    public void Escape_closes_an_open_drop_down_first_and_then_the_window()
+    {
+        Test(new FakeStatusRuntime(), window =>
+        {
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.ShowToastTab();
+            window.UpdateLayout();
+            var theme = Field<ComboBox>(window, "_theme");
+            void Escape() => theme.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Escape)
+                { RoutedEvent = UIElement.KeyDownEvent });
+            Assert.True(Sta.PumpUntil(() => theme.IsLoaded, 5000));   // WPF opens no drop-down before that
+            theme.IsDropDownOpen = true;
+            Assert.True(theme.IsDropDownOpen);
+            Escape();
+            Assert.False(theme.IsDropDownOpen);
+            Assert.False(closed);
+            Escape();
+            Assert.True(closed);
+        });
     }
 
     [Fact]

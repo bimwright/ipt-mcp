@@ -359,7 +359,7 @@ namespace Bimwright.Ipt.Shared.Localization
             ["status.sendCode"] = "send_code",
             ["status.sendCode.help"] = "Lets the agent run C# in this Inventor. On by default. BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1 turns it off the next time Inventor starts.",
             ["status.readOnly"] = "Read-only lock",
-            ["status.readOnly.help"] = "Refuses every tool that makes changes. Off by default. BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY=1 turns it on the next time Inventor starts.",
+            ["status.readOnly.help"] = "Refuses every command that changes Inventor or its documents. Off by default. BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY=1 turns it on the next time Inventor starts.",
             ["status.envOverride"] = "{name} is set: it wins over this choice the next time Inventor starts.",
             ["status.configFile"] = "Config file",
             ["status.privacy"] = "Privacy",

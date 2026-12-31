@@ -349,7 +349,7 @@ namespace Bimwright.Ipt.Shared.Localization
                 ["status.sendCode"] = "send_code",
                 ["status.sendCode.help"] = "Permite que el agente ejecute C# en este Inventor. Activado de forma predeterminada. BIMWRIGHT_INVENTOR_PLUGIN_DISABLE_SEND_CODE=1 lo desactiva la próxima vez que inicies Inventor.",
                 ["status.readOnly"] = "Bloqueo de solo lectura",
-                ["status.readOnly.help"] = "Rechaza toda herramienta que haga cambios. Desactivado de forma predeterminada. BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY=1 lo activa la próxima vez que inicies Inventor.",
+                ["status.readOnly.help"] = "Rechaza todo comando que cambie Inventor o sus documentos. Desactivado de forma predeterminada. BIMWRIGHT_INVENTOR_PLUGIN_READ_ONLY=1 lo activa la próxima vez que inicies Inventor.",
                 ["status.envOverride"] = "{name} está definida: tiene prioridad sobre esta elección la próxima vez que inicies Inventor.",
                 ["status.configFile"] = "Archivo de configuración",
                 ["status.privacy"] = "Privacidad",

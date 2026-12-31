@@ -12,6 +12,8 @@ internal sealed class FakeStatusRuntime : IStatusRuntime
         PreferenceValues.ToastThemeLight, 80, new ToastPositionOptions(), 20);
 
     public bool CanSave = true;
+    /// <summary>Every setter the window called, in order.</summary>
+    public readonly List<string> Calls = new();
     public readonly List<int> Previews = new();
     public readonly List<int> SavedOpacity = new();
     public Func<string, bool>? OnLanguage;
@@ -28,17 +30,19 @@ internal sealed class FakeStatusRuntime : IStatusRuntime
 
     public bool SetLanguage(string preference)
     {
+        Calls.Add(nameof(SetLanguage));
         State = State with { Language = preference };
         if (OnLanguage != null) return OnLanguage(preference);
         L.SetPreference(preference);
         return CanSave;
     }
 
-    public bool SetToastsOn(bool on) { State = State with { ToastsOn = on }; return CanSave; }
+    public bool SetToastsOn(bool on) { Calls.Add(nameof(SetToastsOn)); State = State with { ToastsOn = on }; return CanSave; }
 
     // A pause and a duration that cannot be saved do not take effect; the other choices last for the session.
     public bool SetPaused(bool paused)
     {
+        Calls.Add(nameof(SetPaused));
         if (OnPaused != null) return OnPaused(paused);
         if (CanSave) State = State with { Paused = paused };
         return CanSave;
@@ -46,14 +50,15 @@ internal sealed class FakeStatusRuntime : IStatusRuntime
 
     public bool SetIdleSeconds(int seconds)
     {
+        Calls.Add(nameof(SetIdleSeconds));
         if (OnIdleSeconds != null) return OnIdleSeconds(seconds);
         if (CanSave) State = State with { IdleSeconds = seconds };
         return CanSave;
     }
 
-    public bool SetBranding(bool show) { State = State with { ShowBranding = show }; return CanSave; }
-    public bool SetTheme(string theme) { State = State with { Theme = theme }; return CanSave; }
-    public void PreviewOpacity(int percent) { Previews.Add(percent); State = State with { Opacity = percent }; }
-    public bool SaveOpacity(int percent) { SavedOpacity.Add(percent); return CanSave; }
-    public bool SetPosition(ToastPositionOptions position) { State = State with { Position = position }; return CanSave; }
+    public bool SetBranding(bool show) { Calls.Add(nameof(SetBranding)); State = State with { ShowBranding = show }; return CanSave; }
+    public bool SetTheme(string theme) { Calls.Add(nameof(SetTheme)); State = State with { Theme = theme }; return CanSave; }
+    public void PreviewOpacity(int percent) { Calls.Add(nameof(PreviewOpacity)); Previews.Add(percent); State = State with { Opacity = percent }; }
+    public bool SaveOpacity(int percent) { Calls.Add(nameof(SaveOpacity)); SavedOpacity.Add(percent); return CanSave; }
+    public bool SetPosition(ToastPositionOptions position) { Calls.Add(nameof(SetPosition)); State = State with { Position = position }; return CanSave; }
 }

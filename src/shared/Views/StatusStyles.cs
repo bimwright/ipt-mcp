@@ -8,7 +8,7 @@ using System.Windows.Media;
 namespace Bimwright.Ipt.Shared.Views
 {
     /// <summary>
-    /// Styles of the Status window: rvt-mcp's Settings window styles without the Tools grid. Change them there first.
+    /// Styles of the Status window: rvt-mcp's Settings window styles, without those this window does not use. Change them there first.
     /// Window-scoped, so they never reach Inventor or the History window.
     /// </summary>
     internal static class StatusStyles
@@ -17,7 +17,6 @@ namespace Bimwright.Ipt.Shared.Views
         internal static readonly Brush Text = Color("#1E293B");
         internal static readonly Brush Secondary = Color("#64748B");
         internal static readonly Brush Line = Color("#E2E8F0");
-        internal static readonly Brush Blue = Color("#007ACC");
         internal static readonly Brush Error = Color("#B42318");
         internal static readonly Brush Surface = Color("#FFFFFF");
         internal static readonly Brush SuccessText = Color("#067647");
@@ -26,7 +25,6 @@ namespace Bimwright.Ipt.Shared.Views
         internal static readonly Brush WarningText = Color("#B54708");
         internal static readonly Brush WarningFill = Color("#FFFAEB");
         internal static readonly Brush WarningDot = Color("#F79009");
-        internal static readonly Brush NeutralFill = Color("#F1F5F9");
         internal static readonly Brush NeutralDot = Color("#94A3B8");
         // Same wordmark colours as the toast (McpToastTheme): navy "BIM" + green "wright".
         internal static readonly Brush BrandBim = Color("#0C3F76");
@@ -73,26 +71,11 @@ namespace Bimwright.Ipt.Shared.Views
       </ControlTemplate>
     </Setter.Value></Setter>
   </Style>
-  <Style x:Key='Primary' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
-    <Setter Property='Background' Value='#007ACC'/><Setter Property='Foreground' Value='White'/><Setter Property='BorderBrush' Value='#007ACC'/>
-    <Style.Triggers>
-      <Trigger Property='IsMouseOver' Value='True'><Setter Property='Background' Value='#0067AD'/><Setter Property='BorderBrush' Value='#0067AD'/></Trigger>
-    </Style.Triggers>
-  </Style>
   <Style x:Key='Link' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
     <Setter Property='Background' Value='Transparent'/><Setter Property='BorderThickness' Value='0'/>
     <Setter Property='Foreground' Value='#007ACC'/><Setter Property='Padding' Value='0,6'/><Setter Property='MinHeight' Value='0'/>
     <Style.Triggers>
       <Trigger Property='IsMouseOver' Value='True'><Setter Property='Foreground' Value='#005A9E'/></Trigger>
-    </Style.Triggers>
-  </Style>
-  <Style x:Key='Icon' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
-    <Setter Property='Background' Value='Transparent'/><Setter Property='BorderBrush' Value='Transparent'/>
-    <Setter Property='Foreground' Value='#64748B'/><Setter Property='Padding' Value='0'/>
-    <Setter Property='Width' Value='28'/><Setter Property='Height' Value='28'/><Setter Property='MinHeight' Value='28'/>
-    <Setter Property='FontFamily' Value='Segoe MDL2 Assets'/><Setter Property='FontSize' Value='14'/><Setter Property='FontWeight' Value='Normal'/>
-    <Style.Triggers>
-      <Trigger Property='IsMouseOver' Value='True'><Setter Property='Background' Value='#F1F5F9'/><Setter Property='Foreground' Value='#007ACC'/></Trigger>
     </Style.Triggers>
   </Style>
   <Style TargetType='CheckBox'>

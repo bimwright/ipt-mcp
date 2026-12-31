@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 
 - Redesign the ribbon's **Status** as a window with **General**, **Toast** and **About** tabs, laid out like `rvt-mcp`'s Settings.
-  - It no longer blocks Inventor. The old dialog disabled Inventor's window while it was open, so agent commands got `HOST_BUSY` and the activity card was hidden, including the live preview of the glass opacity and appearance.
+  - It no longer blocks Inventor. The old dialog disabled Inventor's window while it was open, so agent commands got `HOST_BUSY` and the activity card was hidden, including the live preview of the glass opacity and appearance. Like History, it is now a separate window with its own taskbar button.
   - New in it: whether the add-in is ready, the time of the last MCP call, a **Copy** button for the target id and the config file path, switches for activity notifications and branding, and the add-in version with links to the license, GitHub and bug reports. The **Toasts** and **Toast Brand** ribbon buttons follow the switches.
   - **Toast duration** is saved when you choose it; there is no **Apply** button any more.
   - The gear on the activity card opens the **Toast** tab, also while a command is running.

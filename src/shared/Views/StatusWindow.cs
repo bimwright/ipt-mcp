@@ -363,8 +363,8 @@ internal sealed class StatusWindow : Window
     private UIElement BuildAbout()
     {
         var assembly = typeof(StatusWindow).Assembly;
-        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? assembly.GetName().Version?.ToString() ?? "";
+        var version = StatusText.Version(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString() ?? "");
         var versionLine = CaptionText();
         versionLine.FontSize = 13;
         _localize.Add(() => versionLine.Text = L.T("settings.about.version") + " " + version);

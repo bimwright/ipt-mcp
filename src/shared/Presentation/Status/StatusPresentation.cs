@@ -69,5 +69,14 @@ public static class StatusText
     public static string Endpoint(StatusSnapshot s) =>
         IsPipe(s) ? s.PipeName ?? "" : s.Port.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>"2.6.2+4b95fdcb66…" as "2.6.2 (4b95fdc)": a build from master carries the last release number, so the commit tells them apart.</summary>
+    public static string Version(string informationalVersion)
+    {
+        var plus = informationalVersion.IndexOf('+');
+        if (plus < 0) return informationalVersion;
+        var commit = informationalVersion.Substring(plus + 1);
+        return informationalVersion.Substring(0, plus) + " (" + commit.Substring(0, Math.Min(7, commit.Length)) + ")";
+    }
+
     public static string OnOff(bool on) => L.T(on ? "status.on" : "status.off");
 }
