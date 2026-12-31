@@ -61,6 +61,30 @@ public static class BatchCommandPolicy
         => $"'{name}' cannot run inside batch_execute — call it directly.";
 
     /// <summary>
+    /// True when <paramref name="subParams"/> carries a <c>document</c> parameter (a non-whitespace
+    /// string or a non-null non-string value). <c>batch_execute</c> opens a single Inventor transaction
+    /// on <c>ActiveDocument</c> only, so cross-document sub-commands cannot roll back with the batch.
+    /// </summary>
+    public static bool HasCrossDocumentTarget(JObject? subParams)
+    {
+        if (subParams is null) return false;
+        foreach (var prop in subParams.Properties())
+        {
+            if (!string.Equals(prop.Name, "document", StringComparison.OrdinalIgnoreCase)) continue;
+            var token = prop.Value;
+            if (token is null || token.Type == JTokenType.Null) continue;
+            if (token.Type == JTokenType.String && string.IsNullOrWhiteSpace((string?)token)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    public static string CrossDocumentNotAllowedMessage(string name)
+        => $"'{name}' targets another document via params.document, which cannot run inside batch_execute: " +
+           "batch_execute runs one transaction on the active document only and cannot roll back cross-document edits. " +
+           "Call it directly outside batch_execute.";
+
+    /// <summary>
     /// Q1/A2: a batch with a failed step is a failed call, rolled back or not. When <paramref name="batch"/> (the
     /// batch_execute data: executed, rolled_back, results) shows a failed step, puts <c>ok:false</c> and
     /// <c>error {code, message}</c> in front of it and keeps every other field, so the MCP result is <c>isError</c>.

@@ -1,4 +1,6 @@
+using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Handlers;
+using Bimwright.Ipt.Shared.Infrastructure;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -184,5 +186,155 @@ public sealed class BatchExecutorTests
         var cmds2 = Cmds(new { command = "x" });
         BatchExecutor.Run(cmds2, false, (_, p) => { seen = p; return BatchExecutor.StepResult.Success(null); });
         Assert.Empty(seen!);
+    }
+
+    [Theory]
+    [InlineData(false, """{"document":"Other.ipt","name":"d0","value":"10 mm"}""")]
+    [InlineData(true, """{"document":"Other.ipt","name":"d0","value":"10 mm"}""")]
+    [InlineData(false, """{"Document":"C:\\work\\Other.ipt"}""")]
+    [InlineData(true, """{"document":123}""")]
+    [InlineData(false, """{"document":{"path":"Other.ipt"}}""")]
+    public void Cross_document_params_are_rejected_without_invoking(bool continueOnError, string subParamsJson)
+    {
+        var cmds = new JArray(
+            new JObject { ["command"] = "set_parameter", ["params"] = JObject.Parse(subParamsJson) },
+            new JObject { ["command"] = "list_bodies", ["params"] = new JObject() });
+        var invoked = new List<string>();
+
+        var outcome = BatchExecutor.Run(cmds, continueOnError, (name, _) =>
+        {
+            invoked.Add(name);
+            return BatchExecutor.StepResult.Success(null);
+        });
+
+        Assert.True(outcome.AnyFailed);
+        Assert.DoesNotContain("set_parameter", invoked);
+        Assert.False((bool)outcome.Results[0]["ok"]!);
+        var err = (string?)outcome.Results[0]["error"] ?? "";
+        Assert.Contains("params.document", err);
+        Assert.Contains("active document", err);
+        Assert.Equal(continueOnError ? new[] { "list_bodies" } : Array.Empty<string>(), invoked);
+    }
+
+    [Theory]
+    [InlineData("""{"document":null}""")]
+    [InlineData("""{"document":""}""")]
+    [InlineData("""{"document":"   "}""")]
+    public void Null_or_whitespace_params_document_targets_active_document_and_is_allowed(string subParamsJson)
+    {
+        var cmds = new JArray(
+            new JObject { ["command"] = "set_parameter", ["params"] = JObject.Parse(subParamsJson) });
+        var invoked = 0;
+
+        var outcome = BatchExecutor.Run(cmds, false, (_, _) =>
+        {
+            invoked++;
+            return BatchExecutor.StepResult.Success(new JObject { ["ok"] = true });
+        });
+
+        Assert.False(outcome.AnyFailed);
+        Assert.Equal(1, invoked);
+    }
+
+    [Fact]
+    public void TransactionRollback_reports_rolled_back_honestly_when_abort_succeeds()
+    {
+        var aborted = false;
+        var result = TransactionRollback.Fail(
+            new InventorCommandContext(),
+            "delete_occurrences",
+            "occurrence delete failed",
+            () => aborted = true);
+
+        Assert.True(aborted);
+        Assert.False(result.Ok);
+        Assert.Equal(InventorErrorCodes.API_ERROR, result.Error!.Code);
+        Assert.Contains("(rolled back)", result.Error.Message);
+        Assert.Contains("occurrence delete failed", result.Error.Message);
+
+        var data = Assert.IsType<JObject>(result.Data);
+        Assert.True((bool)data["rolled_back"]!);
+        Assert.False((bool)data["mutation_applied"]!);
+        Assert.False((bool)data["rollback_failed"]!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TransactionRollback_reports_rollback_failed_without_claiming_rolled_back_when_abort_throws(bool continueOnError)
+    {
+        var result = TransactionRollback.Fail(
+            new InventorCommandContext(),
+            "build_solids",
+            "extrude threw COM E_FAIL",
+            () => throw new InvalidOperationException(@"Abort failed on C:\Users\alice\secret.ipt"));
+
+        Assert.False(result.Ok);
+        Assert.Equal(InventorErrorCodes.API_ERROR, result.Error!.Code);
+        Assert.Contains("transaction rollback failed:", result.Error.Message);
+        Assert.DoesNotContain("(rolled back)", result.Error.Message);
+        Assert.DoesNotContain("was rolled back", result.Error.Message);
+        Assert.DoesNotContain(@"C:\Users\alice\secret.ipt", result.Error.Message);
+
+        var data = Assert.IsType<JObject>(result.Data);
+        Assert.False((bool)data["rolled_back"]!);
+        Assert.Equal("unknown", (string?)data["mutation_applied"]);
+        Assert.True((bool)data["rollback_failed"]!);
+
+        // Feeding this receipt into BatchExecutor must halt the batch even with continue_on_error=true.
+        var laterCalls = 0;
+        var outcome = BatchExecutor.Run(
+            Cmds(new { command = "build_solids" }, new { command = "extrude" }),
+            continueOnError,
+            (cmd, _) =>
+            {
+                if (cmd != "build_solids")
+                {
+                    laterCalls++;
+                    return BatchExecutor.StepResult.Success(null);
+                }
+                return BatchExecutor.StepResult.Failure(
+                    $"{result.Error.Code}: {result.Error.Message}",
+                    (bool?)(result.Data as JObject)?["rollback_failed"] == true);
+            });
+
+        Assert.True(outcome.AnyFailed);
+        Assert.True(outcome.RequiresRollback);
+        Assert.Equal(0, laterCalls);
+        Assert.Single(outcome.Results);
+    }
+
+    [Fact]
+    public void TransactionRollback_without_active_transaction_never_claims_rolled_back()
+    {
+        var result = TransactionRollback.Fail(
+            new InventorCommandContext(),
+            "set_occurrence_state",
+            "StartTransaction failed",
+            abort: null);
+
+        Assert.False(result.Ok);
+        Assert.Equal(InventorErrorCodes.API_ERROR, result.Error!.Code);
+        Assert.DoesNotContain("(rolled back)", result.Error.Message);
+        Assert.DoesNotContain("was rolled back", result.Error.Message);
+
+        var data = Assert.IsType<JObject>(result.Data);
+        Assert.False((bool)data["rolled_back"]!);
+        Assert.False((bool)data["mutation_applied"]!);
+        Assert.False((bool)data["rollback_failed"]!);
+    }
+
+    [Fact]
+    public void TransactionRollback_TryAbort_returns_true_on_success_and_sanitized_error_on_throw()
+    {
+        Assert.True(TransactionRollback.TryAbort(() => { }, out var okErr));
+        Assert.Null(okErr);
+
+        Assert.False(TransactionRollback.TryAbort(
+            () => throw new InvalidOperationException(@"COM abort error in C:\secret\part.ipt"),
+            out var failErr));
+        Assert.NotNull(failErr);
+        Assert.Contains("COM abort error", failErr);
+        Assert.DoesNotContain(@"C:\secret\part.ipt", failErr);
     }
 }

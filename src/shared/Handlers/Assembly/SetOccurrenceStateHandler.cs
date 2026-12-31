@@ -109,16 +109,16 @@ public sealed class SetOccurrenceStateHandler : HandlerBase, IInventorCommand
             }
             tx.End();
             tx = null;
-            try { asm.Update2(false); } catch { }
-            var data = new JObject { ["changed"] = results.Count };
-            ResponseSpillWriter.AttachResults(Name, data, results, ResponseSpillWriterFactory.ForContext(ctx));
-            return Ok(ctx, data);
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "set_occurrence_state failed (rolled back): " + ex.Message);
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        try { asm.Update2(false); } catch { }
+        var data = new JObject { ["changed"] = results.Count };
+        ResponseSpillWriter.AttachResults(Name, data, results, ResponseSpillWriterFactory.ForContext(ctx));
+        return Ok(ctx, data);
     }
 
     private static bool? Bool(JObject p, string key) => p[key]?.Type == JTokenType.Boolean ? (bool)p[key]! : null;

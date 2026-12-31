@@ -99,6 +99,11 @@ public static class BatchExecutor
                 continue;
             }
             var subParams = paramsToken as JObject ?? new JObject();
+            if (BatchCommandPolicy.HasCrossDocumentTarget(subParams))
+            {
+                if (!AddFailure(outcome, i, BatchCommandPolicy.CrossDocumentNotAllowedMessage(cmdName!), continueOnError)) return outcome;
+                continue;
+            }
             StepResult r;
             try
             {

@@ -147,32 +147,39 @@ public sealed class SetAppearanceHandler : HandlerBase, IInventorCommand
         var app = (Application)ctx.Application!;
         if (!AppearanceSupport.TryTarget(ctx, p, Name, out var target, out var failure)) return failure!;
         Transaction? tx = null;
+        string appearanceName;
+        int count;
         try
         {
             tx = app.TransactionManager.StartTransaction((_Document)(object)target.Doc, "MCP: set_appearance");
             if (!AppearanceSupport.TryAsset(app, target.Doc, p, out var asset, out var error))
             {
-                tx.Abort(); tx = null;
+                var abortTx = tx;
+                tx = null;
+                if (!TransactionRollback.TryAbort(() => abortTx.Abort(), out var abortError))
+                    return TransactionRollback.FailAfterAbortFailure(ctx, Name, error!, abortError!);
                 return Fail(ctx, InventorErrorCodes.INVALID_ARGUMENT, error!);
             }
-            var count = 0;
+            count = 0;
             foreach (var it in target.Occurrences) { it.Occurrence.Appearance = asset; count++; }
             foreach (var b in target.Bodies) { b.Appearance = asset; count++; }
             if (target.WholePart is { } part) { part.ActiveAppearance = asset; count = 1; }
-            tx.End(); tx = null;
-            try { app.ActiveView?.Update(); } catch { }
-            return Ok(ctx, new JObject
-            {
-                ["appearance"] = asset.DisplayName,
-                ["applied_to"] = count,
-                ["target"] = target.Occurrences.Count > 0 ? "occurrences" : target.Bodies.Count > 0 ? "bodies" : "part",
-            });
+            appearanceName = asset.DisplayName;
+            tx.End();
+            tx = null;
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "set_appearance failed (rolled back): " + ex.Message);
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        try { app.ActiveView?.Update(); } catch { }
+        return Ok(ctx, new JObject
+        {
+            ["appearance"] = appearanceName,
+            ["applied_to"] = count,
+            ["target"] = target.Occurrences.Count > 0 ? "occurrences" : target.Bodies.Count > 0 ? "bodies" : "part",
+        });
     }
 }
 
@@ -187,10 +194,11 @@ public sealed class ResetAppearanceHandler : HandlerBase, IInventorCommand
         var app = (Application)ctx.Application!;
         if (!AppearanceSupport.TryTarget(ctx, p, Name, out var target, out var failure)) return failure!;
         Transaction? tx = null;
+        int count;
         try
         {
             tx = app.TransactionManager.StartTransaction((_Document)(object)target.Doc, "MCP: reset_appearance");
-            var count = 0;
+            count = 0;
             foreach (var it in target.Occurrences) { it.Occurrence.AppearanceSourceType = AppearanceSourceTypeEnum.kPartAppearance; count++; }
             foreach (var b in target.Bodies) { b.AppearanceSourceType = AppearanceSourceTypeEnum.kPartAppearance; count++; }
             if (target.WholePart is { } part)
@@ -199,15 +207,16 @@ public sealed class ResetAppearanceHandler : HandlerBase, IInventorCommand
                 part.AppearanceSourceType = AppearanceSourceTypeEnum.kMaterialAppearance;
                 count = 1;
             }
-            tx.End(); tx = null;
-            try { app.ActiveView?.Update(); } catch { }
-            return Ok(ctx, new JObject { ["reset"] = count });
+            tx.End();
+            tx = null;
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "reset_appearance failed (rolled back): " + ex.Message);
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        try { app.ActiveView?.Update(); } catch { }
+        return Ok(ctx, new JObject { ["reset"] = count });
     }
 }
 #endif

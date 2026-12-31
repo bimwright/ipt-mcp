@@ -139,6 +139,9 @@ public sealed class FeatureTools
                         $"'{cmdName}' is disabled in this session and cannot run inside batch_execute."));
                 return Task.FromResult(Err($"unknown command: {cmdName}"));
             }
+
+            if (BatchCommandPolicy.HasCrossDocumentTarget(paramsToken as JObject))
+                return Task.FromResult(Err(BatchCommandPolicy.CrossDocumentNotAllowedMessage(cmdName)));
         }
 
         return Call("batch_execute", new JObject

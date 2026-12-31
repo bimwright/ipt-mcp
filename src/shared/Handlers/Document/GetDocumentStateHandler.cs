@@ -173,9 +173,7 @@ public sealed class GetDocumentStateHandler : HandlerBase, IInventorCommand
     }
 
     private static bool SameDocument(global::Inventor.Document a, global::Inventor.Document b)
-    {
-        try { return a.InternalName == b.InternalName; } catch { return false; }
-    }
+        => DocumentIdTable.AreSameDocumentKeys(ActiveDocumentStamp.KeyOf(a), ActiveDocumentStamp.KeyOf(b));
 
     private static JObject DirtyReferences(global::Inventor.Document doc)
     {

@@ -51,6 +51,7 @@
     <Compile Include="..\..\src\shared\Handlers\NumberOrExpression.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\Core\ReportTaskResultHandler.cs" LinkBase="Shared\Handlers\Core" />
     <Compile Include="..\..\src\shared\Handlers\BatchExecutor.cs" LinkBase="Shared\Handlers" />
+    <Compile Include="..\..\src\shared\Handlers\TransactionRollback.cs" LinkBase="Shared\Handlers" />
     <Compile Include="..\..\src\shared\Handlers\Parameters\ExcelParameterSource.cs" LinkBase="Shared\Handlers\Parameters" />
     <Compile Include="..\..\src\shared\Handlers\Parameters\ParameterValueDto.cs" LinkBase="Shared\Handlers\Parameters" />
     <Compile Include="..\..\src\shared\Handlers\UnitConvert.cs" LinkBase="Shared\Handlers" />

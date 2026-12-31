@@ -84,11 +84,11 @@ public sealed class BuildSolidsHandler : HandlerBase, IInventorCommand
                 if (stopOnError) { nextIndex = it.Index; break; }
             }
             tx.End();
+            tx = null;
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "build_solids failed and was rolled back: " + ex.GetBaseException().Message);
+            return TransactionRollback.Fail(ctx, Name, ex.GetBaseException().Message, tx is null ? null : () => tx.Abort());
         }
         finally
         {
