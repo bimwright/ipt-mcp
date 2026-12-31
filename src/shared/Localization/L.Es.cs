@@ -353,7 +353,7 @@ namespace Bimwright.Ipt.Shared.Localization
                 ["status.envOverride"] = "{name} está definida: tiene prioridad sobre esta elección la próxima vez que inicies Inventor.",
                 ["status.configFile"] = "Archivo de configuración",
                 ["status.privacy"] = "Privacidad",
-                ["status.privacy.toasts"] = "Muestran nombres de comandos y resultados breves solo en esta pantalla. No se envía nada a ningún lugar.",
+                ["status.privacy.toasts"] = "Muestran nombres de comandos y resultados breves solo en esta pantalla.",
                 ["status.callLog"] = "Archivos de registro de llamadas",
                 ["status.callLog.help"] = "Desactivados de forma predeterminada. Un cliente MCP los activa con --enable-call-log; los registros censurados se quedan en este equipo.",
                 ["settings.about.version"] = "Versión",
