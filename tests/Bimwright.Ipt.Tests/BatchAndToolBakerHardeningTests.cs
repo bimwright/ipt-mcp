@@ -207,6 +207,40 @@ public sealed class BatchAndToolBakerHardeningTests : IDisposable
         Assert.Equal(InventorErrorCodes.TOOL_DISABLED, (string?)disabled["error"]?["code"]);
     }
 
+    [Theory]
+    [InlineData(false, """[{"command":"set_parameter","params":{"document":"Other.ipt","name":"d0","value":"10 mm"}}]""")]
+    [InlineData(true, """[{"command":"set_parameter","params":{"document":"C:\\work\\Other.ipt","name":"d0","value":"10 mm"}}]""")]
+    [InlineData(true, """[{"command":"build_solids","params":{"Document":"Other.ipt","items":[]}}]""")]
+    [InlineData(false, """[{"command":"place_occurrences","params":{"document":42,"items":[]}}]""")]
+    [InlineData(true, """[{"command":"list_bodies","params":{}},{"command":"set_appearance","params":{"document":"Other.ipt"}}]""")]
+    public async Task BatchExecute_rejects_cross_document_params_upfront(bool continueOnError, string commandsJson)
+    {
+        var cfg = NewConfig(c => c.Toolsets.Add("all"));
+        var tools = new FeatureTools(new PluginClient(cfg));
+
+        var res = JObject.Parse(await tools.BatchExecute(ParseJson(commandsJson), continue_on_error: continueOnError));
+
+        Assert.False(res.Value<bool>("ok"));
+        Assert.Equal(InventorErrorCodes.INVALID_ARGUMENT, (string?)res["error"]?["code"]);
+        var msg = (string?)res["error"]?["message"] ?? "";
+        Assert.Contains("params.document", msg);
+        Assert.Contains("active document", msg);
+    }
+
+    [Theory]
+    [InlineData("""[{"command":"set_parameter","params":{"document":null,"name":"d0","value":"10 mm"}}]""")]
+    [InlineData("""[{"command":"set_parameter","params":{"document":"","name":"d0","value":"10 mm"}}]""")]
+    [InlineData("""[{"command":"set_parameter","params":{"document":"   ","name":"d0","value":"10 mm"}}]""")]
+    public async Task BatchExecute_allows_empty_or_null_params_document_through_preflight(string commandsJson)
+    {
+        var cfg = NewConfig(c => c.Toolsets.Add("all"));
+        var tools = new FeatureTools(new PluginClient(cfg));
+
+        // Passing preflight reaches PluginClient.SendAsync, which returns NO_TARGET against the empty descriptor dir.
+        var res = JObject.Parse(await tools.BatchExecute(ParseJson(commandsJson)));
+        Assert.Equal(InventorErrorCodes.NO_TARGET, (string?)res["error"]?["code"]);
+    }
+
     [Fact]
     public void BatchExecutor_handles_non_string_command_and_trims_whitespace_without_throwing()
     {

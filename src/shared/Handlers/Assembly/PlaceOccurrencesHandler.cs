@@ -50,6 +50,7 @@ public sealed class PlaceOccurrencesHandler : HandlerBase, IInventorCommand
         var ac = asm.ComponentDefinition;
         var results = new JArray();
         var anyFailed = false;
+        var rolledBack = false;
         Transaction? tx = null;
         try
         {
@@ -81,28 +82,49 @@ public sealed class PlaceOccurrencesHandler : HandlerBase, IInventorCommand
                 }
             }
 
-            var rolledBack = anyFailed && !continueOnError;
-            if (rolledBack) tx.Abort(); else tx.End();
-            tx = null;
-            if (!rolledBack)
+            rolledBack = anyFailed && !continueOnError;
+            if (rolledBack)
             {
-                try { asm.Update2(false); } catch { }
+                var abortTx = tx;
+                tx = null;
+                if (!TransactionRollback.TryAbort(() => abortTx.Abort(), out var abortError))
+                    return TransactionRollback.FailAfterAbortFailure(
+                        ctx, Name, FirstFailureMessage(results), abortError!);
             }
-
-            var data = new JObject
+            else
             {
-                ["placed"] = rolledBack ? 0 : results.Count - Count(results, false),
-                ["failed"] = Count(results, false),
-                ["rolled_back"] = rolledBack,
-            };
-            ResponseSpillWriter.AttachResults(Name, data, results, ResponseSpillWriterFactory.ForContext(ctx));
-            return Ok(ctx, data);
+                tx.End();
+                tx = null;
+            }
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "place_occurrences failed: " + ex.Message);
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        if (!rolledBack)
+        {
+            try { asm.Update2(false); } catch { }
+        }
+
+        var data = new JObject
+        {
+            ["placed"] = rolledBack ? 0 : results.Count - Count(results, false),
+            ["failed"] = Count(results, false),
+            ["rolled_back"] = rolledBack,
+        };
+        ResponseSpillWriter.AttachResults(Name, data, results, ResponseSpillWriterFactory.ForContext(ctx));
+        return Ok(ctx, data);
+    }
+
+    private static string FirstFailureMessage(JArray results)
+    {
+        foreach (var r in results)
+        {
+            if ((bool?)r["ok"] == false && r["error"] is JValue { Type: JTokenType.String } err && !string.IsNullOrWhiteSpace((string?)err))
+                return (string)err!;
+        }
+        return "one or more occurrences failed";
     }
 
     private static int Count(JArray results, bool ok)

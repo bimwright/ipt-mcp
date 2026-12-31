@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Harden `inventor_batch_execute` transaction rollback honesty: reject sub-commands that target another document via `params.document` in both server preflight and add-in `BatchExecutor` (because `batch_execute` wraps a single transaction on the active document only), and stop swallowing `tx.Abort()` exceptions in `place_occurrences`, `delete_occurrences`, `set_occurrence_state`, `set_appearance`, `reset_appearance`, `build_solids`, and `batch_execute` so abort failures return `rollback_failed: true`, `rolled_back: false`, and `mutation_applied: "unknown"` (halting batches even with `continue_on_error: true`) without claiming the operation was rolled back.
+
 ## [2.6.2] - 2026-12-28
 
 Adds `inventor_audit_model`, Spanish add-in UI (`uiLanguage`), `PRIVACY.md` and unified update-check opt-out, lightweight 300 DIP activity toasts with compact update cards, selective `-Years` installs, and redaction, locale, and call-trace fixes. Catalog counts: **155** tools by default (`--toolsets all`), **149** with `--disable-send-code`, **41** with `--read-only` (v2.6.1: 154 / 148 / 40).

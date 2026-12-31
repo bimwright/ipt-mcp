@@ -43,10 +43,10 @@ public sealed class DeleteOccurrencesHandler : HandlerBase, IInventorCommand
             return Ok(ctx, new JObject { ["dry_run"] = true, ["would_delete"] = names.Count, ["occurrences"] = names });
 
         Transaction? tx = null;
+        var planes = 0;
         try
         {
             tx = app.TransactionManager.StartTransaction((_Document)(object)asm, "MCP: delete_occurrences");
-            var planes = 0;
             foreach (var it in items)
             {
                 planes += OccurrencePlacement.RemoveLock(ac, it.Name);
@@ -54,13 +54,13 @@ public sealed class DeleteOccurrencesHandler : HandlerBase, IInventorCommand
             }
             tx.End();
             tx = null;
-            return Ok(ctx, new JObject { ["deleted"] = names.Count, ["occurrences"] = names, ["lock_planes_removed"] = planes });
         }
         catch (Exception ex)
         {
-            try { tx?.Abort(); } catch { }
-            return Fail(ctx, InventorErrorCodes.API_ERROR, "delete_occurrences failed (rolled back): " + ex.Message);
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        return Ok(ctx, new JObject { ["deleted"] = names.Count, ["occurrences"] = names, ["lock_planes_removed"] = planes });
     }
 }
 #endif

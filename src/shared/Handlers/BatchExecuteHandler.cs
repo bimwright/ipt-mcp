@@ -41,11 +41,13 @@ public sealed class BatchExecuteHandler : HandlerBase, IInventorCommand
         // Sub-handlers may use child transactions, but must finish them before returning.
         // A failed child rollback forces this batch to stop even with continue_on_error.
         Transaction? tx = null;
+        BatchExecutor.Outcome outcome;
+        bool rolledBack;
         try
         {
             tx = app.TransactionManager.StartTransaction(doc, "MCP: batch_execute");
 
-            var outcome = BatchExecutor.Run(commands, continueOnError, (cmdName, subParams) =>
+            outcome = BatchExecutor.Run(commands, continueOnError, (cmdName, subParams) =>
             {
                 if (!ctx.EnableSendCode && CommandDispatcher.IsSendCodeGradeCommand(cmdName))
                     return BatchExecutor.StepResult.Failure($"{InventorErrorCodes.SEND_CODE_DISABLED}: {cmdName} is disabled");
@@ -63,37 +65,39 @@ public sealed class BatchExecuteHandler : HandlerBase, IInventorCommand
                         (bool?)(r.Data as JObject)?["rollback_failed"] == true);
             });
 
-            var rolledBack = outcome.RequiresRollback || (outcome.AnyFailed && !continueOnError);
-            if (rolledBack) tx.Abort();
-            else tx.End();
-            tx = null;
-
-            // Spill parity with run_baked_tool: 20 heavy read steps can exceed the inline
-            // budget — results over 64 KiB go to a spill file instead of tripping the outer
-            // RESPONSE_TOO_LARGE after the transaction already committed.
-            var data = new JObject
+            rolledBack = outcome.RequiresRollback || (outcome.AnyFailed && !continueOnError);
+            if (rolledBack)
             {
-                ["executed"] = outcome.Results.Count,
-                ["rolled_back"] = rolledBack,
-            };
-            ResponseSpillWriter.AttachResults("batch_execute", data, outcome.Results, ResponseSpillWriterFactory.ForContext(ctx));
-            // Q1/A2: a failed step makes the batch ok:false with an error code. Decided from every step result,
-            // also when they went to a spill file; the command still succeeded on the wire, so results stay.
-            BatchCommandPolicy.MarkFailedStep(data, commands, outcome.Results);
-            return Ok(ctx, data);
+                var abortTx = tx;
+                tx = null;
+                if (!TransactionRollback.TryAbort(() => abortTx.Abort(), out var abortError))
+                    return TransactionRollback.FailAfterAbortFailure(
+                        ctx, Name, "batch rollback after step failure", abortError!);
+            }
+            else
+            {
+                tx.End();
+                tx = null;
+            }
         }
         catch (Exception ex)
         {
-            var aborted = false;
-            try { if (tx is not null) { tx.Abort(); aborted = true; } } catch { }
-            var failure = Fail(ctx, InventorErrorCodes.API_ERROR, "batch_execute failed: " + ex.Message);
-            failure.Data = new JObject
-            {
-                ["rolled_back"] = aborted,
-                ["mutation_applied"] = aborted ? new JValue(false) : new JValue("unknown"),
-            };
-            return failure;
+            return TransactionRollback.Fail(ctx, Name, ex.Message, tx is null ? null : () => tx.Abort());
         }
+
+        // Spill parity with run_baked_tool: 20 heavy read steps can exceed the inline
+        // budget — results over 64 KiB go to a spill file instead of tripping the outer
+        // RESPONSE_TOO_LARGE after the transaction already committed.
+        var data = new JObject
+        {
+            ["executed"] = outcome.Results.Count,
+            ["rolled_back"] = rolledBack,
+        };
+        ResponseSpillWriter.AttachResults("batch_execute", data, outcome.Results, ResponseSpillWriterFactory.ForContext(ctx));
+        // Q1/A2: a failed step makes the batch ok:false with an error code. Decided from every step result,
+        // also when they went to a spill file; the command still succeeded on the wire, so results stay.
+        BatchCommandPolicy.MarkFailedStep(data, commands, outcome.Results);
+        return Ok(ctx, data);
     }
 }
 #endif
