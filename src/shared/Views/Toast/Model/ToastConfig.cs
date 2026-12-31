@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 
 namespace Bimwright.Ipt.Shared.Views.Toast;
 
-/// <summary>Effective toast setting plus where the value came from (shown in the ribbon Status dialog).</summary>
+/// <summary>Effective toast setting plus where the value came from (the Status window says when the environment sets it).</summary>
 public sealed record ToastSettings(bool EnableToast, string EnableSource, bool ShowBranding = false);
 
 /// <summary>

@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Windows.Forms;
 using Bimwright.Ipt.Shared.Localization;
 using InvApi = global::Inventor;
 
@@ -31,20 +30,14 @@ internal sealed class BimwrightRibbon
     private readonly string _clientId;
     private readonly Func<bool> _isOn;
     private readonly Action<bool> _setOn;
-    private readonly Func<string> _statusText;
+    private readonly Action _onStatus;
     private readonly Action _onHistory;
     private readonly Func<int> _historyCount;
     private readonly Func<bool> _isBrandOn;
     private readonly Action<bool> _setBrandOn;
-    private readonly Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions>? _position;
-    private readonly Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? _savePosition;
-    private readonly Func<int>? _idleSeconds;
-    private readonly Func<int, bool>? _saveIdleSeconds;
     private readonly Func<bool>? _isPaused;
     private readonly Func<bool, bool>? _setPaused;
     private readonly Action? _onReports;
-    private readonly ToastAppearanceControls? _appearance;
-    private readonly LanguageControls? _languageControls;
 
     /// <summary>
     /// Inventor sets a button's caption only when the definition is created, so the whole panel keeps the language it
@@ -62,33 +55,23 @@ internal sealed class BimwrightRibbon
     private InvApi.UserInterfaceEvents? _uiEvents;
 
     public BimwrightRibbon(InvApi.Application app, string clientId, Func<bool> isOn, Action<bool> setOn,
-        Func<string> statusText, Action onHistory, Func<int> historyCount,
+        Action onStatus, Action onHistory, Func<int> historyCount,
         Func<bool> isBrandOn, Action<bool> setBrandOn,
-        Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions>? position = null,
-        Func<Bimwright.Ipt.Shared.Views.Toast.ToastPositionOptions, bool>? savePosition = null,
-        Func<int>? idleSeconds = null, Func<int, bool>? saveIdleSeconds = null,
         Func<bool>? isPaused = null, Func<bool, bool>? setPaused = null,
-        Action? onReports = null, ToastAppearanceControls? appearance = null,
-        LanguageControls? language = null)
+        Action? onReports = null)
     {
         _app = app;
         _clientId = clientId;
         _isOn = isOn;
         _setOn = setOn;
-        _statusText = statusText;
+        _onStatus = onStatus;
         _onHistory = onHistory;
         _historyCount = historyCount;
         _isBrandOn = isBrandOn;
         _setBrandOn = setBrandOn;
-        _position = position;
-        _savePosition = savePosition;
-        _idleSeconds = idleSeconds;
-        _saveIdleSeconds = saveIdleSeconds;
         _isPaused = isPaused;
         _setPaused = setPaused;
         _onReports = onReports;
-        _appearance = appearance;
-        _languageControls = language;
     }
 
     /// <summary>Idempotent: also used after a ribbon reset.</summary>
@@ -227,26 +210,22 @@ internal sealed class BimwrightRibbon
         catch { }
     }
 
-    private void OnStatus(InvApi.NameValueMap context) => ShowStatus();
-
-    private bool _statusOpen;
-
-    /// <summary>
-    /// Inventor STA only: the Status dialog, from the ribbon button or the toast's Settings gear (posted to the STA).
-    /// A second request while it is open does nothing: the dialog's modal loop also runs posted STA work.
-    /// </summary>
-    public void ShowStatus()
+    private void OnStatus(InvApi.NameValueMap context)
     {
-        if (_statusOpen) return;
-        _statusOpen = true;
+        try { _onStatus(); } catch { }
+    }
+
+    /// <summary>Inventor STA only: shows the toast choices made in the Status window on the two toggle buttons.</summary>
+    public void SyncToggles()
+    {
         try
         {
-            using var dialog = new ToastPositionForm(_statusText(), _position, _savePosition,
-                _idleSeconds, _saveIdleSeconds, _isOn, _isPaused, _setPaused, _appearance, _languageControls);
-            dialog.ShowDialog(new Win32Owner(new IntPtr(_app.MainFrameHWND)));
+            if (_toggle != null) _toggle.Pressed = _isOn();
+            if (_brand == null) return;
+            _brand.Pressed = _isBrandOn();
+            _brand.Enabled = _isOn();
         }
         catch { }
-        finally { _statusOpen = false; }
     }
 
     /// <summary>"History (N)" — the live session call count, like rvt-mcp's ribbon label.
@@ -341,11 +320,6 @@ internal sealed class BimwrightRibbon
         return null;
     }
 
-    private sealed class Win32Owner : IWin32Window
-    {
-        public Win32Owner(IntPtr handle) => Handle = handle;
-        public IntPtr Handle { get; }
-    }
 }
 
 /// <summary>

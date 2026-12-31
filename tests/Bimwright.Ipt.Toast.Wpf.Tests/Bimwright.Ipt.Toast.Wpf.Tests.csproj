@@ -43,7 +43,6 @@
     <Compile Include="..\..\src\shared\Views\BrandAssets.cs" LinkBase="Shared\Views" />
     <Compile Include="..\..\src\shared\Localization\*.cs" LinkBase="Shared\Localization" />
     <Compile Include="..\..\src\shared\Security\*.cs" LinkBase="Shared\Security" />
-    <Compile Include="..\..\src\shared\Plugin\ToastPositionForm.cs" Link="Shared\Plugin\ToastPositionForm.cs" />
     <Compile Include="..\..\src\shared\Plugin\RibbonIconArt.cs" Link="Shared\Plugin\RibbonIconArt.cs" />
     <Compile Include="..\..\src\shared\Views\Toast\*.cs" LinkBase="Shared\Views\Toast" />
     <Compile Include="..\..\src\shared\Views\Toast\Model\*.cs" LinkBase="Shared\Views\Toast\Model" />
@@ -53,6 +52,8 @@
     <Compile Include="..\..\src\shared\Views\HistoryChrome.cs" Link="Shared\Views\HistoryChrome.cs" />
     <Compile Include="..\..\src\shared\Views\ActivityHistoryView.cs" Link="Shared\Views\ActivityHistoryView.cs" />
     <Compile Include="..\..\src\shared\Views\HistoryWindow.cs" Link="Shared\Views\HistoryWindow.cs" />
+    <Compile Include="..\..\src\shared\Views\StatusWindow.cs" Link="Shared\Views\StatusWindow.cs" />
+    <Compile Include="..\..\src\shared\Views\StatusStyles.cs" Link="Shared\Views\StatusStyles.cs" />
     <Compile Include="..\..\src\shared\Views\BimwrightStyles.cs" Link="Shared\Views\BimwrightStyles.cs" />
     <Compile Include="..\..\src\shared\Views\UpdateNoticeWindow.cs" Link="Shared\Views\UpdateNoticeWindow.cs" />
     <Compile Include="..\..\src\shared\Update\UpdateCheck.cs" Link="Shared\Update\UpdateCheck.cs" />

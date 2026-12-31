@@ -223,7 +223,7 @@ internal sealed class ToastHost
         try { _openReport(reportId); } catch { }
     }
 
-    /// <summary>The expanded card's Settings gear was clicked; the host opens the Status dialog. The card stays open.</summary>
+    /// <summary>The expanded card's Settings gear was clicked; the host opens the Status window. The card stays open.</summary>
     private void OnOpenSettings()
     {
         try { _openSettings?.Invoke(); } catch { }

@@ -76,7 +76,7 @@ src/
 │   │                               #   CommandDispatcher, IsExternalInit polyfill (net48)
 │   ├── Transport/                  # ITransportServer, TcpTransportServer, PipeTransportServer, AuthToken
 │   ├── Plugin/                     # InventorAddInServer, InventorStaDispatcher, registry, descriptor writer
-│   ├── Views/                      # History window, toast, update notice
+│   ├── Views/                      # History and Status windows, toast, update notice
 │   └── Handlers/                   # one file per wire command
 ├── plugin-inv22/ inv23/ inv24/     # net48, TCP transport
 ├── plugin-inv25/ inv26/            # net8.0-windows7.0, Named Pipe

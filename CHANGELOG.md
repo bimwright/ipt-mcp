@@ -6,8 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Redesign the ribbon's **Status** as a window with **General**, **Toast** and **About** tabs, laid out like `rvt-mcp`'s Settings.
+  - It no longer blocks Inventor. The old dialog disabled Inventor's window while it was open, so agent commands got `HOST_BUSY` and the activity card was hidden, including the live preview of the glass opacity and appearance. Like History, it is now a separate window with its own taskbar button.
+  - New in it: whether the add-in is ready, the time of the last MCP call, a **Copy** button for the target id and the config file path, switches for activity notifications and branding, and the add-in version with links to the license, GitHub and bug reports. The **Toasts** and **Toast Brand** ribbon buttons follow the switches.
+  - **Toast duration** is saved when you choose it; there is no **Apply** button any more.
+  - The gear on the activity card opens the **Toast** tab, also while a command is running.
+
 ### Fixed
 
+- Correct two notes in **Status**: call log files are off by default (it said that the server keeps a call journal), and `send_code` is on by default (it said that it is opt-in).
 - Harden `inventor_batch_execute` transaction rollback honesty: reject sub-commands that target another document via `params.document` in both server preflight and add-in `BatchExecutor` (because `batch_execute` wraps a single transaction on the active document only), and stop swallowing `tx.Abort()` exceptions in `place_occurrences`, `delete_occurrences`, `set_occurrence_state`, `set_appearance`, `reset_appearance`, `build_solids`, and `batch_execute` so abort failures return `rollback_failed: true`, `rolled_back: false`, and `mutation_applied: "unknown"` (halting batches even with `continue_on_error: true`) without claiming the operation was rolled back.
 - Fix document identity tracking across Save As and simultaneously open file copies: hook `ApplicationEvents.OnSaveDocument` (unhooked in `Deactivate`) to drop superseded pre-SaveAs keys from `DocumentIdTable` unless still held by another open document, and compare full `ActiveDocumentStamp.KeyOf` keys (`InternalName` + path) in `GetDocumentStateHandler.SameDocument` so two open copies sharing an `InternalName` at different paths are not both marked `is_active: true`.
 - Bound inline spill previews (`stdout`, `results_preview`, `result_preview`, and `AgentOutputGuard`'s `response_preview`) by real 2-layer MCP wire bytes (`ResponseSpillWriter.McpWireBytes` / `TakePreview`, capped at 16 KiB per preview field) so quote-heavy and non-ASCII (Hebrew, Vietnamese, CJK, emoji) payloads no longer expand past `AgentOutputGuard`'s 64 KiB warning tier or tight `--output-budget-bytes` limits.

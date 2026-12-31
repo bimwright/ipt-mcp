@@ -41,7 +41,7 @@ namespace Bimwright.Ipt.Shared.Infrastructure.UI
         public event EventHandler? LanguageChanged;
         public int LanguageVersion => L.Version;
 
-        /// <summary>The Status dialog changes the language on Inventor's thread; the window refreshes on its own.</summary>
+        /// <summary>The language can change on any thread; the window refreshes on its own.</summary>
         private void OnLanguageChanged(object? sender, EventArgs e)
         {
             void Raise() { if (!_disposed) LanguageChanged?.Invoke(this, EventArgs.Empty); }

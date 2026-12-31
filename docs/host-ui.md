@@ -9,11 +9,11 @@ When Autodesk Inventor is visible, the in-process add-in provides non-intrusive 
 - **Thumbnails:** Successful image captures display a centered thumbnail inside a fixed 156 px frame with a hairline rounded border, without cropping or dark side bars; clicking it opens the saved image file. The image loads in the background; until it appears, the card keeps showing, and opening, the previous capture.
 - **Latest result at a glance:** The mark on the left is a green tick for a success, a blue tick for a capture, a violet tick for an agent report, and a red cross for anything that failed.
 - **App line and PID identity:** The card always names the app, Inventor year, and latest calling agent (for example `Inventor 2027 - Claude`) above the tool name, so toasts from several Autodesk apps are told apart at a glance. Hovering fades in `PID <n>` beside it so you can match it to the selected session.
-- **Lifetime and hover behavior:** Activity cards expire after **20 seconds** by default (configurable to 10, 20, 30, or 60 seconds in **Status -> Toast duration -> Apply**, stored as `toastIdleSeconds`). A card that holds a report uses the same duration. Real pointer movement over the card pauses expiry and rearms the full interval on leave; appearing under a stationary cursor does not count as hover; leaving the expanded card collapses it. Clicking the card body does nothing; clicking `x` dismisses it. Open **History** from the ribbon.
+- **Lifetime and hover behavior:** Activity cards expire after **20 seconds** by default (configurable to 10, 20, 30, or 60 seconds in **Status -> Toast -> Toast duration**, stored as `toastIdleSeconds`). A card that holds a report uses the same duration. Real pointer movement over the card pauses expiry and rearms the full interval on leave; appearing under a stationary cursor does not count as hover; leaving the expanded card collapses it. Clicking the card body does nothing; clicking `x` dismisses it. Open **History** from the ribbon.
 - **Coming and going:** A new card slides in from above and leaves the same way; a card that opens upward comes from below instead. Later results update the same card without sliding it.
 - **Time left:** A thin streak of light runs once around the card in the last 10 seconds before it closes. A new result takes it away, because the card then stays longer. It is hidden while the pointer is on the card, and off when Windows animations are off or over Remote Desktop.
 - **Opens where there is room:** The card opens downward. When the full card, with a capture, does not fit below it and there is more space above, it opens upward as a mirror image. The place of the card decides, not the corner set in **Status**. The header stays under the pointer either way, and the direction is checked again after each drag.
-- **Footer:** The expanded card ends with **Pause for today** on the left and a gear on the right that opens **Status** (the toast settings), as the ribbon button does; the card stays open.
+- **Footer:** The expanded card ends with **Pause for today** on the left and a gear on the right that opens **Status** on its **Toast** tab; the card stays open.
 - **Dragging:** Drag the card by its title row (on by default). The drop is kept even when the mouse capture is lost after the drag started. The card can be dragged to any monitor, including mixed DPI and monitors left of or above the primary; it stays there and comes back inside the primary work area when that monitor is unplugged.
 - **Ready for the day:** The first Inventor session of each day shows `ipt-mcp is ready` with the Inventor year for 20 seconds, once per computer. It waits until the Inventor window is usable, and an agent that connects replaces it. A session that starts with toasts off or paused stays silent and leaves the card to a later one.
 - **Excluded signals:** `inventor_health` never triggers a toast. **Agent connected** is a status notification that does not increment counters or replace an active card or report.
@@ -34,7 +34,10 @@ To report the outcome of a finished multi-step job, the agent calls `inventor_re
 From the Inventor ribbon (**Bimwright -> MCP**), laid out like `rvt-mcp`'s: small buttons with drawn icons in two stacks, **Toasts / History / Toast Brand** and **Reports / Status**:
 
 - **Toasts:** Enable or disable toasts (clicking **Toasts** while snoozed resumes toasts for today).
-- **Status:** Opens the **Language** selector (**Automatic (Inventor)**, **English**, **Español**; see [Language](#language)), diagnostics, position, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (50-100%, default 80%; the card previews the value while the slider moves and it is saved when released), **Toast duration** (10 / 20 / 30 / 60 s), and **Pause for today**.
+- **Status:** Opens the Status window, laid out like `rvt-mcp`'s Settings window. It does not block Inventor: commands keep running and the activity card keeps showing while it is open. Like History, it is a separate window with its own taskbar button, so it can go behind Inventor; Escape closes it. Every choice applies and is saved at once; a choice that cannot be saved says so on its row.
+  - **General:** whether the add-in is ready, the time of the last MCP call, the target id (with **Copy**) and its pipe or port; the **Language** selector (**Automatic (Inventor)**, **English**, **Español**; see [Language](#language)); whether `send_code` and the read-only lock are on; privacy notes and the config file path.
+  - **Toast:** activity notifications on or off, **Pause for today**, branding, **Appearance** (Light, the default, or Dark; it themes both the card and the Reports window, and an open Reports window changes at once), **Glass opacity** (50-100%, default 80%; the card previews the value while the slider moves and it is saved when released), position, dragging, **Reset position** and **Toast duration** (10 / 20 / 30 / 60 s). The gear on the activity card opens this tab.
+  - **About:** the add-in version, license and links to GitHub.
 - **Reports:** Opens the Reports window (see above).
 - **Pause for today / Resume:** Available on an expanded card or in **Status**; silences non-critical toasts and connection notifications for the current local calendar day (`toast_shown=false` when paused).
 - **Toast Brand:** Off by default (`showBranding`). When enabled, a bottom row fades in the BIMwright wordmark on real hover. Like the other card animations, the fade is off when Windows animations are off or Inventor runs in a Remote Desktop session.
@@ -43,14 +46,14 @@ Preferences persist in `%LOCALAPPDATA%\Bimwright\ipt-mcp\iptmcp.config.json` (`e
 
 ## Language
 
-The add-in UI is available in English and Spanish. Choose the language in **Status -> Language**, or set `uiLanguage` in `iptmcp.config.json`:
+The add-in UI is available in English and Spanish. Choose the language in **Status -> General -> Language**, or set `uiLanguage` in `iptmcp.config.json`:
 
 - `auto` (default, and any unknown value): Inventor's own language when the add-in has it, otherwise English.
 - `en` or `es`: that language, whatever Inventor uses.
 
 Dates and numbers in Spanish follow the Windows regional format when it is a Spanish one.
 
-The choice is saved when you select it. The Status dialog, the toast and open Reports and History windows change at once; the ribbon buttons change the next time Inventor starts, because Inventor sets their captions only once. An update card that is already open keeps its language.
+The choice is saved when you select it. The toast and the open Status, Reports and History windows change at once; the ribbon buttons change the next time Inventor starts, because Inventor sets their captions only once. An update card that is already open keeps its language.
 
 Only on-screen text is translated. Tool names, error codes and messages, everything returned to the MCP client, logs and saved reports stay in English, with the same number format in every language.
 

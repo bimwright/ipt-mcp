@@ -88,7 +88,7 @@ On-screen text of the add-in lives in `src/shared/Localization/`; English (`L.cs
    `{placeholders}`.
 2. Add one line to `Catalogs` in `L.cs`: code, the language's own name, a fallback culture and the table.
 
-The Status dialog, the `uiLanguage` setting and `auto` pick it up from there, and the tests check every catalog for
+The Status window, the `uiLanguage` setting and `auto` pick it up from there, and the tests check every catalog for
 missing keys, placeholders and labels that do not fit. Never use `L.T` for text that an agent reads.
 
 ## Coding style

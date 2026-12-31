@@ -2,8 +2,6 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
-using Bimwright.Ipt.Shared.Plugin;
-using Forms = System.Windows.Forms;
 
 namespace Bimwright.Ipt.Toast.Wpf.Tests;
 
@@ -17,7 +15,7 @@ internal static class Sta
     private static readonly Lazy<bool> UiLoaded = new(LoadUi);
 
     /// <summary>
-    /// Loads WPF and Windows Forms once per process, before the time limit of any test starts. Their first use
+    /// Loads WPF once per process, before the time limit of any test starts. Its first use
     /// reads the UI assemblies and fonts from disk. On a cold CI runner, with the test hosts of three frameworks
     /// starting at once, that took up to 21 s and counted against whichever test came first.
     /// </summary>
@@ -27,12 +25,6 @@ internal static class Sta
     {
         Join(() =>
         {
-            using (var form = new ToastPositionForm("Loading", null, null)
-                { StartPosition = Forms.FormStartPosition.Manual, Left = -32000, Top = -32000, ShowInTaskbar = false })
-            {
-                form.Show();
-                form.Close();
-            }
             var window = new Window
             {
                 Left = -32000, Top = -32000, Width = 200, Height = 100, WindowStartupLocation = WindowStartupLocation.Manual,
@@ -41,7 +33,7 @@ internal static class Sta
             window.Show();
             window.UpdateLayout();
             window.Close();
-        }, TimeSpan.FromMinutes(2), "WPF and Windows Forms did not load in 2 minutes.");
+        }, TimeSpan.FromMinutes(2), "WPF did not load in 2 minutes.");
         return true;
     }
 

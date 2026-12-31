@@ -15,6 +15,7 @@ using Bimwright.Ipt.Shared.Infrastructure.UI;
 using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Presentation.History;
+using Bimwright.Ipt.Shared.Presentation.Status;
 using Bimwright.Ipt.Shared.Reports;
 using Bimwright.Ipt.Shared.Reports.Host;
 using Bimwright.Ipt.Shared.Reports.Presentation;
@@ -133,7 +134,7 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _toasts = new ToastNotifier(_toastSettings.EnableToast,
             hostTitle, ShowOrFocusReportsWindow,
             ToastConfigStore.LoadIdleSeconds(_configPath),
-            _configPath, ShowStatusFromToast);
+            _configPath, () => ShowOrFocusStatusWindow(toastTab: true));
         _toasts.ShowBranding = _toastSettings.ShowBranding;
         _toasts.Position = ToastConfigStore.LoadPosition(_configPath);
         _toasts.SavePosition = value => ToastConfigStore.SavePosition(_configPath, value);
@@ -264,25 +265,14 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 GetType().GUID.ToString("B").ToUpperInvariant(),   // the per-year add-in ClientId
                 () => _toasts?.Enabled ?? false,
                 SetToastsOn,
-                BuildStatusText,
+                () => ShowOrFocusStatusWindow(toastTab: false),
                 ShowOrFocusHistoryWindow,
                 () => _sessionLog?.Count ?? 0,
                 () => _toasts?.ShowBranding ?? false,
-                SetBrandingOn,
-                () => _toasts?.Position ?? new ToastPositionOptions(),
-                value => _toasts?.SetPosition(value) ?? false,
-                () => _toasts?.IdleSeconds ?? ToastConfigStore.DefaultIdleSeconds,
-                SetToastIdleSeconds,
+                show => SetBrandingOn(show),
                 () => _toasts?.IsPaused ?? ToastSnooze.IsActive(_configPath),
                 SetToastPaused,
-                () => ShowOrFocusReportsWindow(null),
-                new ToastAppearanceControls(
-                    () => _toasts?.ToastTheme ?? PreferenceValues.DefaultToastTheme,
-                    SetToastTheme,
-                    () => _toasts?.GlassOpacity ?? PreferenceValues.DefaultToastOpacityPercent,
-                    percent => _toasts?.SetGlassOpacity(percent, showPreview: true),
-                    percent => ToastConfigStore.SaveOpacity(_configPath, percent)),
-                new LanguageControls(() => L.Preference, SetLanguage, BuildStatusText));
+                () => ShowOrFocusReportsWindow(null));
             _ribbon.Build();
         }
         catch
@@ -308,28 +298,37 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         return true;
     }
 
-    /// <summary>Ribbon Toast Brand (STA): takes effect now and persists for the next start.</summary>
-    private void SetBrandingOn(bool show)
+    /// <summary>Any thread: takes effect now and persists for the next start.</summary>
+    private bool SetBrandingOn(bool show)
     {
         if (_toasts != null) _toasts.ShowBranding = show;
-        ToastConfigStore.SaveShowBranding(_configPath, show);
+        return ToastConfigStore.SaveShowBranding(_configPath, show);
     }
 
     /// <summary>Ribbon toggle (STA): takes effect now and persists. Env still wins at the next start.</summary>
-    private void SetToastsOn(bool on)
+    private void SetToastsOn(bool on) => ConfirmToastsOn(ApplyToastsOn(on));
+
+    /// <summary>Any thread: turns toasts on or off and saves the choice.</summary>
+    private bool ApplyToastsOn(bool on)
     {
         if (_toasts != null) _toasts.Enabled = on;
-        RefreshToastSnapshot(force: true); // on/off confirmations need a fresh snapshot, even when now off
-        if (on) RefreshToastWhenReady();
-        else StopToastSnapshotTimer();
         var persisted = ToastConfigStore.SaveEnableToast(_configPath, on);
         if (on && !ToastSnooze.ResumeIfPaused(_configPath)) persisted = false;
+        return persisted;
+    }
+
+    /// <summary>STA: the part of the on/off switch that reads Inventor's window, and the confirmation card.</summary>
+    private void ConfirmToastsOn(bool persisted)
+    {
+        RefreshToastSnapshot(force: true); // on/off confirmations need a fresh snapshot, even when now off
+        if (_toasts?.Enabled == true) RefreshToastWhenReady();
+        else StopToastSnapshotTimer();
         _toasts?.NotifyToggle(persisted);
     }
 
     /// <summary>
-    /// Status dialog (STA): the language applies now to the toast, the Reports and History windows and the dialog
-    /// itself, and persists. The ribbon captions follow at the next Inventor start (see <see cref="BimwrightRibbon"/>).
+    /// Any thread: the language applies now to the toast and to the open Status, Reports and History windows, and
+    /// persists. The ribbon captions follow at the next Inventor start (see <see cref="BimwrightRibbon"/>).
     /// </summary>
     private bool SetLanguage(string preference)
     {
@@ -338,8 +337,8 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     }
 
     /// <summary>
-    /// Status dialog (STA): the glass theme applies now to the toast, with a short preview card, and to an open
-    /// Reports window, and persists. One preference themes both (Q11-Toast).
+    /// Any thread: the glass theme applies now to the toast, with a short preview card, and to an open Reports
+    /// window, and persists. One preference themes both (Q11-Toast).
     /// </summary>
     private bool SetToastTheme(string theme)
     {
@@ -349,18 +348,85 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     }
 
     /// <summary>
-    /// The expanded toast's Settings gear (toast thread): opens the Status dialog on Inventor's STA, the way the ribbon
-    /// Status button does. Never touches Inventor from the toast thread.
+    /// Any thread: the Status window, from the ribbon button or the toast's Settings gear. It runs on the History UI
+    /// thread and does not wait for Inventor, so it opens while a command runs and never disables Inventor's window.
     /// </summary>
-    private void ShowStatusFromToast()
+    private void ShowOrFocusStatusWindow(bool toastTab) => _historyHost?.ShowOrFocus("status", () =>
     {
-        var sta = _sta;
-        if (sta == null || _ribbon == null) return;
+        var window = new StatusWindow(new StatusRuntime(this));
+        if (toastTab) window.ShowToastTab();
+        return window;
+    }, window => { if (toastTab) ((StatusWindow)window).ShowToastTab(); });
+
+    /// <summary>What the Status window reads and changes. Runs on the History UI thread; nothing here waits for Inventor.</summary>
+    private sealed class StatusRuntime : IStatusRuntime
+    {
+        private readonly InventorAddInServerBase _addIn;
+        public StatusRuntime(InventorAddInServerBase addIn) => _addIn = addIn;
+
+        public StatusSnapshot Read()
+        {
+            var toasts = _addIn._toasts;
+            var descriptor = _addIn._descriptor;
+            var server = _addIn._server;
+            return new StatusSnapshot(
+                descriptor?.TargetId ?? "",
+                server?.IsRunning == true,
+                server?.LastCommandTime,
+                descriptor?.Transport ?? "",
+                descriptor?.PipeName,
+                descriptor?.Port ?? 0,
+                _addIn._options?.EnableSendCode == true,
+                _addIn._options?.ReadOnly == true,
+                _addIn._configPath,
+                L.Preference,
+                toasts?.Enabled == true,
+                _addIn._toastSettings?.EnableSource.StartsWith("env", StringComparison.Ordinal) == true,
+                toasts?.IsPaused == true,
+                toasts?.ShowBranding == true,
+                toasts?.ToastTheme ?? PreferenceValues.DefaultToastTheme,
+                toasts?.GlassOpacity ?? PreferenceValues.DefaultToastOpacityPercent,
+                toasts?.Position ?? new ToastPositionOptions(),
+                toasts?.IdleSeconds ?? ToastConfigStore.DefaultIdleSeconds);
+        }
+
+        public bool SetLanguage(string preference) => _addIn.SetLanguage(preference);
+
+        public bool SetToastsOn(bool on)
+        {
+            var saved = _addIn.ApplyToastsOn(on);
+            _addIn.PostToInventor(() =>
+            {
+                _addIn.ConfirmToastsOn(saved);
+                _addIn._ribbon?.SyncToggles();
+            });
+            return saved;
+        }
+
+        public bool SetPaused(bool paused) => _addIn.SetToastPaused(paused);
+
+        public bool SetBranding(bool show)
+        {
+            var saved = _addIn.SetBrandingOn(show);
+            _addIn.PostToInventor(() => _addIn._ribbon?.SyncToggles());
+            return saved;
+        }
+
+        public bool SetTheme(string theme) => _addIn.SetToastTheme(theme);
+        public void PreviewOpacity(int percent) => _addIn._toasts?.SetGlassOpacity(percent, showPreview: true);
+        public bool SaveOpacity(int percent) => ToastConfigStore.SaveOpacity(_addIn._configPath, percent);
+        public bool SetPosition(ToastPositionOptions position) => _addIn._toasts?.SetPosition(position) ?? false;
+        public bool SetIdleSeconds(int seconds) => _addIn.SetToastIdleSeconds(seconds);
+    }
+
+    /// <summary>Any thread: queues work for Inventor's STA without waiting for it.</summary>
+    private void PostToInventor(Action work)
+    {
         try
         {
-            _ = sta.TryInvokeAsync(() =>
+            _ = _sta?.TryInvokeAsync(() =>
             {
-                try { _ribbon?.ShowStatus(); } catch { }
+                try { work(); } catch { }
                 return true;
             });
         }
@@ -399,18 +465,6 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         _toastSnapshotTimer?.Dispose();
         _toastSnapshotTimer = null;
     }
-
-    private string BuildStatusText() => StatusText.Build(new StatusInfo(
-        _descriptor?.TargetId ?? "",
-        _year,
-        _descriptor?.Transport ?? "",
-        _descriptor?.PipeName,
-        _descriptor?.Port ?? 0,
-        _options?.EnableSendCode ?? false,
-        _options?.ReadOnly ?? false,
-        _toastSettings ?? new ToastSettings(false, "default"),
-        _toasts?.Enabled ?? false,
-        _configPath));
 
     private void HandleLine(
         string line,

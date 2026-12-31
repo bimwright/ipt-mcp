@@ -3,7 +3,7 @@ namespace Bimwright.Ipt.Shared.Views.Toast
 {
     /// <summary>
     /// Toast glass appearance preferences (<c>toastOpacityPercent</c>, <c>toastTheme</c>): pure validation shared by
-    /// the config file, the Status dialog, the card and the Reports window. Same values as rvt-mcp.
+    /// the config file, the Status window, the card and the Reports window. Same values as rvt-mcp.
     /// </summary>
     public static class PreferenceValues
     {
