@@ -68,4 +68,61 @@ public sealed class AgentOutputGuardTests
             Assert.Throws<ArgumentException>(() => InventorMcpConfig.Load(new[] { "--output-budget-bytes", "10" }));
         } finally { File.Delete(file); }
     }
+
+    [Fact]
+    public void Send_code_spill_with_4096_budget_and_quote_heavy_payload_stays_within_budget()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ipt-guard-spill-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var config = InventorMcpConfig.Load(new[]
+            {
+                "--local-app-data", root,
+                "--output-budget-bytes", "4096",
+                "--output-warning-bytes", "1024",
+                "--output-strong-warning-bytes", "2048",
+            });
+
+            // Pure quotes + Hebrew/CJK/emoji would previously expand 512 raw bytes of response_preview
+            // past 4096 wire bytes and violate the configured OutputBudgetBytes.
+            var payload = new JObject
+            {
+                ["ok"] = true,
+                ["result"] = new string('"', 6000) + string.Concat(Enumerable.Repeat("שלום ố 組立体 🔧", 500)),
+            };
+            var eval = AgentOutputGuard.Evaluate("inventor_send_code", Result(payload), config);
+            var data = Data(eval.Result);
+            Assert.Equal("spilled", eval.Action);
+            Assert.Equal(eval.FinalBytes, AgentOutputGuard.Measure(eval.Result));
+            Assert.True(eval.FinalBytes <= 4096);
+            Assert.True(File.Exists((string)data["response_file"]!));
+            Assert.True(data.Value<bool>("readback_required"));
+            var preview = (string?)data["response_preview"];
+            Assert.NotNull(preview);
+            Assert.True(Bimwright.Ipt.Shared.Infrastructure.ResponseSpillWriter.McpWireBytes(preview) <= 1024);
+            Assert.DoesNotContain("\uFFFD", preview);
+
+            // Even with oversized optional hints on a 4096-byte budget, shedding keeps Measure <= 4096.
+            var crowded = new JObject
+            {
+                ["ok"] = true,
+                ["result"] = new string('"', 6000),
+                ["routing_hint"] = new JObject { ["tool"] = "inventor_list_occurrences", ["note"] = new string('"', 600) },
+                ["bake_hint"] = new JObject { ["reason"] = new string('"', 600) },
+                ["size_hint"] = new string('"', 600),
+            };
+            var crowdedEval = AgentOutputGuard.Evaluate("inventor_send_code", Result(crowded), config);
+            var crowdedData = Data(crowdedEval.Result);
+            Assert.Equal("spilled", crowdedEval.Action);
+            Assert.Equal(crowdedEval.FinalBytes, AgentOutputGuard.Measure(crowdedEval.Result));
+            Assert.True(crowdedEval.FinalBytes <= 4096);
+            Assert.Null(crowdedData["response_preview"]);
+            Assert.True(File.Exists((string)crowdedData["response_file"]!));
+            Assert.True(crowdedData.Value<bool>("readback_required"));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

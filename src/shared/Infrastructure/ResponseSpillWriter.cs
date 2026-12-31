@@ -21,8 +21,17 @@ public sealed class ResponseSpillWriter
     /// <summary>Output above this many UTF-8 bytes is spilled (same as the 64 KiB warn tier).</summary>
     public const int SpillThresholdBytes = 64 * 1024;
 
-    /// <summary>How much of the spilled payload stays inline in the response.</summary>
+    /// <summary>How much of the spilled payload stays inline in the response (raw UTF-8 bytes).</summary>
     public const int InlineKeepBytes = 8 * 1024;
+
+    /// <summary>
+    /// Maximum real 2-layer MCP wire bytes allowed for a single inline spill preview field
+    /// (Newtonsoft JSON string inside System.Text.Json <c>CallToolResult.Content[0].Text</c>).
+    /// At 16 KiB per field, even a dual-spilled <c>send_code</c> response carrying both
+    /// <c>stdout</c> and <c>result_preview</c> stays around ~32 KiB, safely below
+    /// <c>AgentOutputGuard</c>'s 64 KiB warning threshold.
+    /// </summary>
+    public const int PreviewMaxWireBytes = 16 * 1024;
 
     public const int MaxRetainedFiles = 50;
     public static readonly TimeSpan MaxFileAge = TimeSpan.FromHours(36);
@@ -69,7 +78,7 @@ public sealed class ResponseSpillWriter
     /// </summary>
     public static string Utf8Prefix(string text, int maxBytes)
     {
-        if (text is null) return string.Empty;
+        if (text is null || maxBytes <= 0) return string.Empty;
         var bytes = Encoding.UTF8.GetBytes(text);
         if (bytes.Length <= maxBytes) return text;
 
@@ -78,6 +87,84 @@ public sealed class ResponseSpillWriter
         var cut = maxBytes;
         while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) cut--;
         return Encoding.UTF8.GetString(bytes, 0, cut);
+    }
+
+    /// <summary>
+    /// Exact UTF-8 byte contribution of <paramref name="value"/> when embedded as a JSON string
+    /// inside a Newtonsoft <c>JObject</c> (<c>Formatting.None</c>, <c>StringEscapeHandling.Default</c>)
+    /// and then serialized into <c>CallToolResult.Content[0].Text</c> by <c>System.Text.Json</c>
+    /// with <c>JavaScriptEncoder.Default</c> (<c>McpJsonUtilities.DefaultOptions</c>).
+    /// Excludes the surrounding quote pair so <c>McpWireBytes("") == 0</c> and counts are additive.
+    /// </summary>
+    public static int McpWireBytes(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return 0;
+        long bytes = 0;
+        for (var i = 0; i < value!.Length; i++)
+        {
+            var c = value[i];
+            if (c < 0x80)
+            {
+                bytes += c switch
+                {
+                    '"' => 8,                                                // L1 \" -> L2 \\\u0022
+                    '\\' => 4,                                               // L1 \\ -> L2 \\\\
+                    '\b' or '\f' or '\n' or '\r' or '\t' => 3,               // L1 \n -> L2 \\n
+                    < ' ' => 7,                                              // L1 \u00xx -> L2 \\u00xx
+                    '&' or '\'' or '+' or '<' or '>' or '`' or '\x7F' => 6,  // L1 raw -> L2 \u00XX
+                    _ => 1,
+                };
+            }
+            else if (c == '\u0085' || c == '\u2028' || c == '\u2029')
+            {
+                bytes += 7; // L1 \uXXXX -> L2 \\uXXXX
+            }
+            else
+            {
+                bytes += 6; // L1 raw -> L2 \uXXXX (6 bytes per UTF-16 code unit; 12 per surrogate pair)
+            }
+        }
+        return bytes > int.MaxValue ? int.MaxValue : (int)bytes;
+    }
+
+    /// <summary>
+    /// Returns a UTF-8-safe prefix of <paramref name="value"/> bounded by both
+    /// <paramref name="maxRawBytes"/> raw UTF-8 bytes and <paramref name="maxWireBytes"/> real
+    /// 2-layer MCP wire bytes.
+    /// </summary>
+    public static string TakePreview(string? value, int maxRawBytes = InlineKeepBytes, int maxWireBytes = PreviewMaxWireBytes)
+        => TakePreview(value, maxRawBytes, maxWireBytes, out _);
+
+    /// <summary>
+    /// Overload of <see cref="TakePreview(string?, int, int)"/> that also reports whether the
+    /// returned prefix is shorter than <paramref name="value"/>.
+    /// </summary>
+    public static string TakePreview(string? value, int maxRawBytes, int maxWireBytes, out bool truncated)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            truncated = false;
+            return string.Empty;
+        }
+        if (maxRawBytes <= 0 || maxWireBytes <= 0)
+        {
+            truncated = true;
+            return string.Empty;
+        }
+
+        var preview = Utf8Prefix(value!, maxRawBytes);
+        if (McpWireBytes(preview) > maxWireBytes)
+        {
+            var maxBytes = Math.Min(maxRawBytes, Encoding.UTF8.GetByteCount(preview));
+            while (maxBytes > 0 && McpWireBytes(preview) > maxWireBytes)
+            {
+                maxBytes = maxBytes * 3 / 4;
+                preview = Utf8Prefix(preview, maxBytes);
+            }
+        }
+
+        truncated = preview.Length < value!.Length;
+        return preview;
     }
 
     /// <summary>
@@ -155,7 +242,7 @@ public sealed class ResponseSpillWriter
         {
             var safeOutput = SecretMasker.Mask(stdout);
             var file = (writer ?? new ResponseSpillWriter()).Write(commandName, ".txt", safeOutput);
-            data["stdout"] = Utf8Prefix(safeOutput, InlineKeepBytes);
+            data["stdout"] = TakePreview(safeOutput);
             data["stdout_truncated"] = true;
             data["stdout_file"] = file;
             AttachSpillContract(data, "text/plain", commandName);
@@ -186,7 +273,7 @@ public sealed class ResponseSpillWriter
             data["results_truncated"] = true;
             data["results_file"] = file;
             data["results_count"] = results.Count;
-            data["results_preview"] = Utf8Prefix(serialized, InlineKeepBytes);
+            data["results_preview"] = TakePreview(serialized);
             AttachSpillContract(data, "application/json", commandName);
         }
         catch { /* keep full results inline */ }
@@ -214,7 +301,7 @@ public sealed class ResponseSpillWriter
             data["result_truncated"] = true;
             data["result_file"] = file;
             data["result_bytes"] = Encoding.UTF8.GetByteCount(raw);
-            data["result_preview"] = Utf8Prefix(serialized, InlineKeepBytes);
+            data["result_preview"] = TakePreview(serialized);
             AttachSpillContract(data, "application/json", commandName);
         }
         catch { /* keep full result inline */ }

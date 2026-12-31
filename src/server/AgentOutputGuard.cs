@@ -64,7 +64,7 @@ internal static class AgentOutputGuard
                     ["ok"] = result.IsError != true,
                     ["mutation_applied"] = JValue.CreateNull(),
                     ["response_file"] = path,
-                    ["response_preview"] = Bimwright.Ipt.Shared.Infrastructure.ResponseSpillWriter.Utf8Prefix(serialized, 512),
+                    ["response_preview"] = Bimwright.Ipt.Shared.Infrastructure.ResponseSpillWriter.TakePreview(serialized, 512, 1024),
                     ["spill_schema"] = new JObject { ["version"] = 1, ["format"] = "application/json", ["type"] = "CallToolResult" },
                     ["readback_required"] = true,
                     ["size_warning"] = "Read response_file for details. Do not re-run this operation to recover output."
@@ -76,7 +76,21 @@ internal static class AgentOutputGuard
                 if (command == "send_code" && data?["bake_hint"] is JObject bake)
                     spilled["bake_hint"] = bake.DeepClone();
                 var spilledResult = Payload(spilled, result.IsError == true);
-                return new GuardEvaluation(spilledResult, "spilled", originalBytes, Measure(spilledResult));
+                var spilledBytes = Measure(spilledResult);
+                if (spilledBytes > limit)
+                {
+                    foreach (var optionalKey in new[] { "response_preview", "bake_hint", "routing_hint", "size_hint" })
+                    {
+                        if (spilledBytes <= limit) break;
+                        if (spilled.Remove(optionalKey))
+                        {
+                            spilledResult = Payload(spilled, result.IsError == true);
+                            spilledBytes = Measure(spilledResult);
+                        }
+                    }
+                }
+                if (spilledBytes <= limit)
+                    return new GuardEvaluation(spilledResult, "spilled", originalBytes, spilledBytes);
             }
             catch (System.IO.IOException) { }
             catch (System.UnauthorizedAccessException) { }
