@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - Harden `inventor_batch_execute` transaction rollback honesty: reject sub-commands that target another document via `params.document` in both server preflight and add-in `BatchExecutor` (because `batch_execute` wraps a single transaction on the active document only), and stop swallowing `tx.Abort()` exceptions in `place_occurrences`, `delete_occurrences`, `set_occurrence_state`, `set_appearance`, `reset_appearance`, `build_solids`, and `batch_execute` so abort failures return `rollback_failed: true`, `rolled_back: false`, and `mutation_applied: "unknown"` (halting batches even with `continue_on_error: true`) without claiming the operation was rolled back.
+- Fix document identity tracking across Save As and simultaneously open file copies: hook `ApplicationEvents.OnSaveDocument` (unhooked in `Deactivate`) to drop superseded pre-SaveAs keys from `DocumentIdTable` unless still held by another open document, and compare full `ActiveDocumentStamp.KeyOf` keys (`InternalName` + path) in `GetDocumentStateHandler.SameDocument` so two open copies sharing an `InternalName` at different paths are not both marked `is_active: true`.
 
 ## [2.6.2] - 2026-12-28
 

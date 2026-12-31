@@ -142,6 +142,91 @@ public sealed class DocumentTargetTests : IDisposable
         Assert.NotEqual(first, table.IdFor("{A}"));
     }
 
+    [Fact]
+    public void Save_transition_forgets_old_key_when_path_changes()
+    {
+        var table = new DocumentIdTable();
+        var unsavedKey = DocumentIdTable.Key("{C9CF0122}", "");
+        var firstSavedKey = DocumentIdTable.Key("{C9CF0122}", @"C:\work\PartA.ipt");
+        var saveAsKey = DocumentIdTable.Key("{C9CF0122}", @"C:\work\PartB.ipt");
+
+        var unsavedId = table.IdFor(unsavedKey);
+        Assert.True(table.IsOpen(unsavedId));
+
+        // First Save (unsaved -> PartA.ipt) drops the stale unsaved key.
+        Assert.True(table.HandleSaveTransition(unsavedKey, firstSavedKey, new[] { firstSavedKey }));
+        Assert.False(table.IsOpen(unsavedId));
+        var partAId = table.IdFor(firstSavedKey);
+        Assert.NotEqual(unsavedId, partAId);
+        Assert.True(table.IsOpen(partAId));
+
+        // Save As (PartA.ipt -> PartB.ipt) drops the old PartA key so reopening PartA gets a fresh id.
+        Assert.True(table.HandleSaveTransition(firstSavedKey, saveAsKey, new[] { saveAsKey }));
+        Assert.False(table.IsOpen(partAId));
+        var partBId = table.IdFor(saveAsKey);
+        Assert.NotEqual(partAId, partBId);
+        Assert.True(table.IsOpen(partBId));
+        Assert.NotEqual(partAId, table.IdFor(firstSavedKey));
+    }
+
+    [Fact]
+    public void Save_transition_keeps_key_for_in_place_save_or_unreadable_keys()
+    {
+        var table = new DocumentIdTable();
+        var key = DocumentIdTable.Key("{C9CF0122}", @"C:\work\PartA.ipt");
+        var id = table.IdFor(key);
+
+        Assert.False(table.HandleSaveTransition(key, key, new[] { key }));
+        Assert.False(table.HandleSaveTransition(key, null, new[] { key }));
+        Assert.False(table.HandleSaveTransition(key, "", new[] { key }));
+        Assert.False(table.HandleSaveTransition(null, key, new[] { key }));
+        Assert.True(table.IsOpen(id));
+        Assert.Equal(id, table.IdFor(key));
+    }
+
+    [Fact]
+    public void Save_transition_preserves_other_open_copies_sharing_internal_name()
+    {
+        var table = new DocumentIdTable();
+        var copy1Key = DocumentIdTable.Key("{C9CF0122}", @"C:\work\INLET-TUBE.ipt");
+        var copy2Key = DocumentIdTable.Key("{C9CF0122}", @"C:\work\INLET-TUBE-restored-1.ipt");
+        var saveAsKey = DocumentIdTable.Key("{C9CF0122}", @"C:\work\INLET-TUBE-v2.ipt");
+
+        var copy1Id = table.IdFor(copy1Key);
+        var copy2Id = table.IdFor(copy2Key);
+
+        // If another open document still holds beforeKey, never evict it.
+        Assert.False(table.HandleSaveTransition(copy1Key, saveAsKey, new[] { copy1Key, copy2Key, saveAsKey }));
+        Assert.True(table.IsOpen(copy1Id));
+        Assert.True(table.IsOpen(copy2Id));
+
+        // When copy1 transitions to saveAsKey while copy2 stays open, only copy1Key is forgotten.
+        Assert.True(table.HandleSaveTransition(copy1Key, saveAsKey, new[] { saveAsKey, copy2Key }));
+        Assert.False(table.IsOpen(copy1Id));
+        Assert.True(table.IsOpen(copy2Id));
+        Assert.Equal(copy2Id, table.IdFor(copy2Key));
+    }
+
+    [Fact]
+    public void AreSameDocumentKeys_distinguishes_open_copies_with_same_internal_name_at_different_paths()
+    {
+        var working = DocumentIdTable.Key("{C9CF0122}", @"C:\work\INLET-TUBE.ipt");
+        var workingDifferentCase = DocumentIdTable.Key("{C9CF0122}", @"c:\WORK\inlet-tube.IPT");
+        var restoredCopy = DocumentIdTable.Key("{C9CF0122}", @"C:\work\INLET-TUBE-restored-1.ipt");
+        var unsavedSameInternal = DocumentIdTable.Key("{C9CF0122}", "");
+        var unsavedOtherInternal = DocumentIdTable.Key("{DEADBEEF}", "");
+
+        Assert.True(DocumentIdTable.AreSameDocumentKeys(working, workingDifferentCase));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(working, restoredCopy));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(working, unsavedSameInternal));
+        Assert.True(DocumentIdTable.AreSameDocumentKeys(unsavedSameInternal, DocumentIdTable.Key("{C9CF0122}", null)));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(unsavedSameInternal, unsavedOtherInternal));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(null, working));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(working, null));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys(null, null));
+        Assert.False(DocumentIdTable.AreSameDocumentKeys("", ""));
+    }
+
     // ---- Gateway ----
 
     private void WriteDescriptor(bool supportsDocumentTarget = true, int pid = 0) =>

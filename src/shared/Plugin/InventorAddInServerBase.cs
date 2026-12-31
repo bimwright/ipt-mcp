@@ -1,6 +1,8 @@
 #if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
@@ -60,6 +62,16 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
     private System.Windows.Forms.Timer? _toastSnapshotTimer;
     private InflightBreadcrumb? _inflight;
     private bool _closeDocumentHooked;
+    private bool _saveDocumentHooked;
+    private readonly object _saveKeysGate = new();
+    private readonly Dictionary<object, string> _pendingSaveKeys = new(ReferenceComparer.Instance);
+
+    private sealed class ReferenceComparer : IEqualityComparer<object>
+    {
+        public static readonly ReferenceComparer Instance = new();
+        public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
+        public int GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
+    }
 
     public void Activate(InvApi.ApplicationAddInSite site, bool firstTime)
     {
@@ -160,6 +172,15 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
             _closeDocumentHooked = true;
         }
         catch { _closeDocumentHooked = false; }
+
+        // Drop stale pre-SaveAs keys once Inventor finishes saving a document under a new path.
+        try
+        {
+            _appEvents ??= _app.ApplicationEvents;
+            _appEvents.OnSaveDocument += OnSaveDocument;
+            _saveDocumentHooked = true;
+        }
+        catch { _saveDocumentHooked = false; }
 
         // Rising-edge watch (rvt-mcp IdlingUpdater parity — Inventor has no Idling event):
         // each client attach/re-attach gets one "Agent connected" toast. The same one-second beat opens the
@@ -841,7 +862,75 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
         handling = InvApi.HandlingCodeEnum.kEventNotHandled;
         if (timing == InvApi.EventTimingEnum.kAfter) { PushReportsDocument(); return; }   // e.g. the last document closed
         if (timing != InvApi.EventTimingEnum.kBefore) return;
-        try { if (Bimwright.Ipt.Shared.Handlers.Core.ActiveDocumentStamp.KeyOf((InvApi.Document)document) is { } key) DocumentIdTable.Shared.Forget(key); } catch { }
+        if (document is not null)
+        {
+            lock (_saveKeysGate) _pendingSaveKeys.Remove(document);
+        }
+        try { if (Bimwright.Ipt.Shared.Handlers.Core.ActiveDocumentStamp.KeyOf((InvApi.Document)document!) is { } key) DocumentIdTable.Shared.Forget(key); } catch { }
+    }
+
+    private void OnSaveDocument(InvApi._Document document, InvApi.EventTimingEnum timing,
+        InvApi.NameValueMap context, out InvApi.HandlingCodeEnum handling)
+    {
+        handling = InvApi.HandlingCodeEnum.kEventNotHandled;
+        if (document is null) return;
+        if (timing == InvApi.EventTimingEnum.kBefore)
+        {
+            try
+            {
+                var beforeKey = ActiveDocumentStamp.KeyOf((InvApi.Document)document);
+                if (!string.IsNullOrEmpty(beforeKey))
+                {
+                    lock (_saveKeysGate) _pendingSaveKeys[document] = beforeKey!;
+                }
+            }
+            catch { }
+            return;
+        }
+
+        if (timing == InvApi.EventTimingEnum.kAbort)
+        {
+            lock (_saveKeysGate) _pendingSaveKeys.Remove(document);
+            return;
+        }
+
+        if (timing != InvApi.EventTimingEnum.kAfter) return;
+
+        string? beforeKeySaved;
+        lock (_saveKeysGate)
+        {
+            if (!_pendingSaveKeys.TryGetValue(document, out beforeKeySaved)) return;
+            _pendingSaveKeys.Remove(document);
+        }
+
+        try
+        {
+            var afterKey = ActiveDocumentStamp.KeyOf((InvApi.Document)document);
+            if (string.IsNullOrEmpty(afterKey) || string.Equals(beforeKeySaved, afterKey, StringComparison.Ordinal))
+                return;
+
+            var openKeys = CollectOpenDocumentKeys();
+            if (openKeys is null) return;
+            DocumentIdTable.Shared.HandleSaveTransition(beforeKeySaved, afterKey, openKeys);
+        }
+        catch { }
+    }
+
+    private List<string>? CollectOpenDocumentKeys()
+    {
+        try
+        {
+            var docs = _app?.Documents;
+            if (docs is null) return null;
+            var keys = new List<string>();
+            foreach (InvApi.Document openDoc in docs)
+            {
+                var key = ActiveDocumentStamp.KeyOf(openDoc);
+                if (!string.IsNullOrEmpty(key)) keys.Add(key!);
+            }
+            return keys;
+        }
+        catch { return null; }
     }
 
     /// <summary>A different view means a different anchor.</summary>
@@ -910,9 +999,12 @@ public abstract class InventorAddInServerBase : InvApi.ApplicationAddInServer
                 _appEvents.OnActivateView -= OnActivateView;
                 if (_closeDocumentHooked) _appEvents.OnCloseDocument -= OnCloseDocument;
                 _closeDocumentHooked = false;
+                if (_saveDocumentHooked) _appEvents.OnSaveDocument -= OnSaveDocument;
+                _saveDocumentHooked = false;
             }
         }
         catch { }
+        lock (_saveKeysGate) _pendingSaveKeys.Clear();
         try { _toasts?.Dispose(); } catch { }            // 2. close toast windows on their thread, stop it
         _reports?.Dispose();
         _reports = null;                                // no new Reports window once the history thread stops
