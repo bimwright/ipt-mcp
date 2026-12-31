@@ -1,12 +1,14 @@
-#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Bimwright.Ipt.Shared.Contracts;
 using Bimwright.Ipt.Shared.Infrastructure;
-using Inventor;
+using Bimwright.Ipt.Shared.Security;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
+using Inventor;
+#endif
 
 namespace Bimwright.Ipt.Shared.Handlers.Assembly;
 
@@ -17,8 +19,13 @@ namespace Bimwright.Ipt.Shared.Handlers.Assembly;
 /// "all" = every column); <c>output=file</c> writes the rows to a spill file and returns its path.
 /// Inline output above 64 KiB spills automatically.
 /// </summary>
-public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
+public sealed class ListOccurrencesHandler
+#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
+    : HandlerBase, IInventorCommand
+#endif
 {
+    public const int MaxFilePreviewRows = 10;
+
     public string Name => "list_occurrences";
     public bool IsReadOnly => true;
 
@@ -30,6 +37,7 @@ public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
 
     public static readonly string[] DefaultFields = { "name", "path", "depth", "file", "suppressed", "visible", "grounded", "bbox_mm" };
 
+#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
     public InventorCommandResult Execute(InventorCommandContext ctx, JObject p)
     {
         if (!ActiveDocumentSupport.TryGetAssembly(ctx, p, Name, out _, out var asm, out var failure))
@@ -61,9 +69,7 @@ public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
         };
         if (output == "file")
         {
-            var file = new ResponseSpillWriter().Write(Name, ".json", rows.ToString(Formatting.None));
-            data["file"] = file;
-            data["preview"] = new JArray(rows.Take(10));
+            AttachFileOutput(Name, data, rows, ResponseSpillWriterFactory.ForContext(ctx));
             return Ok(ctx, data);
         }
         ResponseSpillWriter.AttachResults(Name, data, rows, ResponseSpillWriterFactory.ForContext(ctx));
@@ -73,6 +79,61 @@ public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
             data["occurrences"] = inline;
         }
         return Ok(ctx, data);
+    }
+#endif
+
+    internal static void AttachFileOutput(string commandName, JObject data, JArray rows, ResponseSpillWriter? writer = null)
+    {
+        var previewSource = SanitizeRowsForFile(rows, out var serialized);
+        var file = (writer ?? new ResponseSpillWriter()).Write(commandName, ".json", serialized);
+        data["file"] = file;
+        data["preview"] = BoundPreviewRows(previewSource, MaxFilePreviewRows, ResponseSpillWriter.PreviewMaxWireBytes, out var previewTruncated);
+        if (previewTruncated) data["preview_truncated"] = true;
+    }
+
+    internal static JArray BoundPreviewRows(JArray rows, int maxRows, int maxWireBytes, out bool truncated)
+    {
+        var preview = new JArray();
+        var limit = Math.Min(rows.Count, Math.Max(0, maxRows));
+        for (var i = 0; i < limit; i++)
+        {
+            preview.Add(rows[i].DeepClone());
+            if (ResponseSpillWriter.McpWireBytes(preview.ToString(Formatting.None)) > maxWireBytes)
+            {
+                preview.RemoveAt(preview.Count - 1);
+                break;
+            }
+        }
+        truncated = preview.Count < rows.Count;
+        return preview;
+    }
+
+    private static JArray SanitizeRowsForFile(JArray rows, out string serialized)
+    {
+        foreach (var item in rows.OfType<JObject>())
+            ErrorSanitizer.SanitizeErrorFields(item);
+        MaskStringValues(rows);
+        serialized = SecretMasker.Mask(rows.ToString(Formatting.None));
+        try { return JArray.Parse(serialized); }
+        catch (JsonException) { return rows; }
+    }
+
+    private static void MaskStringValues(JToken token)
+    {
+        switch (token)
+        {
+            case JObject obj:
+                foreach (var property in obj.Properties())
+                    MaskStringValues(property.Value);
+                break;
+            case JArray arr:
+                foreach (var item in arr)
+                    MaskStringValues(item);
+                break;
+            case JValue val when val.Type == JTokenType.String && val.Value is string s:
+                val.Value = SecretMasker.Mask(s);
+                break;
+        }
     }
 
     internal static bool TryFields(JToken? token, out string[] fields, out string? error)
@@ -91,6 +152,7 @@ public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
         return true;
     }
 
+#if INVENTOR2022 || INVENTOR2023 || INVENTOR2024 || INVENTOR2025 || INVENTOR2026 || INVENTOR2027
     internal static JObject Row(OccurrenceSelection.Item it, IReadOnlyCollection<string> fields)
     {
         var o = it.Occurrence;
@@ -139,5 +201,5 @@ public sealed class ListOccurrencesHandler : HandlerBase, IInventorCommand
         var part = (PartDocument)o.Definition.Document;
         return part.ActiveMaterial?.DisplayName;
     }
-}
 #endif
+}

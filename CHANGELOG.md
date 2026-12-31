@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Bound inline spill previews (`stdout`, `results_preview`, `result_preview`, and `AgentOutputGuard`'s `response_preview`) by real 2-layer MCP wire bytes (`ResponseSpillWriter.McpWireBytes` / `TakePreview`, capped at 16 KiB per preview field) so quote-heavy and non-ASCII (Hebrew, Vietnamese, CJK, emoji) payloads no longer expand past `AgentOutputGuard`'s 64 KiB warning tier or tight `--output-budget-bytes` limits.
+- Enforce the configured budget on `AgentOutputGuard` spill envelopes by shedding `response_preview` and optional hints when a tight `--output-budget-bytes` limit would otherwise be exceeded.
+- Fix `inventor_list_occurrences(output="file")` to respect `SpillRetentionHours` via `ResponseSpillWriterFactory.ForContext`, sanitize `error`/`message`/`*_error` fields and mask secrets before writing the spill file and preview, and bound `preview` rows under the 16 KiB MCP wire cap with `preview_truncated`.
+
 ## [2.6.2] - 2026-12-28
 
 Adds `inventor_audit_model`, Spanish add-in UI (`uiLanguage`), `PRIVACY.md` and unified update-check opt-out, lightweight 300 DIP activity toasts with compact update cards, selective `-Years` installs, and redaction, locale, and call-trace fixes. Catalog counts: **155** tools by default (`--toolsets all`), **149** with `--disable-send-code`, **41** with `--read-only` (v2.6.1: 154 / 148 / 40).
