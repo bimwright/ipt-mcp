@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
 using Bimwright.Ipt.Shared.Presentation.History;
+using Bimwright.Ipt.Shared.Presentation.Status;
 using Bimwright.Ipt.Shared.Reports.Presentation;
 using Bimwright.Ipt.Shared.Views.Toast;
 using Newtonsoft.Json.Linq;
@@ -215,12 +216,12 @@ public sealed class LocalizationTests : IDisposable
     public void Status_text_is_Spanish()
     {
         L.SetPreference("es");
-        var text = StatusText.Build(new StatusInfo("inventor-2023-1", 2023, "tcp", null, 50123, true, false,
-            new ToastSettings(true, "env " + ToastConfigStore.EnableEnv), true, @"C:\x\iptmcp.config.json"));
-        Assert.Contains("Destino: inventor-2023-1 (Inventor 2023)", text);
-        Assert.Contains("Bloqueo de solo lectura: NO", text);
-        Assert.Contains("variable de entorno BIMWRIGHT_INVENTOR_ENABLE_TOAST", text);
-        Assert.Contains(@"%LOCALAPPDATA%\Bimwright\ipt-mcp-calls.jsonl", text);
+        var s = new StatusSnapshot("inventor-2023-1", false, null, "pipe", "p", 0, true, false, @"C:\x\iptmcp.config.json", "es",
+            true, false, false, false, "light", 80, new ToastPositionOptions(), 20);
+        Assert.Equal("Servicio detenido", StatusText.State(s));
+        Assert.Equal("Ninguna desde que se inició Inventor", StatusText.LastCall(s, DateTime.Now));
+        Assert.Equal("canalización con nombre", StatusText.TransportKind(s));
+        Assert.Equal(("Activado", "Desactivado"), (StatusText.OnOff(true), StatusText.OnOff(false)));
     }
 
     [Fact]

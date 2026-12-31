@@ -1,59 +1,45 @@
+using System;
+using Bimwright.Ipt.Shared.Presentation.Status;
 using Bimwright.Ipt.Shared.Views.Toast;
 
 namespace Bimwright.Ipt.Toast.Tests;
 
 public sealed class StatusTextTests
 {
-    private static StatusInfo Info(
-        string transport = "pipe", ToastSettings? toast = null, bool on = true)
-        => new("inventor-2027-4242", 2027, transport, "BimwrightInventor-4242", 50123,
-            SendCodeEnabled: false, ReadOnly: true,
-            toast ?? new ToastSettings(true, "default"),
-            on, @"C:\Users\u\AppData\Local\Bimwright\ipt-mcp\iptmcp.config.json");
+    private static readonly DateTime Now = new(2026, 12, 31, 18, 30, 0, DateTimeKind.Local);
+
+    private static StatusSnapshot Snapshot(string transport = "pipe", bool running = true, DateTime? lastCall = null) =>
+        new("inventor-2027-4242", running, lastCall, transport, "BimwrightInventor-4242", 50123, true, false,
+            @"C:\Users\u\AppData\Local\Bimwright\ipt-mcp\iptmcp.config.json", "en", true, false, false, false, "light", 80,
+            new ToastPositionOptions(), 20);
 
     [Fact]
-    public void Pipe_target_and_gates()
+    public void A_pipe_target_shows_the_pipe_name()
     {
-        var t = StatusText.Build(Info());
-        Assert.Contains("Target: inventor-2027-4242 (Inventor 2027)", t);
-        Assert.Contains("Transport: Named Pipe BimwrightInventor-4242", t);
-        Assert.Contains("send_code (add-in opt-in): OFF", t);
-        Assert.Contains("Read-only lock: ON", t);
+        var s = Snapshot();
+        Assert.Equal(("Named Pipe", "Pipe", "BimwrightInventor-4242"),
+            (StatusText.TransportKind(s), StatusText.EndpointLabel(s), StatusText.Endpoint(s)));
     }
 
     [Fact]
-    public void Tcp_transport_shows_port()
-        => Assert.Contains("Transport: TCP port 50123 (loopback)", StatusText.Build(Info(transport: "tcp")));
-
-    [Fact]
-    public void Toast_state_and_source()
+    public void A_tcp_target_shows_the_port()
     {
-        var t = StatusText.Build(Info(toast: new ToastSettings(false, "config"), on: true));
-        Assert.Contains("Toasts: ON (startup value from config)", t);
-        Assert.Contains(@"Config file: C:\Users\u\AppData\Local\Bimwright\ipt-mcp\iptmcp.config.json", t);
+        var s = Snapshot(transport: "tcp");
+        Assert.Equal(("TCP", "Port", "50123"), (StatusText.TransportKind(s), StatusText.EndpointLabel(s), StatusText.Endpoint(s)));
     }
 
     [Fact]
-    public void There_is_no_theme_or_palette_line()
+    public void State_says_whether_the_listener_runs()
     {
-        var t = StatusText.Build(Info());
-        Assert.DoesNotContain("theme", t, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("palette", t, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Ready", StatusText.State(Snapshot()));
+        Assert.Equal("Listener stopped", StatusText.State(Snapshot(running: false)));
     }
 
     [Fact]
-    public void Env_override_is_explained()
+    public void The_last_call_shows_its_time_and_the_date_only_when_it_was_another_day()
     {
-        var t = StatusText.Build(Info(toast: new ToastSettings(true, "env " + ToastConfigStore.EnableEnv)));
-        Assert.Contains("BIMWRIGHT_INVENTOR_ENABLE_TOAST is set: it wins over the ribbon choice at the next start.", t);
-    }
-
-    [Fact]
-    public void Privacy_block_is_present()
-    {
-        var t = StatusText.Build(Info());
-        Assert.Contains("Privacy", t);
-        Assert.Contains("Nothing is sent anywhere.", t);
-        Assert.Contains("BIMWRIGHT_INVENTOR_CALL_LOG", t);
+        Assert.Equal("None since Inventor started", StatusText.LastCall(Snapshot(), Now));
+        Assert.Equal("09:05:07", StatusText.LastCall(Snapshot(lastCall: new DateTime(2026, 12, 31, 9, 5, 7)), Now));
+        Assert.Equal("2026-12-30 23:59", StatusText.LastCall(Snapshot(lastCall: new DateTime(2026, 12, 30, 23, 59, 1)), Now));
     }
 }

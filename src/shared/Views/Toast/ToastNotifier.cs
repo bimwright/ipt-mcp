@@ -129,7 +129,7 @@ internal sealed class ToastNotifier : IDisposable
     private DailyReadyNotice? _ready;   // null once this session is decided
 
     /// <param name="openSettings">
-    /// The expanded card's Settings gear (toast thread): the host opens the Status dialog the way the ribbon
+    /// The expanded card's Settings gear (toast thread): the host opens the Status window the way the ribbon
     /// Status button does. Null hides the gear.
     /// </param>
     /// <param name="ready">Tests pass their own state file; null uses the one all Inventor sessions share.</param>
@@ -188,7 +188,7 @@ internal sealed class ToastNotifier : IDisposable
         return ToastSnooze.IsActive(_configPath);
     }
 
-    /// <summary>Ends a pause early (Status checkbox, or ribbon toggle while paused).</summary>
+    /// <summary>Ends a pause early (Status switch, or ribbon toggle while paused).</summary>
     public bool ResumeFromPause()
     {
         var saved = ToastSnooze.Resume(_configPath);

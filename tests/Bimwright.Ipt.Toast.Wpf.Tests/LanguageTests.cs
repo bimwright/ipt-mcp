@@ -1,4 +1,3 @@
-using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -10,7 +9,6 @@ using Bimwright.Ipt.Shared.Infrastructure;
 using Bimwright.Ipt.Shared.Infrastructure.UI;
 using Bimwright.Ipt.Shared.Localization;
 using Bimwright.Ipt.Shared.Logging;
-using Bimwright.Ipt.Shared.Plugin;
 using Bimwright.Ipt.Shared.Reports;
 using Bimwright.Ipt.Shared.Reports.Host;
 using Bimwright.Ipt.Shared.Reports.Presentation;
@@ -19,7 +17,6 @@ using Bimwright.Ipt.Shared.Update;
 using Bimwright.Ipt.Shared.Views;
 using Bimwright.Ipt.Shared.Views.Toast;
 using Newtonsoft.Json.Linq;
-using Forms = System.Windows.Forms;
 
 namespace Bimwright.Ipt.Toast.Wpf.Tests
 {
@@ -44,109 +41,107 @@ namespace Bimwright.Ipt.Toast.Wpf.Tests
         private static T Field<T>(object owner, string name) =>
             (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
 
-        private string Status() => StatusText.Build(new StatusInfo("inventor-2023-4242", 2023, "tcp", null, 50123, true, false,
-            new ToastSettings(true, "config"), true, @"C:\Users\user\AppData\Local\Bimwright\ipt-mcp\iptmcp.config.json"));
-
-        private ToastPositionForm Dialog(Func<string, bool>? save = null) => new(Status(), () => new ToastPositionOptions(), _ => false,
-            () => 20, _ => false, () => true, () => false, _ => true,
-            new ToastAppearanceControls(() => "light", _ => true, () => 80, _ => { }, _ => true),
-            new LanguageControls(() => L.Preference, save ?? (value =>
+        private FakeStatusRuntime Runtime() => new()
+        {
+            OnLanguage = value =>
             {
                 L.SetPreference(value);
                 return ToastConfigStore.SaveLanguage(Config, value);
-            }), Status));
+            },
+        };
 
-        private static IEnumerable<Forms.Control> Tree(Forms.Control root) =>
-            root.Controls.Cast<Forms.Control>().SelectMany(c => new[] { c }.Concat(Tree(c)));
+        private static IEnumerable<DependencyObject> Tree(DependencyObject root) =>
+            LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(child => new[] { child }.Concat(Tree(child)));
+
+        private static string Shown(StatusWindow window) => string.Join("\n", Tree(window).OfType<TextBlock>()
+            .Select(text => string.Concat(text.Inlines.OfType<Run>().Select(run => run.Text)))
+            .Concat(Tree(window).OfType<Button>().Select(button => button.Content as string)));
 
         [Fact]
-        public void Selector_is_on_top_saves_on_selection_and_relabels_the_open_dialog() => Sta.Run(() =>
+        public void The_language_choice_saves_and_relabels_the_open_Status_window() => Sta.Run(() =>
         {
-            using var form = Dialog();
-            form.Show();
-            var panel = (Forms.FlowLayoutPanel)form.Controls[0];
-            Assert.Equal("Language", panel.Controls[0].Text);
-            var language = Assert.IsType<Forms.ComboBox>(panel.Controls[1]);
-            Assert.Equal(new object[] { "Automatic (Inventor)", "English", "Español" }, language.Items.Cast<object>());
-            Assert.Equal(1, language.SelectedIndex);
+            var runtime = Runtime();
+            var window = StatusWindowTests.Show(runtime);
+            try
+            {
+                var language = StatusWindowTests.Field<ComboBox>(window, "_language");
+                var horizontal = StatusWindowTests.Field<ComboBox>(window, "_horizontal");
+                Assert.Equal(new object[] { "Automatic (Inventor)", "English", "Español" },
+                    language.Items.Cast<ComboBoxItem>().Select(item => item.Content));
+                Assert.Equal(1, language.SelectedIndex);
 
-            var horizontal = panel.Controls.OfType<Forms.ComboBox>().ElementAt(1);
-            horizontal.SelectedIndex = 1;                       // this fixture refuses the save: an error line shows
-            Assert.Contains(Tree(form), c => c.Text.StartsWith("Preference could not be saved", StringComparison.Ordinal));
+                runtime.CanSave = false;
+                horizontal.SelectedIndex = 1;                   // this one is not saved: an error line shows
+                Assert.StartsWith("Preference could not be saved", StatusWindowTests.Error(window, "_horizontal"));
 
-            language.SelectedIndex = 2;
-            Assert.Equal("Idioma / Language", panel.Controls[0].Text);
-            Assert.Equal("Automático (Inventor)", language.Items[0]);
-            Assert.Equal(2, language.SelectedIndex);
-            Assert.Equal("es", ToastConfigStore.LoadLanguage(Config));
-            Assert.Equal("es", L.Language);
-            var shown = string.Join("\n", Tree(form).Select(c => c.Text));
-            Assert.Contains("Destino: inventor-2023-4242", shown);
-            Assert.Contains("Posición del aviso", shown);
-            Assert.Contains("No se pudo guardar la preferencia; esta sesión usa la nueva posición.", shown);
-            Assert.Contains("la próxima vez que inicies Inventor", shown);
-            Assert.Equal(new object[] { "Izquierda", "Derecha" }, horizontal.Items.Cast<object>());
-            Assert.Equal(1, horizontal.SelectedIndex);
+                language.SelectedIndex = 2;
+                Assert.Equal(("es", "es"), (ToastConfigStore.LoadLanguage(Config), L.Language));
+                Assert.Equal("ipt-mcp · Estado", window.Title);
+                var shown = Shown(window);
+                Assert.Contains("Idioma / Language", shown);    // the choice can be found from either language
+                Assert.Contains("Destino: inventor-2026-4242", shown);
+                Assert.Contains("la próxima vez que inicies Inventor", shown);
+                Assert.Contains("Restablecer", shown);
+                Assert.StartsWith("No se pudo guardar la preferencia", StatusWindowTests.Error(window, "_horizontal"));
+                Assert.Equal("Automático (Inventor)", ((ComboBoxItem)language.Items[0]).Content);
+                Assert.Equal(2, language.SelectedIndex);
+                Assert.Equal("Derecha", horizontal.SelectionBoxItem);
+                Assert.Equal(1, horizontal.SelectedIndex);
 
-            language.SelectedIndex = 1;
-            Assert.Equal("en", ToastConfigStore.LoadLanguage(Config));
-            Assert.Contains("Target: inventor-2023-4242", string.Join("\n", Tree(form).Select(c => c.Text)));
-            language.SelectedIndex = 0;
-            Assert.Equal("auto", ToastConfigStore.LoadLanguage(Config));
+                language.SelectedIndex = 1;
+                Assert.Equal("en", ToastConfigStore.LoadLanguage(Config));
+                Assert.Contains("Target: inventor-2026-4242", Shown(window));
+                language.SelectedIndex = 0;
+                Assert.Equal("auto", ToastConfigStore.LoadLanguage(Config));
+            }
+            finally { window.Close(); }
         });
 
         [Fact]
         public void A_language_that_cannot_be_saved_is_said_in_the_chosen_language() => Sta.Run(() =>
         {
-            using var form = Dialog(value => { L.SetPreference(value); return false; });
-            form.Show();
-            var panel = (Forms.FlowLayoutPanel)form.Controls[0];
-            ((Forms.ComboBox)panel.Controls["Language"]!).SelectedIndex = 2;
-            Assert.StartsWith("No se pudo guardar la preferencia", panel.Controls["LanguageError"]!.Text);
+            var window = StatusWindowTests.Show(new FakeStatusRuntime { CanSave = false });
+            try
+            {
+                StatusWindowTests.Field<ComboBox>(window, "_language").SelectedIndex = 2;
+                Assert.StartsWith("No se pudo guardar la preferencia", StatusWindowTests.Error(window, "_language"));
+            }
+            finally { window.Close(); }
         });
 
-        /// <summary>Set IPT_UI_CAPTURE_DIR to keep the pictures.</summary>
+        /// <summary>At the smallest size of the window. Set IPT_UI_CAPTURE_DIR to keep the pictures.</summary>
         [Theory]
         [MemberData(nameof(All))]
-        public void Labels_fit_the_dialog(string code) => Sta.Run(() =>
+        public void Labels_fit_the_Status_window(string code) => Sta.Run(() =>
         {
             L.SetPreference(code);
-            using var form = Dialog();
-            form.Show();
-            Forms.Application.DoEvents();
-            var panel = (Forms.FlowLayoutPanel)form.Controls[0];
-            Capture(form, panel);
-            Assert.False(panel.HorizontalScroll.Visible);
-            foreach (var control in Tree(form))
+            var window = StatusWindowTests.Show(new FakeStatusRuntime());
+            try
             {
-                if (control is Forms.ComboBox combo)
-                    foreach (var item in combo.Items)
-                        Assert.True(Forms.TextRenderer.MeasureText(combo.GetItemText(item), combo.Font).Width
-                            <= combo.ClientSize.Width - Forms.SystemInformation.VerticalScrollBarWidth, "Cut off: " + item);
-                else if (control is Forms.Label or Forms.Button or Forms.CheckBox && control.Text.Length > 0)
+                (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+                foreach (var tab in new[] { "_general", "_toast", "_about" })
                 {
-                    var need = control.GetPreferredSize(new System.Drawing.Size(control.MaximumSize.Width, 0));
-                    Assert.True((control.MaximumSize.Width > 0 || control.Width >= need.Width) && control.Height >= need.Height, $"Cut off, {control.Size} < {need}: {control.Text}");
-                    Assert.True(control.Right <= control.Parent!.ClientSize.Width, "Outside the dialog: " + control.Text);
+                    StatusWindowTests.Field<TabItem>(window, tab).IsSelected = true;
+                    Sta.Pump(50);
+                    Capture(window, $"status{tab}-{L.Language}.png");
+                    var page = (ScrollViewer)StatusWindowTests.Field<TabItem>(window, tab).Content;
+                    foreach (var control in Tree(page).OfType<FrameworkElement>().Where(e => e is TextBlock or Button or ComboBox && e.IsVisible))
+                    {
+                        var left = control.TranslatePoint(new Point(0, 0), page).X;
+                        Assert.True(left >= 0 && left + control.ActualWidth <= page.ViewportWidth + 0.5, $"Outside the page: {control} {control.Tag}");
+                        if (control is TextBlock text) AssertFits(text);
+                        if (control is not ComboBox combo) continue;
+                        foreach (var item in combo.Items)
+                        {
+                            var caption = new TextBlock { FontFamily = window.FontFamily, FontSize = window.FontSize, Text = item is ComboBoxItem i ? (string)i.Content : item + " s" };
+                            caption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                            Assert.True(caption.DesiredSize.Width <= combo.ActualWidth - 40, "Cut off: " + caption.Text);   // 40: its padding and arrow
+                        }
+                    }
                 }
             }
+            finally { window.Close(); }
         });
-
-        private static void Capture(Forms.Form form, Forms.FlowLayoutPanel panel)
-        {
-            var directory = Environment.GetEnvironmentVariable("IPT_UI_CAPTURE_DIR");
-            if (string.IsNullOrEmpty(directory)) return;
-            Directory.CreateDirectory(directory);
-            for (var page = 1; page <= 2; page++)
-            {
-                if (page == 2) panel.AutoScrollPosition = new System.Drawing.Point(0, 10000);
-                Forms.Application.DoEvents();
-                using var image = new System.Drawing.Bitmap(form.Width, form.Height);
-                form.DrawToBitmap(image, new System.Drawing.Rectangle(0, 0, form.Width, form.Height));
-                image.Save(Path.Combine(directory, $"status-dialog-{L.Language}-{page}.png"), ImageFormat.Png);
-            }
-            panel.AutoScrollPosition = new System.Drawing.Point(0, 0);
-        }
 
         private static void Capture(Window window, string name)
         {
