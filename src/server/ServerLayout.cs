@@ -32,9 +32,10 @@ internal sealed record ServerLayout(string DataRoot, string RuntimeRoot, string 
 
     private static string LocalAppData() => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-    /// <summary>Whether this process runs in a client AppContainer (token or redirected LocalAppData).</summary>
+    /// <summary>Whether this process runs in a client sandbox (AppContainer or Windows low integrity).</summary>
     internal static bool ProcessSandboxed(string? extraRoot = null) =>
-        ClientSandbox.Classify(ClientSandbox.ProcessTokenIsAppContainer(), LocalAppData(), extraRoot).Detected;
+        ClientSandbox.Classify(ClientSandbox.ProcessTokenIsAppContainer(), LocalAppData(), extraRoot).Detected
+        || ClientSandbox.IsLowIntegrity(ClientSandbox.ProcessTokenIntegrityLevel());
 
     /// <summary>RuntimeLayout.ForCurrentUser, or the sandbox fallback when only the AppContainer denies it.</summary>
     internal static ServerLayout ForCurrentUser() =>
