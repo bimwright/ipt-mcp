@@ -157,12 +157,22 @@ public sealed class PluginClient
     /// <summary>Test seam for the AppContainer token probe (FC-TGT-07); defaults to the cached process-token check.</summary>
     internal Func<bool?> AppContainerProbe { get; set; } = ClientSandbox.ProcessTokenIsAppContainer;
 
+    /// <summary>Test seam for the Windows mandatory integrity RID probe (FC-TGT-07); defaults to the cached process-token check.</summary>
+    internal Func<uint?> IntegrityRidProbe { get; set; } = ClientSandbox.ProcessTokenIntegrityLevel;
+
+    /// <summary>Test seam invoked right before NamedPipeClientStream.ConnectAsync.</summary>
+    internal Action<string>? BeforePipeConnectForTests { get; set; }
+
     /// <summary>Directory the descriptors are read from (reported as sandbox.data_dir).</summary>
     internal string DescriptorDirectory => _config.DescriptorDirectory;
 
     /// <summary>FC-TGT-07: whether this server runs inside the client's AppContainer sandbox.</summary>
     internal ClientSandbox.Result Sandbox() => ClientSandbox.Classify(AppContainerProbe(),
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), _config.DescriptorDirectory);
+
+    /// <summary>FC-TGT-07: whether a Named Pipe access denial is caused by the client's sandbox.</summary>
+    internal ClientSandbox.Result SandboxForPipeAccessDenied() =>
+        ClientSandbox.ClassifyPipeAccessDenied(Sandbox(), IntegrityRidProbe());
 
     /// <summary>The sandbox block for responses, or null when not sandboxed.</summary>
     internal JObject? SandboxJson() => Sandbox() is { Detected: true } s ? ClientSandbox.ToJson(s, _config.DescriptorDirectory) : null;
@@ -536,6 +546,7 @@ public sealed class PluginClient
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
                     System.Security.Principal.TokenImpersonationLevel.Identification);
                 owner = pipe;
+                BeforePipeConnectForTests?.Invoke(target.PipeName ?? "");
                 await pipe.ConnectAsync(connectBudget.Token);
                 if (target.ProcessId > 0 && (VerifyPipeServerPidOverride != null || !_hasCustomProcessProbe))
                 {
@@ -618,6 +629,18 @@ public sealed class PluginClient
         }
         catch (UnauthorizedAccessException) when (stage == "connect" && IsPipe(target))
         {
+            var sandbox = SandboxForPipeAccessDenied();
+            if (sandbox.Detected)
+            {
+                throw new InventorGatewayException(InventorErrorCodes.CLIENT_SANDBOXED,
+                    ClientSandbox.MessageFor(sandbox),
+                    new JObject
+                    {
+                        ["execution_state"] = "not_started",
+                        ["retry_safe"] = false,
+                        ["sandbox"] = ClientSandbox.ToJson(sandbox, _config.DescriptorDirectory),
+                    });
+            }
             throw new InventorGatewayException(InventorErrorCodes.TARGET_UNAVAILABLE,
                 $"Access denied connecting to the Named Pipe of {target.TargetId}. Nothing was sent, so the command did not run. " +
                 "Run both Inventor and the MCP client as the same Windows user and elevation level (both normal, or both Run as administrator).",

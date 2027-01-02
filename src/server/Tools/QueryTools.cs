@@ -48,6 +48,7 @@ public sealed class QueryTools
         var plugin = connected ? data["setup_plugin"] as JObject : null;
         HealthRuntimeInfo.Enrich(data, gateway, connected);
         if (_client.SandboxJson() is { } sandbox) data["sandbox"] = sandbox; // FC-TGT-07: only when detected
+        else if (data["data"]?["sandbox"] is JObject pipeSandbox) data["sandbox"] = pipeSandbox.DeepClone();
         data["update"] = _client.Config.DisableUpdateCheck
             ? ReleaseUpdateCheck.Disabled(gateway, plugin)
             : check_updates

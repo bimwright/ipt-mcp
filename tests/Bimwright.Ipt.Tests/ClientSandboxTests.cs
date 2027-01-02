@@ -91,6 +91,50 @@ public sealed class ClientSandboxTests : IDisposable
     public void FC_TGT_07_token_probe_never_throws_and_is_cached()
         => Assert.Equal(ClientSandbox.ProcessTokenIsAppContainer(), ClientSandbox.ProcessTokenIsAppContainer());
 
+    [Theory]
+    [InlineData(0x0000u, true)]
+    [InlineData(0x1000u, true)]
+    [InlineData(0x1FFFu, true)]
+    [InlineData(0x2000u, false)]
+    [InlineData(0x3000u, false)]
+    [InlineData(0x4000u, false)]
+    public void FC_TGT_07_low_integrity_check_flags_only_levels_below_medium(uint rid, bool expectedLow)
+        => Assert.Equal(expectedLow, ClientSandbox.IsLowIntegrity(rid));
+
+    [Fact]
+    public void FC_TGT_07_null_integrity_level_is_not_flagged_as_low()
+        => Assert.False(ClientSandbox.IsLowIntegrity(null));
+
+    [Fact]
+    public void FC_TGT_07_pipe_access_denied_classifier_prefers_appcontainer_then_low_integrity_then_none()
+    {
+        var ac = ClientSandbox.Classify(true, Plain);
+        var both = ClientSandbox.ClassifyPipeAccessDenied(ac, 0x1000u);
+        Assert.True(both.Detected);
+        Assert.Equal(ClientSandbox.KindAppContainer, both.Kind);
+
+        var low = ClientSandbox.ClassifyPipeAccessDenied(ClientSandbox.NotDetected, 0x1000u);
+        Assert.True(low.Detected);
+        Assert.Equal(ClientSandbox.KindLowIntegrity, low.Kind);
+        Assert.Equal(new[] { ClientSandbox.EvidenceLowIntegrity }, low.Evidence);
+
+        Assert.False(ClientSandbox.ClassifyPipeAccessDenied(ClientSandbox.NotDetected, 0x2000u).Detected);
+        Assert.False(ClientSandbox.ClassifyPipeAccessDenied(ClientSandbox.NotDetected, null).Detected);
+    }
+
+    [Fact]
+    public void FC_TGT_07_integrity_probe_reads_this_test_process_as_medium_or_higher()
+    {
+        var rid = ClientSandbox.ProcessTokenIntegrityLevel();
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.NotNull(rid);
+            Assert.True(rid.Value >= ClientSandbox.MediumIntegrityRid, $"Expected >= 0x2000, got 0x{rid.Value:X}");
+            Assert.False(ClientSandbox.IsLowIntegrity(rid));
+        }
+        else Assert.Null(rid);
+    }
+
     // ---- server behaviour (FC-TGT-07) ----
 
     private PluginClient Client(bool sandboxed) => new(new InventorMcpConfig
@@ -319,6 +363,133 @@ public sealed class ClientSandboxTests : IDisposable
         var resolved = ServerLayout.Resolve(() => real, () => true, AcLocal);
         Assert.Same(real, resolved.Layout);
         Assert.Equal(real.RuntimeRoot, resolved.RuntimeRoot);
+    }
+
+    [Fact]
+    public async Task FC_TGT_07_low_integrity_pipe_access_denied_reports_client_sandboxed_while_medium_keeps_elevation_guidance()
+    {
+        File.WriteAllText(Path.Combine(_root, "target.json"), JsonConvert.SerializeObject(new TargetDescriptor
+        {
+            TargetId = "inventor-2026-" + Environment.ProcessId,
+            InventorYear = 2026,
+            ProcessId = Environment.ProcessId,
+            HostApp = "Inventor",
+            Transport = "pipe",
+            PipeName = _pipe,
+            AuthToken = "private-test-token",
+            Capabilities = new[] { DocumentTargetPolicy.Protocol },
+            LastHeartbeatUtc = DateTimeOffset.UtcNow,
+        }));
+
+        // Low integrity -> CLIENT_SANDBOXED across tools, switch_target(verify=true), and health.
+        var lowClient = Client(false);
+        lowClient.IntegrityRidProbe = () => 0x1000u;
+        lowClient.BeforePipeConnectForTests = _ => throw new UnauthorizedAccessException("Access to the path is denied.");
+
+        var list = JArray.Parse(new MetaTools(lowClient).ListAvailableTargets());
+        Assert.Single(list);
+
+        var toolText = await new QueryTools(lowClient).ListOpenDocuments();
+        var tool = JObject.Parse(toolText);
+        Assert.False(tool.Value<bool>("ok"));
+        Assert.Equal(InventorErrorCodes.CLIENT_SANDBOXED, (string?)tool["error"]?["code"]);
+        Assert.Equal(ClientSandbox.LowIntegrityMessage, (string?)tool["error"]?["message"]);
+        Assert.DoesNotContain("elevation", (string?)tool["error"]?["message"]);
+        AssertLowIntegritySandboxBlock(tool["data"]?["sandbox"]);
+        var mcp = AgentOutputGuard.Apply("inventor_list_open_documents",
+            new CallToolResult { Content = new[] { new TextContentBlock { Text = toolText } } }, new InventorMcpConfig());
+        Assert.True(mcp.IsError);
+
+        var sw = JObject.Parse(await new MetaTools(lowClient).SwitchTarget($"pid:{Environment.ProcessId}", verify: true));
+        Assert.False(sw.Value<bool>("ok"));
+        Assert.Equal(InventorErrorCodes.CLIENT_SANDBOXED, (string?)sw["error"]?["code"]);
+        Assert.StartsWith(ClientSandbox.LowIntegrityMessage, (string?)sw["error"]?["message"]);
+        AssertLowIntegritySandboxBlock(sw["data"]?["sandbox"]);
+
+        var health = JObject.Parse(await new QueryTools(lowClient).Health());
+        Assert.False(health.Value<bool>("ok"));
+        Assert.False(health.Value<bool>("host_connected"));
+        Assert.Equal(InventorErrorCodes.CLIENT_SANDBOXED, (string?)health["error"]?["code"]);
+        AssertLowIntegritySandboxBlock(health["sandbox"]);
+
+        // Medium integrity -> keeps TARGET_UNAVAILABLE user/elevation guidance.
+        var medClient = Client(false);
+        medClient.IntegrityRidProbe = () => 0x2000u;
+        medClient.BeforePipeConnectForTests = _ => throw new UnauthorizedAccessException("Access to the path is denied.");
+
+        var medTool = JObject.Parse(await new QueryTools(medClient).ListOpenDocuments());
+        Assert.Equal(InventorErrorCodes.TARGET_UNAVAILABLE, (string?)medTool["error"]?["code"]);
+        Assert.Contains("elevation", (string?)medTool["error"]?["message"]);
+        Assert.Null(medTool["data"]?["sandbox"]);
+
+        var medHealth = JObject.Parse(await new QueryTools(medClient).Health());
+        Assert.Equal(InventorErrorCodes.TARGET_UNAVAILABLE, (string?)medHealth["error"]?["code"]);
+        Assert.Null(medHealth["sandbox"]);
+
+        // Startup lease creation under a Medium-IL LocalAppData throws UnauthorizedAccessException at Low IL:
+        // ServerLayout must fall back instead of crashing before MCP initialize.
+        Assert.Null(ServerLayout.Start(Denied, () => ClientSandbox.IsLowIntegrity(0x1000u)));
+        Assert.True(ServerLayout.Resolve(Denied, () => ClientSandbox.IsLowIntegrity(0x1000u), _root).SandboxFallback);
+        Assert.Throws<UnauthorizedAccessException>(() => ServerLayout.Start(Denied, () => ClientSandbox.IsLowIntegrity(0x2000u)));
+    }
+
+    [Fact]
+    public async Task FC_TGT_07_low_integrity_keeps_inventor_2022_2024_tcp_working()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serve = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptTcpClientAsync(cts.Token);
+            using var stream = socket.GetStream();
+            using var reader = new StreamReader(stream, leaveOpen: true);
+            using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
+            var envelope = JObject.Parse((await reader.ReadLineAsync(cts.Token))!);
+            await writer.WriteLineAsync(new JObject
+            {
+                ["id"] = envelope["id"], ["ok"] = true,
+                ["data"] = new JObject { ["documents"] = new JArray() }, ["meta"] = new JObject(),
+            }.ToString(Formatting.None));
+        }, cts.Token);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(_root, "target.json"), JsonConvert.SerializeObject(new TargetDescriptor
+            {
+                TargetId = "inventor-2024-" + Environment.ProcessId,
+                InventorYear = 2024,
+                ProcessId = Environment.ProcessId,
+                HostApp = "Inventor",
+                Transport = "tcp",
+                Port = port,
+                AuthToken = "private-test-token",
+                LastHeartbeatUtc = DateTimeOffset.UtcNow,
+            }));
+            var lowClient = Client(false);
+            lowClient.IntegrityRidProbe = () => 0x1000u;
+
+            var result = JObject.Parse(await new QueryTools(lowClient).ListOpenDocuments(ct: cts.Token));
+            await serve;
+            Assert.NotNull(result["documents"]);
+            Assert.Null(result["error"]);
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            try { await serve; } catch { }
+        }
+    }
+
+    private void AssertLowIntegritySandboxBlock(JToken? sandbox)
+    {
+        Assert.NotNull(sandbox);
+        Assert.True(sandbox!.Value<bool>("detected"));
+        Assert.Equal(ClientSandbox.KindLowIntegrity, (string?)sandbox["kind"]);
+        Assert.Equal(new[] { ClientSandbox.EvidenceLowIntegrity }, sandbox["evidence"]!.Values<string>());
+        Assert.Equal(_root, (string?)sandbox["data_dir"]);
     }
 
     private void AssertSandboxBlock(JToken? sandbox)
